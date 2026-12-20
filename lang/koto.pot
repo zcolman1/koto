@@ -713,6 +713,11 @@ msgstr ""
 msgid "Ambient"
 msgstr ""
 
+msgid ""
+"Anyone with a USB cable and a computer can get full access to the R1, "
+"including saved passwords and logins, until you switch it off."
+msgstr ""
+
 msgid "Appearance"
 msgstr ""
 
@@ -3379,10 +3384,10 @@ msgctxt "weekday"
 msgid "Tuesday"
 msgstr ""
 
-msgid "Turn off"
+msgid "Turn on"
 msgstr ""
 
-msgid "Turn off ADB"
+msgid "Turn on ADB"
 msgstr ""
 
 msgid "Turn on Wi-Fi"
@@ -3407,11 +3412,6 @@ msgid "USB DAC is on"
 msgstr ""
 
 msgid "USB connected"
-msgstr ""
-
-msgid ""
-"USB debugging stops: a computer cannot reach the R1 over ADB until you "
-"switch it back on here."
 msgstr ""
 
 msgid "USB on connect"

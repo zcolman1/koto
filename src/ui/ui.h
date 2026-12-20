@@ -29,7 +29,7 @@ typedef struct {
 	bool usb_storage;         /* the card is the computer's (Mass storage is up): the Control Panel's USB ejects */
 	bool usb_connectable;     /* a cable in, the card online, no USB DAC: the Control Panel's USB shares the card */
 	int screen_timeout_s;     /* display.timeout: 0 never */
-	bool adb;                 /* the flag file is absent */
+	bool adb;                 /* switched on (off by default) */
 	ui_lights_t lights;       /* power.indicator_lights: Normal by default */
 	int charge_limit;         /* power.charge_limit: the % charging stops at, 0 off (the default) */
 	bool standby_on;          /* power.standby: on by default */
@@ -450,7 +450,7 @@ typedef struct {
 	void (*set_resume_on_replug)(bool on);   /* saves audio.resume_on_replug and applies it */
 	void (*set_panel_rgb)(const int rgb[3], bool save);
 	void (*set_panel_cal)(bool on);          /* saves display.panel_cal and applies it now */
-	bool (*set_adb)(bool on);               /* off after the confirm sheet; false: not changed (a toast shows) */
+	bool (*set_adb)(bool on);               /* on after the confirm sheet; false: not changed (a toast shows) */
 	void (*update_from_sd)(void);           /* after the confirm sheet */
 	void (*boot_stock)(void);               /* after the confirm sheet */
 	/* The Sound page (step 6b-ii). sound_set clamps, saves (1 s later) and applies what changed. */

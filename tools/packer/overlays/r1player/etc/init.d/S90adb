@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start ADB at boot (stock only ships T90adb, which rcS never runs), only when it was switched on: koto's
+# Settings > System > ADB makes this file. Off by default: ADB is a root shell with no password.
+[ "$1" = "start" ] && [ -f /usr/data/enableadb ] && /etc/init.d/T90adb start
+exit 0

@@ -465,24 +465,24 @@ static void adb_set(bool on) {
 	if (a && a->set_adb && a->set_adb(on)) lv_obj_set_state(s.sw[ROW_ADB], LV_STATE_CHECKED, on);
 }
 
-static void adb_off_chosen(void *ud, int choice) {
+static void adb_on_chosen(void *ud, int choice) {
 	(void)ud;
-	if (choice == 0) adb_set(false);
+	if (choice == 0) adb_set(true);
 }
 
-/* The ADB switch, alone of its row (a stray tap on the row must not take the R1 off USB debugging): on at once; off
- * once confirmed, as nothing but this switch turns it on again. */
+/* The ADB switch, alone of its row (a stray tap on the row must not open the R1 to a computer): off at once; on once
+ * confirmed, as ADB has no password and stays on across restarts. */
 static void on_adb_switch(lv_event_t *e) {
 	(void)e;
 	const ui_actions_t *a = ui_actions();
 	if (!a || !a->set_adb) return; /* the switch is disabled */
-	if (!lv_obj_has_state(s.sw[ROW_ADB], LV_STATE_CHECKED)) {
-		adb_set(true);
+	if (lv_obj_has_state(s.sw[ROW_ADB], LV_STATE_CHECKED)) {
+		adb_set(false);
 		return;
 	}
-	const char *const options[] = {tr("Turn off"), tr("Cancel")};
-	sheet_set_body(tr("USB debugging stops: a computer cannot reach the R1 over ADB until you switch it back on here."));
-	sheet_open(tr("Turn off ADB"), options, 2, adb_off_chosen, NULL);
+	const char *const options[] = {tr("Turn on"), tr("Cancel")};
+	sheet_set_body(tr("Anyone with a USB cable and a computer can get full access to the R1, including saved passwords and logins, until you switch it off."));
+	sheet_open(tr("Turn on ADB"), options, 2, adb_on_chosen, NULL);
 }
 
 static void stock_chosen(void *ud, int choice) {

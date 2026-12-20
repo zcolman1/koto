@@ -40,8 +40,6 @@
 static int panel_rgb[3] = PANEL_RGB_DEFAULT;
 static bool system_panel_cal(void);
 
-#define DEFAULT_ADB_FLAG "/usr/data/disableadb"
-
 static char state_dir[512];
 
 void system_set_state_dir(const char *dir) {
@@ -803,8 +801,7 @@ void system_get(ui_system_t *out) {
 	out->panel_rgb_available = panelcal_rgb_supported();
 	out->panel_cal = system_panel_cal();
 	out->panel_cal_available = display_panel_cal_available();
-	const char *flag = getenv("R1_ADB_FLAG");
-	out->adb = access(flag && *flag ? flag : DEFAULT_ADB_FLAG, F_OK) != 0;
+	out->adb = usbg_adb_enabled();
 	find_update(out);
 	out->version = R1_VERSION;
 	out->built = R1_BUILD_DATE;

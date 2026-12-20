@@ -11,6 +11,6 @@ instead of opening a public issue.
 The following are already documented in [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and do not need to be
 reported as vulnerabilities:
 
-- **ADB is enabled by default** and can be turned off in **Settings > System > ADB**.
+- **ADB has no password.** It is off by default and can be switched on in **Settings > System > ADB**.
 - **Saved Wi-Fi passwords and service logins** are stored unencrypted in `/data/koto` on the R1's
   internal storage.

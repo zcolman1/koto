@@ -468,7 +468,7 @@ check-sonic32: build/sonic32/native build/sonic32/m32
 	cmp build/sonic32/native.raw build/sonic32/m32.raw
 	@echo "check-sonic32: ok ($$(wc -c <build/sonic32/native.raw) bytes identical)"
 
-# The firmware image: stock + adb + koto (build/target/r1player as /usr/bin/koto). R1_STOCK_UPT is HiBy's r1.upt, version 2.0
+# The firmware image: stock + koto (build/target/r1player as /usr/bin/koto). R1_STOCK_UPT is HiBy's r1.upt, version 2.0
 # (the touch driver and bluealsa patchers refuse any other).
 # The rebuilt libfdk-aac replaces the stock one, so first: it is the clz build
 # (make sysroot's stamp), it defines every symbol the stock one does under the
@@ -511,7 +511,7 @@ endif
 	CROSS=$(CROSS) tools/check_fdk_abi.sh build/fdk-stock/libfdk-aac.so.2.0.1 $(FDK_LIB)
 	READELF=$(TARGET_READELF) tools/check_glibc.sh $(FDK_LIB) $(DEVICE_GLIBC)
 	python3 tools/packer/pack.py --stock $(R1_STOCK_UPT) --out build/r1player.upt \
-		--overlay tools/packer/overlays/adb --overlay tools/packer/overlays/r1player \
+		--overlay tools/packer/overlays/r1player \
 		--keep-stock etc/init.d/S80_bt_init:$(STOCK_BT_INIT) \
 		$(addprefix --drop ,$(STOCK_DROP)) \
 		--stage-binary build/target/r1player:usr/bin/koto \

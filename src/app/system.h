@@ -17,7 +17,7 @@
 #include "src/device/uevent.h"
 #include "src/ui/ui.h"
 
-/* The prefs, the ADB flag (R1_ADB_FLAG, else /usr/data/disableadb; absent means ADB is on), the
+/* The prefs, the ADB flag (usbg_adb_enabled; off by default), the
  * library root's entries for r1.upt (any case) while the card is online, and the version and
  * build date compiled in. */
 void system_get(ui_system_t *out);

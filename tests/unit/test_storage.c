@@ -64,7 +64,8 @@ static void begin(void) {
 	setenv_fix("R1_UMOUNT_BIN", "bin/umount");
 	setenv_fix("R1_CONFIGFS", "cfs");
 	setenv_fix("R1_UDC", "udc");
-	setenv_fix("R1_ADB_FLAG", "disableadb");
+	setenv_fix("R1_ADB_FLAG", "enableadb");
+	setenv_fix("R1_ADB_STOCK_FLAG", "disableadb");
 	setenv_fix("R1_ADB_SCRIPT", "bin/adbscript");
 	setenv_fix("R1_FFS_DIR", "ffs/hid");
 	setenv("R1_TEST_FIX", fix, 1);
@@ -409,19 +410,21 @@ static void test_usbg_adb(void) {
 	begin();
 	char v[64];
 	char err[128];
-	CHECK(usbg_adb(false, err, sizeof(err)));
-	CHECK(exists("disableadb"));
-	get("adbcalls", v, sizeof(v));
-	CHECK(strcmp(v, "stop") == 0);
+	CHECK(!usbg_adb_enabled()); /* no flag file: off */
 	/* On, with the script not bringing adb_demo up (stock refuses while usb_gadget is in use):
-	 * a failure with the reason, the flag back. */
+	 * a failure with the reason, still off. */
 	err[0] = '\0';
 	CHECK(!usbg_adb(true, err, sizeof(err)));
 	CHECK(strstr(err, "USB in use") != NULL);
-	CHECK(exists("disableadb"));
+	CHECK(!usbg_adb_enabled());
+	/* On: the flag made, and stock's own (its script refuses to start while that exists) gone. */
+	put("disableadb", "");
 	adb_fixture();
 	CHECK(usbg_adb(true, err, sizeof(err)));
+	CHECK(exists("enableadb") && usbg_adb_enabled());
 	CHECK(!exists("disableadb"));
+	get("adbcalls", v, sizeof(v));
+	CHECK(strcmp(v, "start") == 0);
 	get("adbout1", v, sizeof(v));
 	CHECK(strcmp(v, "/dev/null") == 0);
 	get("adbout2", v, sizeof(v));
@@ -431,13 +434,22 @@ static void test_usbg_adb(void) {
 	err[0] = '\0';
 	CHECK(!usbg_adb(false, err, sizeof(err)));
 	CHECK(err[0] != '\0');
-	CHECK(!exists("disableadb"));
+	CHECK(usbg_adb_enabled());
 	/* A script that exits 1 (stock's "already as asked") is still a success. */
 	put("bin/adbfail", "#!/bin/sh\nexit 1\n");
 	sh("chmod +x '%s/bin/adbfail'", fix);
 	setenv_fix("R1_ADB_SCRIPT", "bin/adbfail");
 	CHECK(usbg_adb(false, err, sizeof(err)));
-	CHECK(exists("disableadb"));
+	CHECK(!usbg_adb_enabled());
+	/* Off again once it ran: the script's stop. */
+	setenv_fix("R1_ADB_SCRIPT", "bin/adbscript");
+	sh("rm '%s/adbcalls'", fix);
+	CHECK(usbg_adb(true, err, sizeof(err)) && usbg_adb(false, err, sizeof(err)));
+	get("adbcalls", v, sizeof(v));
+	CHECK(strcmp(v, "start") == 0);
+	sh("cd '%s' && grep -qx stop adbcalls && touch stopped", fix);
+	CHECK(exists("stopped"));
+	CHECK(!exists("enableadb"));
 	end();
 }
 

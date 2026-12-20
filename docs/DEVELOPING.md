@@ -120,12 +120,13 @@ python -m pytest tools/packer -q
 
 ## The firmware image
 
-`make image` runs `tools/packer/pack.py` on the stock `r1.upt` with two overlays and the built
+`make image` runs `tools/packer/pack.py` on the stock `r1.upt` with one overlay and the built
 binaries:
 
-- `tools/packer/overlays/adb`: `S90adb` starts ADB at boot (stock ships `T90adb`, which `rcS`
-  never runs). ADB stays off while `/usr/data/disableadb` exists (Settings > System > ADB).
 - `tools/packer/overlays/r1player`:
+  - `S90adb` starts ADB at boot (stock ships `T90adb`, which `rcS` never runs), but only while
+    `/usr/data/enableadb` exists. Settings > System > ADB makes and removes that file; a fresh
+    install has ADB off.
   - `S92_03_start_music_player` runs `/usr/bin/koto.sh` in place of the stock player, and at
     shutdown stops it before init unmounts `/data`.
   - `/usr/bin/koto.sh` starts koto and falls back to the stock player (see "Automatic fallback"
@@ -142,7 +143,7 @@ exist keep their stock mode. `--max-rootfs-bytes N` refuses an image whose rootf
 the flash partition. `--drop PATH` leaves a stock file out (the Makefile's `STOCK_DROP`, for room).
 The packer keeps stock's `ota_compatibility.in` and never adds one. The packer refuses any image that is not an R1 firmware.
 
-An ADB-only image (stock plus ADB at boot) is useful for exploring the device:
+An ADB-only image (stock plus ADB at every boot, for development only) is useful for exploring the device:
 
 ```bash
 python tools/packer/pack.py --stock ../r1-2.0.upt --out build/r1-adb.upt \
@@ -171,7 +172,7 @@ identifies the model family and does not verify the hardware revision or publish
 
 ## Running on the device
 
-The device needs an image with ADB (every koto image has it). Then:
+The device needs a koto image with ADB switched on (Settings > System > ADB; it is off by default). Then:
 
 ```bash
 make target

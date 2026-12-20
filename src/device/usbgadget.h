@@ -6,7 +6,8 @@
 
 /* The USB gadget through configfs. Env overrides for the host: R1_CONFIGFS
  * (/sys/kernel/config), R1_UDC (/sys/class/udc), R1_CARD_DISK (/dev/mmcblk0, the whole
- * card: what is exported), R1_ADB_FLAG (/usr/data/disableadb), R1_ADB_SCRIPT
+ * card: what is exported), R1_ADB_FLAG (/usr/data/enableadb), R1_ADB_STOCK_FLAG
+ * (/usr/data/disableadb), R1_ADB_SCRIPT
  * (/etc/init.d/adb/S440adb). Only adb_demo, r1_storage and r1_dac are ever looked at: stock's
  * android0 (left by a stock player that ran this boot) is left alone. */
 typedef enum { UDC_UNKNOWN, UDC_NOT_ATTACHED, UDC_POWERED, UDC_CONFIGURED, UDC_SUSPENDED } udc_state_t;
@@ -23,7 +24,8 @@ bool usbg_ejected(void);
 /* Into adb_demo if it exists, else r1_storage (configfs mounted first). medium false: lun.0/file stays empty. */
 bool usbg_export(bool medium);
 bool usbg_unexport(void);                    /* removes the function; rebinds adb_demo, or removes r1_storage */
-/* on: rm flag, R1_ADB_SCRIPT start; off: touch flag, stop. The script's exit status is ignored
+bool usbg_adb_enabled(void);                 /* R1_ADB_FLAG exists: ADB starts at boot (S90adb). Off by default */
+/* on: touch flag, rm stock's, R1_ADB_SCRIPT start; off: rm flag, stop. The script's exit status is ignored
  * (stock exits 1 for a state already as asked), but one that could not run (rc < 0, or 127: exec failed) is a failure:
  * the flag is put back and err (may be NULL) says why. */
 bool usbg_adb(bool on, char *err, size_t cap);

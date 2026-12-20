@@ -76,7 +76,8 @@ the fallback.
 
 - **On the R1 (`/data/koto`):** settings, EQ presets, saved queue, logs (`koto.log`), and **plain-text**
   Wi-Fi passwords and Spotify/TIDAL/Last.fm logins. (To wipe `/data/koto` completely before
-  uninstalling, run `adb shell rm -rf /data/koto` while koto is still installed.)
+  uninstalling, switch on **Settings > System > ADB** and run `adb shell rm -rf /data/koto` while koto
+  is still installed.)
 - **On the SD card (`.koto/`):** library index (`library.db`), favourites/history/book places
   (`user.db`), and cached covers. Playlists, downloaded podcasts and LocalSend files go in normal
   top-level folders (`Playlists`, `Podcasts`, `LocalSend`).
@@ -91,8 +92,9 @@ the fallback.
   music. Run **Settings > Library > Rescan library** after adding files.
 - **Spotify won't play:** Requires Wi-Fi and a paid Spotify Premium account (free trials don't work).
   Sign in by choosing **HiBy R1** in the Spotify app's Devices menu on your phone.
-- **ADB & logs:** ADB is on by default (**Settings > System > ADB** to switch it off — anyone with
-  a USB cable can read `/data/koto` while it's on). Pull logs with `adb pull /data/koto/koto.log`.
+- **ADB & logs:** ADB is off by default. To pull logs, switch on **Settings > System > ADB**, run
+  `adb pull /data/koto/koto.log`, then switch it off again: while it's on, anyone with a USB cable has
+  full access to the R1, including `/data/koto`.
   Check logs before sharing: they contain file names, Wi-Fi names and Bluetooth addresses.
 - **R1 won't start at all:** Hold the **Power** button for 10+ seconds to force a reset. To force a
   firmware flash from recovery, put stock `r1.upt` on the top level of the SD card and hold

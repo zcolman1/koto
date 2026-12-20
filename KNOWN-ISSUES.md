@@ -33,9 +33,9 @@ install and recovery.
 
 ## Privacy and security
 
-- **ADB is on by default.** Anyone with a USB cable and a computer can get full access to the R1,
-  including your saved Wi-Fi passwords, Spotify and TIDAL logins and Last.fm login key, without a password.
-  Switch it off in Settings > System > ADB if that matters to you.
+- **ADB has no password.** It is off by default. While it is switched on (Settings > System > ADB), anyone
+  with a USB cable and a computer can get full access to the R1, including your saved Wi-Fi passwords,
+  Spotify and TIDAL logins and Last.fm login key. It stays on across restarts until you switch it off.
 - **Passwords and logins are stored in plain text** in `/data/koto` on the R1, and stay there
   after you go back to the stock firmware. The README says how to remove them.
 - **The log has personal details:** your music's file names, Wi-Fi network names and Bluetooth

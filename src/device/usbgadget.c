@@ -305,19 +305,25 @@ bool usbg_unexport(void) {
 
 /* --- ADB --------------------------------------------------------------------- */
 
+static const char *adb_flag(void) { return dev_env("R1_ADB_FLAG", "/usr/data/enableadb"); }
+
+bool usbg_adb_enabled(void) { return access(adb_flag(), F_OK) == 0; }
+
+static bool put_flag(const char *path, bool there) {
+	if (!there) return unlink(path) == 0 || errno == ENOENT;
+	int fd = open(path, O_WRONLY | O_CREAT, 0644);
+	if (fd < 0) return false;
+	close(fd);
+	return true;
+}
+
 bool usbg_adb(bool on, char *err, size_t cap) {
 	if (err && cap) err[0] = '\0';
-	const char *flag = dev_env("R1_ADB_FLAG", "/usr/data/disableadb");
-	bool had = access(flag, F_OK) == 0;
-	bool flag_ok;
-	if (on) {
-		flag_ok = unlink(flag) == 0 || errno == ENOENT;
-	} else {
-		int fd = open(flag, O_WRONLY | O_CREAT, 0644);
-		flag_ok = fd >= 0;
-		if (fd >= 0) close(fd);
-	}
-	if (!flag_ok) {
+	/* Stock's own flag, which koto's builds before ADB was off by default made: S440adb refuses to start while it exists. */
+	const char *flag = adb_flag(), *stock_off = dev_env("R1_ADB_STOCK_FLAG", "/usr/data/disableadb");
+	bool had = usbg_adb_enabled();
+	if (!put_flag(flag, on) || (on && !put_flag(stock_off, false))) {
+		put_flag(flag, had);
 		if (err && cap) snprintf(err, cap, "cannot write the flag");
 		return false;
 	}
@@ -331,8 +337,7 @@ bool usbg_adb(bool on, char *err, size_t cap) {
 	 * only if its gadget is there now. */
 	else if (on && !usbg_adb_gadget()) why = "could not start (USB in use)";
 	if (why) {
-		if (on && had) close(open(flag, O_WRONLY | O_CREAT, 0644));
-		else if (!on && !had) unlink(flag);
+		put_flag(flag, had);
 		if (err && cap) snprintf(err, cap, "%s", why);
 		return false;
 	}

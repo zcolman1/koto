@@ -98,8 +98,8 @@ A review before the release led to these fixes:
   are limited.
 - **Network limits.** Downloads of covers, logos and episodes have size limits and deadlines,
   and the LocalSend and Spotify helpers limit what the network can send them.
-- **ADB is harder to switch off by accident.** Only the switch itself responds, and switching it
-  off asks first.
+- **ADB is off by default.** Switch it on in Settings > System > ADB when you need it, for example to
+  pull the log. Switching it on asks first.
 - **Long audiobooks:** MP4 books of 100 hours and more open without running out of memory.
 - **Playlists over 10,000 tracks** say so, and can't be edited on the R1.
 - Fixes: a crash when holding a synced lyric line; podcast listening time credited to the wrong

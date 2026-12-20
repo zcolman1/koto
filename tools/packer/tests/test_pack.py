@@ -56,6 +56,23 @@ def test_adb_overlay_adds_only_s90adb(stock_upt, tmp_path):
     assert set(old_listing) - set(new_listing) == set()
 
 
+def test_koto_starts_adb_at_boot_only_when_switched_on(tmp_path):
+    flag, calls, t90 = tmp_path / "enableadb", tmp_path / "calls", tmp_path / "T90adb"
+    t90.write_text(f'#!/bin/sh\necho "$1" >> "{calls}"\n')
+    t90.chmod(0o755)
+    text = (OVERLAYS / "r1player/etc/init.d/S90adb").read_text()
+    assert "/usr/data/enableadb" in text and "/etc/init.d/T90adb" in text
+    script = tmp_path / "S90adb"
+    script.write_text(text.replace("/usr/data/enableadb", str(flag)).replace("/etc/init.d/T90adb", str(t90)))
+    upt.run(["sh", str(script), "start"])
+    assert not calls.exists()
+    flag.touch()
+    upt.run(["sh", str(script), "stop"])
+    assert not calls.exists()
+    upt.run(["sh", str(script), "start"])
+    assert calls.read_text() == "start\n"
+
+
 STOCK_BT = "usr/libexec/koto/stock-bt-init"  # the Makefile's STOCK_BT_INIT
 
 
@@ -78,6 +95,8 @@ def test_r1player_overlay_lands(stock_upt, tmp_path):
     init, bt = "squashfs-root/etc/init.d/S92_03_start_music_player", "squashfs-root/etc/init.d/S80_bt_init"
     assert removed == {init, bt}
     assert init in added and bt in added
+    # ADB at boot only when it was switched on (Settings > System > ADB makes the file).
+    assert added["squashfs-root/etc/init.d/S90adb"].startswith("-rwxr-xr-x root/root")
     # The stock boot script selects one of three images by theme.
     names = ["etc/logo.jpeg", "etc/logo1.jpeg", "etc/logo2.jpeg"]
     for ota in (ota_old, ota_new):
