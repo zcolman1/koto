@@ -29,6 +29,8 @@ to it automatically if something goes wrong, and you can switch back to stock fi
 - Installing koto puts HiBy R1 firmware **2.0** plus koto on the player.
 - **Supported files:** FLAC, MP3, AAC, ALAC (`.m4a`/`.m4b`), Ogg Vorbis, Opus, WAV, AIFF and DSD
   (`.dsf`/`.dff`), mono/stereo, on a FAT32 or exFAT SD card.
+- **Language:** The interface is English-only for now (see [lang/README.md](lang/README.md) if
+  you'd like to help translate).
 - **Download:** Grab `r1.upt` from [GitHub Releases](https://github.com/zcolman1/koto/releases), or
   build your own image from HiBy's stock firmware (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 
