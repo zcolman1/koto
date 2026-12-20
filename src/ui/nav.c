@@ -383,7 +383,7 @@ void nav_set_home_stop(screen_id_t id) {
 #define BACK_ICON_X 8      /* the chevron's x in the back target */
 #define BACK_LABEL_MAX 160 /* the back label's widest */
 #define BACK_LABEL_MIN 48  /* a back label cut narrower than this is left out: the chevron alone */
-#define BACK_PAD 8         /* the back target past the end of its label */
+#define BACK_PAD 16        /* balance the chevron inset plus the blank space inside its glyph */
 #define TITLE_GAP 8        /* between the title and a side's target, on each side */
 
 typedef struct {

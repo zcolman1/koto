@@ -916,6 +916,7 @@ static void test_topbar_back_label(void) {
 	CHECK(lv_obj_get_height(ha) == 72 && lv_obj_get_width(ha) == 480);
 	lv_area_t t = coords(lv_obj_get_parent(back));
 	CHECK(lv_area_get_width(&t) >= 72 && lv_area_get_height(&t) >= 72);
+	CHECK(t.x2 - coords(back).x2 == 16); /* match the visible inset before the chevron */
 	/* A click on the target is Back (the bar is above the swipe band). */
 	frame(true, 20, 68);
 	frame(false, 20, 68);
@@ -958,8 +959,8 @@ static void test_topbar_back_label_per_entry(void) {
 }
 
 /* The back label's room beside a 176 px title: half of what the title leaves, less the 8 px gap, the
- * chevron's 8 px inset and glyph (icons_r32) and the 8 px past the label. */
-#define BACK_ROOM ((480 - 176) / 2 - 8 - (8 + 32) - 8)
+ * chevron's 8 px inset and glyph (icons_r32) and the 16 px past the label. */
+#define BACK_ROOM ((480 - 176) / 2 - 8 - (8 + 32) - 16)
 
 static nav_screen_t forty, sixty;
 static char t40[41], t60[61];
