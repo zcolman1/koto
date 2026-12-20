@@ -116,10 +116,10 @@ static struct {
 	char version[64], built[64]; /* sys.version and sys.built are copied here */
 	char timeout_text[16];       /* the Screen timeout value when it is not one of the six */
 	char after_text[16];         /* the Sleep after value when it is not one of the six */
-	char update_size[24];        /* "3.5 MB", for the row and the confirm sheet */
+	char update_size[24];        /* "3.5 MB", for the confirm sheet */
 } s;
 
-/* Reads system state once into s.sys (used by Settings hub, Display, Controls, Power and System). */
+/* Reads system state once into s.sys (used by Display, Controls, Power and System). */
 static void read_sys(void) {
 	const ui_actions_t *a = ui_actions();
 	memset(&s.sys, 0, sizeof s.sys);
@@ -315,14 +315,9 @@ static void refresh_system(void) {
 	lv_label_set_text(s.value[ROW_USB], tr(usb_names[s.sys.usb]));
 	lv_obj_set_state(s.sw[ROW_ADB], LV_STATE_CHECKED, s.sys.adb);
 	if (s.sys.update_ready) {
-		char text[128];
 		uint64_t n = s.sys.update_size;
 		if (n < 1024 * 1024) snprintf(s.update_size, sizeof s.update_size, "%u KB", (unsigned)((n + 1023) / 1024));
 		else snprintf(s.update_size, sizeof s.update_size, "%.1f MB", (double)n / (1024 * 1024));
-		snprintf(text, sizeof text, "%s · %s", s.sys.update_name, s.update_size);
-		lv_label_set_text(s.value[ROW_UPDATE], text);
-	} else {
-		lv_label_set_text(s.value[ROW_UPDATE], tr("No r1.upt on the card"));
 	}
 	/* The caret says the row opens a sheet: it does only when there is a file. */
 	if (s.sys.update_ready) lv_obj_remove_flag(s.caret[ROW_UPDATE], LV_OBJ_FLAG_HIDDEN);
@@ -368,15 +363,11 @@ void settings_wifi_changed(void) {
 }
 
 static void refresh_main(void) {
-	read_sys();
 	refresh_wifi();
 	refresh_bt();
 	refresh_lastfm();
 	appearance_shown();
 	refresh_library();
-	/* Show a quiet accent hint on System only when an update image is waiting on the card. */
-	lv_label_set_text(s.value[ROW_CAT_SYSTEM], s.sys.update_ready ? tr("Update") : "");
-	style_text(s.value[ROW_CAT_SYSTEM], NULL, s.sys.update_ready ? ROLE_ACCENT : ROLE_TEXT_DIM);
 }
 
 /* ---- sheet callbacks -------------------------------------------------------- */
@@ -695,7 +686,10 @@ static void on_row(lv_event_t *e) {
 		nav_go(SCR_DATETIME, 0);
 		break;
 	case ROW_UPDATE: {
-		if (!s.sys.update_ready) break;
+		if (!s.sys.update_ready) {
+			ui_toast(tr("No r1.upt on the card"));
+			break;
+		}
 		const char *const options[] = {tr("Update"), tr("Cancel")};
 		/* The file's name, size and date (local), then what happens. */
 		char date[32] = "", body[200];
@@ -1002,7 +996,7 @@ void settings_create(void) {
 	gap(col);
 	g = kit_card_group(col);
 	make_icon_row(g, ROW_CAT_POWER, ICON_BATTERY_HIGH, tr("Power"), false, false);
-	make_icon_row(g, ROW_CAT_SYSTEM, ICON_GEAR_SIX, tr("System"), true, true);
+	make_icon_row(g, ROW_CAT_SYSTEM, ICON_GEAR_SIX, tr("System"), false, true);
 	nav_register(SCR_SETTINGS, &s.scr[PG_MAIN]);
 
 	/* Display */
@@ -1093,7 +1087,7 @@ void settings_create(void) {
 	make_storage_card(g);
 	gap(col);
 	g = group(col, tr("Software"));
-	make_row(g, ROW_UPDATE, tr("Update from SD card"), true, true, true, false);
+	make_row(g, ROW_UPDATE, tr("Update from SD card"), false, false, true, false);
 	make_row(g, ROW_STOCK, tr("Restart into stock player"), false, false, true, false);
 	make_row(g, ROW_ABOUT, tr("About"), false, false, true, true);
 	nav_register(SCR_SET_SYSTEM, &s.scr[PG_SYSTEM]);
