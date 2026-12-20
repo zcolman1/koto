@@ -1046,7 +1046,7 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_set_style_radius(np.lyr_btn, LV_RADIUS_CIRCLE, 0);
 	style_bg(np.lyr_btn, ROLE_BG);
 	lv_obj_set_style_bg_opa(np.lyr_btn, LV_OPA_60, 0); /* the glyph reads over any cover */
-	lv_obj_center(icon(np.lyr_btn, &icons_f24, ICON_MICROPHONE_STAGE, ROLE_TEXT));
+	lv_obj_center(icon(np.lyr_btn, &icons_f24, ICON_SUBTITLES, ROLE_TEXT));
 	lv_obj_add_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_ext_click_area(np.lyr_btn, LYR_BTN_REACH);
 	lv_obj_add_event_cb(np.lyr_btn, on_lyrics_button, LV_EVENT_CLICKED, NULL);

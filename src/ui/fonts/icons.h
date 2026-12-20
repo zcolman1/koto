@@ -82,6 +82,7 @@
 #define ICON_SPOTIFY_LOGO "\xEE\x99\xAE" /* U+E66E */
 #define ICON_SQUARES_FOUR "\xEE\x91\xA4" /* U+E464 */
 #define ICON_STOP "\xEE\x91\xAC" /* U+E46C */
+#define ICON_SUBTITLES "\xEE\x86\xA8" /* U+E1A8 */
 #define ICON_SUN "\xEE\x91\xB2" /* U+E472 */
 #define ICON_TIDAL_LOGO "\xEF\xA3\xA0" /* U+F8E0 */
 #define ICON_TIMER "\xEE\x92\x92" /* U+E492 */
