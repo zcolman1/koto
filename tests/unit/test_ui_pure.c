@@ -1243,7 +1243,9 @@ static void test_install_defaults(void) {
 	CHECK(tiles.n == 8 && tiles.ids[6] == CPT_SHUFFLE && tiles.ids[7] == CPT_REPEAT);
 	cpw_order_t widgets;
 	cpw_parse(prefs_get("cpanel.widgets", NULL), &widgets);
-	CHECK(widgets.n == 2 && widgets.ids[0] == CPW_LISTENING && widgets.ids[1] == CPW_UPNEXT);
+	CHECK(widgets.n == 2 && widgets.ids[0] == CPW_RECENT && widgets.ids[1] == CPW_LISTENING);
+	CHECK(!strcmp(prefs_get("cpanel.full", ""), "1") && !strcmp(prefs_get("cpanel.slider", ""), "bar"));
+	CHECK(!strcmp(prefs_get("cpanel.volume", ""), "0"));
 
 	CHECK(prefs_set("np.reflection", "0"));
 	CHECK(prefs_load_with_defaults(dir, install_defaults));

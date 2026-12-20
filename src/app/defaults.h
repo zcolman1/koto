@@ -23,8 +23,10 @@ static const char *const install_defaults[] = {
 	"lock.clock_style=bold",
 	"albums.azstrip_autohide=1",
 	"cpanel.tiles_order=dark,bt,wifi,sleep,eq,night,shuffle,repeat",
-	/* Only the first widget fits under two rows in the drop-down. */
-	"cpanel.widgets=listening,upnext",
+	"cpanel.full=1",
+	"cpanel.slider=bar",
+	"cpanel.volume=0",
+	"cpanel.widgets=recent,listening",
 	0
 };
 
