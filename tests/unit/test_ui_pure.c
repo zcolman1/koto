@@ -1246,6 +1246,7 @@ static void test_install_defaults(void) {
 	CHECK(widgets.n == 2 && widgets.ids[0] == CPW_RECENT && widgets.ids[1] == CPW_LISTENING);
 	CHECK(!strcmp(prefs_get("cpanel.full", ""), "1") && !strcmp(prefs_get("cpanel.slider", ""), "bar"));
 	CHECK(!strcmp(prefs_get("cpanel.volume", ""), "0"));
+	CHECK(!strcmp(prefs_get("power.indicator_lights", ""), "0"));
 
 	CHECK(prefs_set("np.reflection", "0"));
 	CHECK(prefs_load_with_defaults(dir, install_defaults));

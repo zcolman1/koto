@@ -27,6 +27,7 @@ static const char *const install_defaults[] = {
 	"cpanel.slider=bar",
 	"cpanel.volume=0",
 	"cpanel.widgets=recent,listening",
+	"power.indicator_lights=0",
 	0
 };
 
