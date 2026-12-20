@@ -11,10 +11,9 @@ to it automatically if something goes wrong, and you can switch back to stock fi
 [Known issues](KNOWN-ISSUES.md) · [Changelog](CHANGELOG.md) · [Building from source](docs/DEVELOPING.md)
 
 <p align="center">
-  <img src="docs/screenshots/home.png" alt="koto Home screen" width="195" />
-  <img src="docs/screenshots/online.png" alt="koto Online screen" width="195" />
-  <img src="docs/screenshots/now-playing.png" alt="koto Now Playing screen" width="195" />
-  <img src="docs/screenshots/audiobook.png" alt="koto Audiobook player" width="195" />
+  <img src="docs/screenshots/home.png" alt="koto Home screen" width="250" />
+  <img src="docs/screenshots/now-playing.png" alt="koto Now Playing screen" width="250" />
+  <img src="docs/screenshots/audiobook.png" alt="koto Audiobook player" width="250" />
 </p>
 
 ## Before you start
