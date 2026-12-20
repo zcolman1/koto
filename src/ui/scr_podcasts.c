@@ -33,7 +33,7 @@
 #define CARD_BAR_H 5 /* rows.c's progress bar */
 #define CARD_BAR_GAP 8 /* between a text line and the bar */
 #define BAND_H 48 /* the "Shows" label's band under the card */
-#define NONE_H 72 /* the note's band under the large title, when there are no shows */
+#define NONE_H 96 /* the note's band (two lines) under the large title, when there are no shows */
 #define STATUS_W (480 - 4 * KIT_BAR_TARGET) /* "Checking 3 of 12…" between the back target and the two icons */
 
 /* A show as its row shows it. */
@@ -243,6 +243,8 @@ static void make_list(bool card, bool empty) {
 	if (empty) {
 		lv_obj_t *none = lv_label_create(header);
 		style_text(none, type_body, ROLE_TEXT_DIM);
+		lv_label_set_long_mode(none, LV_LABEL_LONG_MODE_WRAP);
+		lv_obj_set_width(none, 480 - 2 * KIT_MARGIN);
 		lv_label_set_text(none, tr("No shows yet. Tap + to search or import."));
 		lv_obj_set_pos(none, KIT_MARGIN, KIT_LARGE_TITLE_H + 16);
 	}
