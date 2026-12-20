@@ -1,0 +1,376 @@
+#include "src/library/plfile.h"
+#include "test.h"
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+typedef struct {
+	char root[64];
+} env_t;
+
+static void env_init(env_t *e) {
+	strcpy(e->root, "/tmp/r1plfXXXXXX");
+	CHECK(mkdtemp(e->root) != NULL);
+}
+
+static void env_free(env_t *e) {
+	char cmd[256];
+	snprintf(cmd, sizeof cmd, "chmod -R u+rwx '%s'; rm -rf '%s'", e->root, e->root);
+	CHECK(system(cmd) == 0);
+}
+
+static char *read_all(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	char *buf = calloc(1, 1 << 16);
+	size_t n = buf ? fread(buf, 1, (1 << 16) - 1, f) : 0;
+	if (buf)
+		buf[n] = '\0';
+	fclose(f);
+	return buf;
+}
+
+static bool exists(const char *path) {
+	struct stat st;
+	return lstat(path, &st) == 0;
+}
+
+static void test_plfile_names(void) {
+	CHECK(plname_check("Run / Walk") == PL_BAD_NAME);
+	CHECK(plname_check("  ") == PL_BAD_NAME);
+	CHECK(plname_check("") == PL_BAD_NAME);
+	CHECK(plname_check(NULL) == PL_BAD_NAME);
+	CHECK(plname_check("a\nb") == PL_BAD_NAME);
+	CHECK(plname_check("what?") == PL_BAD_NAME);
+	CHECK(plname_check("\xff\xfe") == PL_BAD_NAME); /* not UTF-8 */
+	CHECK(plname_check("\xc2\x85x") == PL_BAD_NAME); /* a C1 control */
+	CHECK(plname_check("\xc3\x89t\xc3\xa9 2026") == PL_OK);
+	CHECK(plname_check("  Run  ") == PL_OK);
+	char hundred[102];
+	memset(hundred, 'a', 100);
+	hundred[100] = '\0';
+	CHECK(plname_check(hundred) == PL_OK);
+	hundred[100] = 'a';
+	hundred[101] = '\0';
+	CHECK(plname_check(hundred) == PL_BAD_NAME);
+	CHECK(!plname_char_ok('?') && !plname_char_ok(0x1F) && !plname_char_ok(0x7F) && !plname_char_ok(0x85));
+	CHECK(!plname_char_ok('/') && !plname_char_ok('\\') && !plname_char_ok('|') && !plname_char_ok('"'));
+	CHECK(plname_char_ok(0xE9) && plname_char_ok('a') && plname_char_ok(' ') && plname_char_ok(0x4E2D));
+}
+
+static void test_plfile_create_rename_delete(void) {
+	env_t e;
+	env_init(&e);
+	char path[200], want[200], other[200];
+	CHECK(plfile_create(e.root, "Run", path, sizeof path) == PL_OK);
+	snprintf(want, sizeof want, "%s/Playlists/Run.m3u8", e.root);
+	CHECK(strcmp(path, want) == 0);
+	char *text = read_all(path);
+	CHECK(text && strcmp(text, "#EXTM3U\n") == 0);
+	free(text);
+	CHECK(plfile_create(e.root, "run", other, sizeof other) == PL_EXISTS);
+	CHECK(plfile_create(e.root, " RUN ", other, sizeof other) == PL_EXISTS);
+	CHECK(plfile_create(e.root, "a/b", other, sizeof other) == PL_BAD_NAME);
+	CHECK(plfile_create(e.root, "Tiny", other, 10) == PL_IO);
+	CHECK(exists(want));
+	char tmp[210];
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	CHECK(!exists(tmp));
+
+	/* An existing playlist is never touched by a create or a rename that collides with it. */
+	plfile_t held;
+	char dup[80];
+	CHECK(plfile_load(path, e.root, &held) == PL_OK);
+	char entry[100];
+	snprintf(entry, sizeof entry, "%s/x.flac", e.root);
+	const char *one[] = {entry};
+	CHECK(plfile_add(&held, one, 1, NULL, NULL) == 1 && plfile_save(&held, e.root, NULL, NULL) == PL_OK);
+	plfile_free(&held);
+	char *before = read_all(path);
+	CHECK(plfile_create(e.root, "Run", dup, sizeof dup) == PL_EXISTS);
+	char *after = read_all(path);
+	CHECK(before && after && strcmp(before, after) == 0 && strstr(after, "x.flac"));
+	free(before);
+	free(after);
+
+	/* A .m3u of the same name collides too. */
+	snprintf(other, sizeof other, "%s/Playlists/Walk.m3u", e.root);
+	FILE *f = fopen(other, "w");
+	CHECK(f != NULL);
+	if (f)
+		fclose(f);
+	char out[200];
+	CHECK(plfile_create(e.root, "walk", out, sizeof out) == PL_EXISTS);
+
+	/* rename */
+	CHECK(plfile_rename(path, "walk", out, sizeof out) == PL_EXISTS);
+	CHECK(plfile_rename(path, "bad|name", out, sizeof out) == PL_BAD_NAME);
+	CHECK(exists(path));
+	CHECK(plfile_rename(path, "Jog", out, sizeof out) == PL_OK);
+	snprintf(want, sizeof want, "%s/Playlists/Jog.m3u8", e.root);
+	CHECK(strcmp(out, want) == 0 && exists(want) && !exists(path));
+	CHECK(plfile_rename(want, "JOG", out, sizeof out) == PL_OK); /* only the case differs */
+	snprintf(want, sizeof want, "%s/Playlists/JOG.m3u8", e.root);
+	CHECK(strcmp(out, want) == 0 && exists(want));
+	CHECK(plfile_rename(other, "Stroll", out, sizeof out) == PL_OK); /* keeps .m3u */
+	snprintf(want, sizeof want, "%s/Playlists/Stroll.m3u", e.root);
+	CHECK(strcmp(out, want) == 0 && exists(want) && !exists(other));
+
+	/* delete */
+	CHECK(plfile_delete(want) == PL_OK && !exists(want));
+	CHECK(plfile_delete(want) == PL_IO);
+	env_free(&e);
+}
+
+static void test_plfile_edit(void) {
+	env_t e;
+	env_init(&e);
+	char path[200];
+	CHECK(plfile_create(e.root, "Edit", path, sizeof path) == PL_OK);
+	plfile_t p;
+	CHECK(plfile_load(path, e.root, &p) == PL_OK && p.n == 0);
+	char a[100], b[100], c[100];
+	snprintf(a, sizeof a, "%s/A/1.flac", e.root);
+	snprintf(b, sizeof b, "%s/A/2.flac", e.root);
+	snprintf(c, sizeof c, "%s/B/3.flac", e.root);
+	const char *three[] = {a, b, c};
+	size_t skipped = 9;
+	pl_err_t err = PL_IO;
+	CHECK(plfile_add(&p, three, 3, &skipped, &err) == 3 && skipped == 0 && err == PL_OK && p.n == 3);
+	CHECK(plfile_add(&p, three, 3, &skipped, &err) == 0 && skipped == 3 && err == PL_OK && p.n == 3);
+	const char *twice[] = {b, b};
+	CHECK(plfile_add(&p, twice, 2, &skipped, NULL) == 0 && skipped == 2);
+
+	/* remove_at and move keep the others' order */
+	CHECK(!plfile_remove_at(&p, 3) && !plfile_move(&p, 0, 3) && !plfile_move(&p, 3, 0) && p.n == 3);
+	CHECK(plfile_move(&p, 0, 2)); /* b c a */
+	CHECK(strcmp(p.entries[0], b) == 0 && strcmp(p.entries[1], c) == 0 && strcmp(p.entries[2], a) == 0);
+	CHECK(plfile_move(&p, 2, 0)); /* a b c */
+	CHECK(strcmp(p.entries[0], a) == 0 && strcmp(p.entries[1], b) == 0 && strcmp(p.entries[2], c) == 0);
+	CHECK(plfile_move(&p, 1, 1) && strcmp(p.entries[1], b) == 0);
+	CHECK(plfile_remove_at(&p, 1)); /* a c */
+	CHECK(p.n == 2 && strcmp(p.entries[0], a) == 0 && strcmp(p.entries[1], c) == 0);
+	plfile_free(&p);
+
+	/* The cap */
+	CHECK(plfile_load(path, e.root, &p) == PL_OK);
+	char (*many)[40] = malloc(PL_MAX_ENTRIES * sizeof *many);
+	const char **ptrs = malloc((PL_MAX_ENTRIES + 1) * sizeof *ptrs);
+	CHECK(many && ptrs);
+	if (many && ptrs) {
+		for (size_t i = 0; i < PL_MAX_ENTRIES; i++) {
+			snprintf(many[i], sizeof many[i], "/tmp/r1plf/%05zu.flac", i);
+			ptrs[i] = many[i];
+		}
+		ptrs[PL_MAX_ENTRIES] = "/tmp/r1plf/extra.flac";
+		CHECK(plfile_add(&p, ptrs, PL_MAX_ENTRIES + 1, &skipped, &err) == 0 && err == PL_FULL && p.n == 0);
+		CHECK(plfile_add(&p, ptrs, PL_MAX_ENTRIES, &skipped, &err) == PL_MAX_ENTRIES && err == PL_OK);
+		CHECK(plfile_add(&p, &ptrs[PL_MAX_ENTRIES], 1, &skipped, &err) == 0 && err == PL_FULL && p.n == PL_MAX_ENTRIES);
+	}
+	free(many);
+	free(ptrs);
+	plfile_free(&p);
+	env_free(&e);
+}
+
+static bool fake_info(void *ud, const char *abs, char *out, size_t cap) {
+	(void)ud;
+	if (!strstr(abs, "known"))
+		return false;
+	snprintf(out, cap, "7,Art\nist - Ti\rtle");
+	return true;
+}
+
+static void test_plfile_save(void) {
+	env_t e;
+	env_init(&e);
+	char path[200], tmp[210];
+	CHECK(plfile_create(e.root, "Save", path, sizeof path) == PL_OK);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	plfile_t p;
+	CHECK(plfile_load(path, e.root, &p) == PL_OK);
+	char a[100], b[100];
+	snprintf(a, sizeof a, "%s/Music/known.flac", e.root);
+	snprintf(b, sizeof b, "%s/Music/Odd Name.flac", e.root);
+	const char *two[] = {a, b};
+	CHECK(plfile_add(&p, two, 2, NULL, NULL) == 2);
+
+	/* Without a source of tags: -1 and the file name. */
+	CHECK(plfile_save(&p, e.root, NULL, NULL) == PL_OK);
+	char *text = read_all(path);
+	CHECK(text && strstr(text, "#EXTINF:-1,Odd Name.flac\n../Music/Odd Name.flac\n"));
+	CHECK(text && strstr(text, "#EXTINF:-1,known.flac\n"));
+	free(text);
+	CHECK(!exists(tmp));
+
+	/* With one; the lines it returns cannot be split. */
+	CHECK(plfile_save(&p, e.root, fake_info, NULL) == PL_OK);
+	text = read_all(path);
+	CHECK(text && strstr(text, "#EXTINF:7,Art ist - Ti tle\n../Music/known.flac\n"));
+	CHECK(text && strstr(text, "#EXTINF:-1,Odd Name.flac\n"));
+	free(text);
+
+	plfile_t q;
+	CHECK(plfile_load(path, e.root, &q) == PL_OK && q.n == 2);
+	CHECK(q.n == 2 && strcmp(q.entries[0], a) == 0 && strcmp(q.entries[1], b) == 0);
+	CHECK(strcmp(q.dir + strlen(e.root), "/Playlists") == 0 && !q.truncated);
+	plfile_free(&q);
+	/* Its first entry alone: a playlist read in part is never saved over (its tail would go). */
+	CHECK(plfile_load_head(path, e.root, 1, &q) == PL_OK && q.n == 1 && q.truncated && strcmp(q.entries[0], a) == 0);
+	CHECK(plfile_save(&q, e.root, NULL, NULL) == PL_FULL);
+	plfile_free(&q);
+
+	/* A folder that cannot be written: the playlist stays as it was. */
+	if (geteuid() != 0) {
+		char *before = read_all(path);
+		char dir[200];
+		snprintf(dir, sizeof dir, "%s/Playlists", e.root);
+		CHECK(plfile_remove_at(&p, 0));
+		CHECK(chmod(dir, 0555) == 0);
+		CHECK(plfile_save(&p, e.root, NULL, NULL) == PL_IO);
+		chmod(dir, 0755);
+		char *after = read_all(path);
+		CHECK(before && after && strcmp(before, after) == 0);
+		CHECK(!exists(tmp));
+		free(before);
+		free(after);
+	}
+	plfile_free(&p);
+	CHECK(plfile_load("/nonexistent/x.m3u8", e.root, &p) == PL_IO && p.n == 0);
+	plfile_free(&p);
+	env_free(&e);
+}
+
+static void put(const char *path, const char *text, size_t len) {
+	FILE *f = fopen(path, "wb");
+	CHECK(f != NULL);
+	if (f) {
+		CHECK(fwrite(text, 1, len, f) == len);
+		fclose(f);
+	}
+}
+
+/* The first entry's file name ("" when none), as plfile_load reads path. */
+static const char *first_name(const char *path, const char *root, char *out, size_t cap) {
+	plfile_t p;
+	out[0] = '\0';
+	if (plfile_load(path, root, &p) == PL_OK && p.n) {
+		const char *slash = strrchr(p.entries[0], '/');
+		snprintf(out, cap, "%s", slash ? slash + 1 : p.entries[0]);
+	}
+	plfile_free(&p);
+	return out;
+}
+
+/* A save keeps the old file as a backup until the new one is in; whatever a power cut left, a load finds the old
+ * playlist or the new one, and no backup or .tmp stays. */
+static void test_plfile_save_cut_short(void) {
+	env_t e;
+	env_init(&e);
+	char path[200], tmp[220], bak[220], name[64];
+	CHECK(plfile_create(e.root, "Cut", path, sizeof path) == PL_OK);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
+	snprintf(bak, sizeof bak, "%s" PL_BACKUP_SUFFIX, path);
+	const char *old_text = "#EXTM3U\nold.flac\n", *new_text = "#EXTM3U\nnew.flac\n";
+
+	/* Cut after the old file became the backup: the old one is back. */
+	put(bak, old_text, strlen(old_text));
+	CHECK(unlink(path) == 0);
+	put(tmp, new_text, strlen(new_text));
+	CHECK(strcmp(first_name(path, e.root, name, sizeof name), "old.flac") == 0);
+	CHECK(exists(path) && !exists(bak) && !exists(tmp));
+
+	/* Cut after the new one was renamed in: the new one, the backup gone. */
+	put(path, new_text, strlen(new_text));
+	put(bak, old_text, strlen(old_text));
+	CHECK(strcmp(first_name(path, e.root, name, sizeof name), "new.flac") == 0);
+	CHECK(!exists(bak));
+
+	/* Cut while the .tmp was written: the file as it was. */
+	put(path, old_text, strlen(old_text));
+	put(tmp, "#EXTM3U\nhal", 11);
+	CHECK(strcmp(first_name(path, e.root, name, sizeof name), "old.flac") == 0);
+	CHECK(!exists(tmp));
+
+	/* A save over a backup an earlier cut left: the backup is the playlist again, saved over as asked. */
+	plfile_t p;
+	CHECK(plfile_load(path, e.root, &p) == PL_OK && p.n == 1);
+	CHECK(rename(path, bak) == 0);
+	char extra[200];
+	snprintf(extra, sizeof extra, "%s/Playlists/two.flac", e.root);
+	const char *one[] = {extra};
+	CHECK(plfile_add(&p, one, 1, NULL, NULL) == 1);
+	CHECK(plfile_save(&p, e.root, NULL, NULL) == PL_OK);
+	plfile_free(&p);
+	CHECK(exists(path) && !exists(bak) && !exists(tmp));
+	CHECK(plfile_load(path, e.root, &p) == PL_OK && p.n == 2);
+	plfile_free(&p);
+
+	/* Nothing to recover; a delete takes a backup with it (no scan brings the playlist back). */
+	CHECK(plfile_recover(path) && !plfile_recover(tmp) && !plfile_recover(NULL));
+	put(bak, old_text, strlen(old_text));
+	CHECK(plfile_delete(path) == PL_OK && !exists(path) && !exists(bak));
+	CHECK(!plfile_recover(path));
+	env_free(&e);
+}
+
+/* A playlist with lines that cannot be read (UTF-16: every line has a NUL), or whose lines give no entry, is not
+ * saved over: one "Add to playlist" would replace it with one track. */
+static void test_plfile_unreadable_not_saved(void) {
+	env_t e;
+	env_init(&e);
+	char dir[100], path[200], add[200];
+	snprintf(dir, sizeof dir, "%s/Playlists", e.root);
+	CHECK(mkdir(dir, 0755) == 0);
+	snprintf(path, sizeof path, "%s/Old.m3u", dir);
+	snprintf(add, sizeof add, "%s/Music/new.flac", e.root);
+	const char *one[] = {add};
+	static const char nul[] = "#EXTM3U\nok.mp3\nbad\0line.mp3\n";
+	static const char utf16[] = "\xff\xfe#\0E\0X\0T\0M\0\x33\0U\0\r\0\n\0a\0.\0m\0p\0\x33\0\r\0\n\0";
+	struct {
+		const char *text;
+		size_t len;
+		bool unreadable;
+	} cases[] = {
+		{utf16, sizeof utf16 - 1, true},
+		{"#EXTM3U\nhttp://radio.example/a\nhttps://radio.example/b\n", 0, true},
+		{"#EXTM3U\n../../../outside.mp3\n", 0, true},
+		{nul, sizeof nul - 1, true},
+		{"\xEF\xBB\xBF#EXTM3U\n#EXTINF:1,x\n\n", 0, false}, /* empty, with a BOM */
+		{"#EXTM3U\nhttp://radio.example/a\nok.mp3\n", 0, false}, /* a URL among entries goes (spec) */
+		{"", 0, false},
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+		size_t len = cases[i].len ? cases[i].len : strlen(cases[i].text);
+		put(path, cases[i].text, len);
+		plfile_t p;
+		CHECK(plfile_load(path, e.root, &p) == PL_OK);
+		CHECK(p.unreadable == cases[i].unreadable);
+		CHECK(plfile_add(&p, one, 1, NULL, NULL) == 1);
+		CHECK(plfile_save(&p, e.root, NULL, NULL) == (cases[i].unreadable ? PL_UNREADABLE : PL_OK));
+		plfile_free(&p);
+		if (cases[i].unreadable) {
+			FILE *f = fopen(path, "rb");
+			char got[128];
+			size_t n = f ? fread(got, 1, sizeof got, f) : 0;
+			if (f)
+				fclose(f);
+			CHECK(n == len && memcmp(got, cases[i].text, len) == 0);
+		}
+	}
+	env_free(&e);
+}
+
+void run_plfile_tests(void) {
+	RUN(test_plfile_save_cut_short);
+	RUN(test_plfile_unreadable_not_saved);
+	RUN(test_plfile_names);
+	RUN(test_plfile_create_rename_delete);
+	RUN(test_plfile_edit);
+	RUN(test_plfile_save);
+}

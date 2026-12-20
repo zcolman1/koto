@@ -1,0 +1,42 @@
+--- a/src/draw/sw/lv_draw_sw_img.c
++++ b/src/draw/sw/lv_draw_sw_img.c
+@@ -351,8 +351,30 @@ static void radius_only(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_dsc
+     void * masks[2] = {0};
+     masks[0] = &mask_param;
+ 
++    /*r1player: the rows between the corners of an image with no alpha of its own need no mask. They are blended in one
++     *go: the rows above them one by one, then them, then the rows below*/
++    int32_t mid_y1 = LV_MAX(blend_area.y1, draw_dsc->image_area.y1 + mask_param.cfg.radius);
++    int32_t mid_y2 = LV_MIN(y_last, draw_dsc->image_area.y2 - mask_param.cfg.radius);
++    if(lv_color_format_has_alpha(cf_ori) || draw_dsc->blend_mode != LV_BLEND_MODE_NORMAL ||
++       blend_area.x1 < draw_dsc->image_area.x1 || blend_area.x2 > draw_dsc->image_area.x2) {
++        mid_y2 = mid_y1 - 1;
++    }
++
+     int32_t image_h = lv_area_get_height(img_coords);
+     while(blend_area.y1 <= y_last) {
++        if(blend_area.y1 == mid_y1 && mid_y1 <= mid_y2) {
++            blend_area.y2 = mid_y2;
++            blend_dsc.mask_buf = NULL;
++            /*The opacity a mask of 255 gives, so there is no seam between these rows and the corners'*/
++            if(draw_dsc->opa < LV_OPA_MAX) blend_dsc.opa = LV_OPA_MIX2(draw_dsc->opa, LV_OPA_COVER);
++            lv_draw_sw_blend(t, &blend_dsc);
++            blend_dsc.opa = draw_dsc->opa;
++            blend_dsc.mask_buf = mask_buf;
++            blend_area.y1 = mid_y2 + 1;
++            blend_area.y2 = blend_area.y1;
++            continue;
++        }
++
+         if(cf_ori == LV_COLOR_FORMAT_RGB565A8) {
+             const uint8_t * mask_start = decoded->data + img_stride * image_h;
+             int32_t y_ofs = blend_area.y1 - img_coords->y1;
+@@ -383,7 +405,7 @@ static void radius_only(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_dsc
+         blend_area.y2 ++;
+     }
+     lv_free(mask_buf);
+-
++    lv_draw_sw_mask_free_param(&mask_param); /*r1player: the circle cache counts its users, and now keeps the count*/
+ }
+ #endif /*LV_DRAW_SW_COMPLEX*/
+ static void recolor_only(lv_draw_task_t * t, const lv_draw_image_dsc_t * draw_dsc,

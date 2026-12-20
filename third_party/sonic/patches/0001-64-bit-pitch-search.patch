@@ -1,0 +1,29 @@
+r1player local patch against sonic b93885dcb70aae50c6f76b0fe4e0868f029a077e.
+Apply in third_party/sonic (or an upstream checkout) with: patch -p1
+
+findPitchPeriodInRange: accumulate the differences in uint64_t. With a 32-bit
+unsigned long (MIPS32, the R1), the sums and the products compared against
+them (diff * bestPeriod, minDiff * period, ...) wrap for loud or high-rate
+material during the full-rate refinement, so 32-bit builds pick different
+pitch periods from 64-bit ones. Every product has a uint64_t operand, so each
+is computed in 64 bits. Nothing else changes. Checked by make check-sonic32.
+
+--- a/sonic.c
++++ b/sonic.c
+@@ -10,6 +10,7 @@
+ 
+ #include <limits.h>
+ #include <math.h>
++#include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -750,7 +751,7 @@
+   short* s;
+   short* p;
+   short sVal, pVal;
+-  unsigned long diff, minDiff = 1, maxDiff = 0;
++  uint64_t diff, minDiff = 1, maxDiff = 0;
+   int i;
+ 
+   for (period = minPeriod; period <= maxPeriod; period++) {

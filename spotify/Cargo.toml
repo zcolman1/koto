@@ -1,0 +1,60 @@
+[package]
+name = "r1helper"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+ring = "0.17"
+
+[dependencies]
+ring = "0.17"
+librespot-core = { path = "../third_party/librespot/core", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-metadata = { path = "../third_party/librespot/metadata", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-discovery = { path = "../third_party/librespot/discovery", default-features = false, features = ["with-libmdns", "rustls-tls-webpki-roots"] }
+librespot-protocol = { path = "../third_party/librespot/protocol" }
+protobuf = "3.7"
+tokio = { version = "1", features = ["rt", "macros", "time", "net", "io-util", "sync", "rt-multi-thread", "fs", "signal"] }
+futures-util = "0.3"
+aes = "0.8"
+ctr = "0.9"
+bytes = "1"
+base64 = "0.22"
+http = "1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "client-legacy", "http1"] }
+# r1net's client: rustls with the built-in webpki roots (as librespot's), no certificate files.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
+# r1net's radio-play: its own stream client (hyper refuses "ICY 200 OK"), TLS over the same rustls and roots.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
+quick-xml = "0.38"
+url = "2.5"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+md-5 = "0.10"
+getrandom = "0.2"
+http-body-util = "0.1"
+libc = "0.2"
+socket2 = "0.6"
+serde_json = "1"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false }
+
+[profile.dev]
+# Shared CARGO_BUILD_BUILD_DIR across git worktrees never prunes old hashes;
+# turning off incremental and dependency DWARF keeps build/cargo-host small
+# while preserving file:line backtraces in r1helper tests.
+incremental = false
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1
+
+

@@ -1,0 +1,96 @@
+//! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, list-fail, list-ok,
+//! offline, online, not-premium, premium). `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
+//! library.rs. `check` is the fake's `Sessions::session()`: what a LIST, COVER or OPEN finds the account in.
+use std::{
+    collections::HashSet,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use crate::spot::{fake, proto::ErrCode, session::Account, Ctx};
+
+#[derive(Default)]
+pub struct State {
+    /// LIST keys that answer ERR server until `list-ok`.
+    fail: Mutex<HashSet<String>>,
+    /// `offline` until `online`: Spotify cannot be reached, so a request finds the account Offline.
+    net_down: AtomicBool,
+    /// `not-premium` until `premium`: the account, and any the "phone" signs in, has no Premium.
+    free: AtomicBool,
+}
+
+/// The account as a request finds it, like `Sessions::session()`: an Offline account is reconnected first (signed in
+/// again once `online` has been given; still Offline before), and one without Premium is looked up again.
+pub fn check(ctx: &Ctx) -> Result<(), ErrCode> {
+    if ctx.sessions.account() == Account::Offline && !ctx.fake_account.net_down.load(Ordering::Relaxed) {
+        ctx.sessions.force(signed_in(ctx));
+    }
+    if matches!(ctx.sessions.account(), Account::NotPremium(_)) {
+        ctx.sessions.force(signed_in(ctx));
+    }
+    match ctx.sessions.account() {
+        Account::SignedOut => Err(ErrCode::SignedOut),
+        Account::Rejected => Err(ErrCode::Rejected),
+        Account::NotPremium(_) => Err(ErrCode::NotPremium),
+        Account::Offline => Err(ErrCode::Offline),
+        Account::Connecting | Account::SignedIn(_) => Ok(()),
+    }
+}
+
+/// What a login gives.
+fn signed_in(ctx: &Ctx) -> Account {
+    let user = fake::USER.to_string();
+    if ctx.fake_account.free.load(Ordering::Relaxed) { Account::NotPremium(user) } else { Account::SignedIn(user) }
+}
+
+impl State {
+    pub fn failing(&self, key: &str) -> bool {
+        self.fail.lock().unwrap().contains(key)
+    }
+}
+
+/// True when `line` is one of this module's script lines (and was applied).
+pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    match (words.next(), words.next()) {
+        (Some("signed-out"), None) => {
+            let _ = std::fs::remove_file(ctx.data.join("credentials.json"));
+            ctx.sessions.force(Account::SignedOut);
+        }
+        (Some("reject"), None) => ctx.sessions.force(Account::Rejected),
+        (Some("phone-signin"), None) => {
+            // Only while advertising: the "phone" signs in 200 ms later and advertising stops.
+            if ctx.signin.advertising() {
+                let c = ctx.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    if c.signin.advertising() {
+                        c.signin.stop();
+                        c.sessions.force(signed_in(&c));
+                    }
+                });
+            }
+        }
+        (Some("list-fail"), Some(key)) => {
+            ctx.fake_account.fail.lock().unwrap().insert(key.to_string());
+        }
+        (Some("list-ok"), None) => ctx.fake_account.fail.lock().unwrap().clear(),
+        (Some("offline"), None) => {
+            ctx.fake_account.net_down.store(true, Ordering::Relaxed);
+            ctx.sessions.force(Account::Offline);
+        }
+        // Reachable again; the account stays Offline until the next request (as a real dropped session).
+        (Some("online"), None) => ctx.fake_account.net_down.store(false, Ordering::Relaxed),
+        (Some("not-premium"), None) => {
+            ctx.fake_account.free.store(true, Ordering::Relaxed);
+            ctx.sessions.force(signed_in(ctx));
+        }
+        // Premium again; the account is looked up at the next request.
+        (Some("premium"), None) => ctx.fake_account.free.store(false, Ordering::Relaxed),
+        _ => return false,
+    }
+    true
+}

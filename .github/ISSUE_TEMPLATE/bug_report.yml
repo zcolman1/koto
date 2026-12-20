@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a bug or crash in koto
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Tap ...
+        3. ...
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: koto version
+      description: Found in Settings > System > About.
+      placeholder: e.g. 0.9.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: r1-stock
+    attributes:
+      label: HiBy stock firmware your R1 came with
+      options:
+        - 1.6 or older
+        - 2.0
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Optional — e.g. audio file format, SD card filesystem (FAT32/exFAT), Bluetooth headphones, or whether it happens every time.
+    validations:
+      required: false

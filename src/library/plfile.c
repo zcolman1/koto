@@ -1,0 +1,568 @@
+#include "src/library/plfile.h"
+
+#include "src/core/fsutil.h"
+#include "src/core/utf8.h"
+#include "src/library/m3u.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define PL_DIR "Playlists"
+#define EXTINF_CAP 512
+
+/* --- names ----------------------------------------------------------------- */
+
+bool plname_char_ok(uint32_t cp) {
+	if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F) || cp == 0x2028 || cp == 0x2029 || cp > 0x10FFFF)
+		return false;
+	return cp >= 0x80 || !strchr("\\/:*?\"<>|", (int)cp);
+}
+
+/* The next character of valid UTF-8 at *s. */
+static uint32_t next_cp(const unsigned char **s) {
+	const unsigned char *p = *s;
+	uint32_t cp = p[0];
+	int extra = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : cp >= 0xC0 ? 1 : 0;
+	if (extra)
+		cp &= 0x3Fu >> extra;
+	for (int i = 1; i <= extra; i++)
+		cp = cp << 6 | (p[i] & 0x3F);
+	*s = p + 1 + extra;
+	return cp;
+}
+
+/* name trimmed into out (cap bytes); false when too long for it. */
+static bool trimmed(const char *name, char *out, size_t cap) {
+	while (*name && isspace((unsigned char)*name))
+		name++;
+	size_t n = strlen(name);
+	while (n > 0 && isspace((unsigned char)name[n - 1]))
+		n--;
+	if (n >= cap)
+		return false;
+	memcpy(out, name, n);
+	out[n] = '\0';
+	return true;
+}
+
+/* The trimmed name into out, which holds PL_NAME_MAX + 1 bytes. */
+static pl_err_t name_ok(const char *name, char *out) {
+	if (!name || !trimmed(name, out, PL_NAME_MAX + 1) || !out[0])
+		return PL_BAD_NAME;
+	if (!utf8_valid((const uint8_t *)out, strlen(out)))
+		return PL_BAD_NAME;
+	for (const unsigned char *p = (const unsigned char *)out; *p;)
+		if (!plname_char_ok(next_cp(&p)))
+			return PL_BAD_NAME;
+	return PL_OK;
+}
+
+pl_err_t plname_check(const char *name) {
+	char t[PL_NAME_MAX + 1];
+	return name_ok(name, t);
+}
+
+/* --- load, edit ------------------------------------------------------------ */
+
+void plfile_free(plfile_t *p) {
+	if (!p)
+		return;
+	m3u_free(p->entries, p->n);
+	free(p->path);
+	free(p->dir);
+	memset(p, 0, sizeof *p);
+}
+
+/* The whole file in memory (NUL-terminated), or with head nonzero its first
+ * head bytes at most; NULL when it cannot be read. */
+static char *slurp(const char *path, size_t head, size_t *len) {
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	char *buf = NULL;
+	size_t n = 0, cap = 0;
+	for (;;) {
+		if (n + 4096 + 1 > cap) {
+			size_t nc = cap ? cap * 2 : 8192;
+			char *nb = nc <= PL_FILE_MAX + 1 ? realloc(buf, nc) : NULL;
+			if (!nb) {
+				free(buf);
+				fclose(f);
+				return NULL;
+			}
+			buf = nb;
+			cap = nc;
+		}
+		size_t want = cap - n - 1;
+		if (head && want > head - n)
+			want = head - n;
+		size_t got = want ? fread(buf + n, 1, want, f) : 0;
+		n += got;
+		if (got == 0)
+			break;
+	}
+	bool bad = ferror(f);
+	fclose(f);
+	if (bad) {
+		free(buf);
+		return NULL;
+	}
+	buf[n] = '\0';
+	*len = n;
+	return buf;
+}
+
+static char *dir_of(const char *path) {
+	const char *slash = strrchr(path, '/');
+	size_t n = slash ? (size_t)(slash - path) : 0;
+	char *d = malloc(n + 2);
+	if (!d)
+		return NULL;
+	if (slash) {
+		memcpy(d, path, n);
+		d[n] = '\0';
+	} else {
+		strcpy(d, ".");
+	}
+	return d;
+}
+
+/* Whether text (len bytes) holds a line m3u_parse cannot read as text (a NUL in it: UTF-16, a binary file), or *lists
+ * lines that are not blank or comments. */
+static bool nul_line(const char *text, size_t len, size_t *lists) {
+	size_t pos = len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+	bool nul = false;
+	*lists = 0;
+	while (pos < len) {
+		size_t s = pos;
+		while (pos < len && text[pos] != '\r' && text[pos] != '\n')
+			pos++;
+		size_t e = pos++;
+		while (s < e && (text[s] == ' ' || text[s] == '\t'))
+			s++;
+		while (e > s && (text[e - 1] == ' ' || text[e - 1] == '\t'))
+			e--;
+		if (e == s)
+			continue;
+		if (memchr(text + s, '\0', e - s))
+			nul = true;
+		else if (text[s] != '#')
+			(*lists)++;
+	}
+	return nul;
+}
+
+/* The first max entries; head: of the file's first bytes only (see plfile_load_head). */
+static pl_err_t load(const char *abs_path, const char *root, size_t max, size_t head, plfile_t *out) {
+	if (!out)
+		return PL_IO;
+	memset(out, 0, sizeof *out);
+	if (!abs_path || !root)
+		return PL_IO;
+	size_t len = 0;
+	char *text = slurp(abs_path, head, &len);
+	out->path = strdup(abs_path);
+	out->dir = dir_of(abs_path);
+	if (!text || !out->path || !out->dir) {
+		free(text);
+		plfile_free(out);
+		return PL_IO;
+	}
+	out->n = m3u_parse_max(text, len, out->dir, root, max, &out->truncated, &out->entries);
+	size_t lists;
+	out->unreadable = nul_line(text, len, &lists) || (out->n == 0 && lists > 0);
+	free(text);
+	return PL_OK;
+}
+
+pl_err_t plfile_load(const char *abs_path, const char *root, plfile_t *out) {
+	if (abs_path)
+		plfile_recover(abs_path);
+	return load(abs_path, root, PL_MAX_ENTRIES, 0, out);
+}
+
+pl_err_t plfile_load_head(const char *abs_path, const char *root, size_t max, plfile_t *out) {
+	size_t head = max < PL_FILE_MAX / (2 * M3U_LINE_MAX) ? max * 2 * M3U_LINE_MAX : PL_FILE_MAX;
+	pl_err_t rc = load(abs_path, root, max, head, out);
+	out->truncated = true; /* (never saved) */
+	return rc;
+}
+
+size_t plfile_add(plfile_t *p, const char *const *abs, size_t n, size_t *skipped, pl_err_t *err) {
+	size_t dup = 0, fresh = 0;
+	if (err)
+		*err = PL_OK;
+	if (skipped)
+		*skipped = 0;
+	if (!p || (n && !abs))
+		return 0;
+	bool *take = calloc(n ? n : 1, sizeof *take);
+	if (!take) {
+		if (err)
+			*err = PL_IO;
+		return 0;
+	}
+	for (size_t i = 0; i < n; i++) {
+		bool seen = false;
+		for (size_t j = 0; !seen && j < p->n; j++)
+			seen = strcmp(p->entries[j], abs[i]) == 0;
+		for (size_t j = 0; !seen && j < i; j++)
+			seen = take[j] && strcmp(abs[j], abs[i]) == 0;
+		take[i] = !seen;
+		if (seen)
+			dup++;
+		else
+			fresh++;
+	}
+	if (skipped)
+		*skipped = dup;
+	size_t added = 0;
+	if (fresh && p->n + fresh > PL_MAX_ENTRIES) {
+		if (err)
+			*err = PL_FULL;
+	} else if (fresh) {
+		char **v = realloc(p->entries, (p->n + fresh) * sizeof *v);
+		if (v) {
+			p->entries = v;
+			size_t start = p->n;
+			for (size_t i = 0; i < n; i++) {
+				char *c = take[i] ? strdup(abs[i]) : NULL;
+				if (take[i] && !c) {
+					if (err)
+						*err = PL_IO;
+					break;
+				}
+				if (c)
+					p->entries[p->n++] = c;
+			}
+			added = p->n - start;
+		} else if (err) {
+			*err = PL_IO;
+		}
+	}
+	free(take);
+	return added;
+}
+
+bool plfile_remove_at(plfile_t *p, size_t i) {
+	if (!p || i >= p->n)
+		return false;
+	free(p->entries[i]);
+	memmove(&p->entries[i], &p->entries[i + 1], (p->n - i - 1) * sizeof *p->entries);
+	p->n--;
+	return true;
+}
+
+bool plfile_move(plfile_t *p, size_t from, size_t to) {
+	if (!p || from >= p->n || to >= p->n)
+		return false;
+	char *e = p->entries[from];
+	if (from < to)
+		memmove(&p->entries[from], &p->entries[from + 1], (to - from) * sizeof *p->entries);
+	else if (to < from)
+		memmove(&p->entries[to + 1], &p->entries[to], (from - to) * sizeof *p->entries);
+	p->entries[to] = e;
+	return true;
+}
+
+/* --- save ------------------------------------------------------------------ */
+
+/* Control characters (and a line's ends) to spaces, so a name cannot start another line. */
+static void flatten(char *s) {
+	for (; *s; s++)
+		if ((unsigned char)*s < 0x20 || *s == 0x7F)
+			*s = ' ';
+}
+
+/* A save's steps and a recovery are never interleaved (the scan recovers on its own thread). */
+static pthread_mutex_t save_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* "<path><suffix>", malloc'd (NULL when memory ran out). */
+static char *suffixed(const char *path, const char *suffix) {
+	size_t pl = strlen(path), sl = strlen(suffix);
+	char *s = malloc(pl + sl + 1);
+	if (s) {
+		memcpy(s, path, pl);
+		memcpy(s + pl, suffix, sl + 1);
+	}
+	return s;
+}
+
+static bool is_file(const char *path) {
+	struct stat st;
+	return lstat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* plfile_recover, save_lock held. */
+static bool recover_locked(const char *path) {
+	char *bak = suffixed(path, PL_BACKUP_SUFFIX), *tmp = suffixed(path, ".tmp"), *dir = dir_of(path);
+	struct stat st;
+	bool there = lstat(path, &st) == 0, gone = !there && errno == ENOENT;
+	if (bak && dir && is_file(bak)) {
+		if (gone) {
+			if (rename(bak, path) == 0) {
+				fprintf(stderr, "playlist: %s restored from its backup\n", path);
+				fs_sync_dir(dir);
+				there = true;
+			} else {
+				fprintf(stderr, "playlist: cannot restore %s: %s\n", bak, strerror(errno));
+			}
+		} else if (there && unlink(bak) == 0) {
+			fs_sync_dir(dir);
+		}
+	}
+	/* Beside the file, a .tmp is a save cut short (or one done): never the only copy. */
+	if (there && tmp && is_file(tmp))
+		unlink(tmp);
+	free(bak);
+	free(tmp);
+	free(dir);
+	return there;
+}
+
+bool plfile_recover(const char *abs_path) {
+	if (!abs_path)
+		return false;
+	pthread_mutex_lock(&save_lock);
+	bool there = recover_locked(abs_path);
+	pthread_mutex_unlock(&save_lock);
+	return there;
+}
+
+/* text (len bytes) to path (see plfile_save). */
+static pl_err_t write_atomic(const char *path, const char *dir, const char *text, size_t len) {
+	char *tmp = suffixed(path, ".tmp"), *bak = suffixed(path, PL_BACKUP_SUFFIX);
+	if (!tmp || !bak) {
+		free(tmp);
+		free(bak);
+		return PL_IO;
+	}
+	pthread_mutex_lock(&save_lock);
+	recover_locked(path); /* a backup an earlier cut left is the file again, and what is kept now */
+	bool ok = false;
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd >= 0) {
+		size_t off = 0;
+		while (off < len) {
+			ssize_t w = write(fd, text + off, len - off);
+			if (w < 0 && errno == EINTR)
+				continue;
+			if (w <= 0)
+				break;
+			off += (size_t)w;
+		}
+		ok = off == len && fsync(fd) == 0;
+		ok = close(fd) == 0 && ok;
+	}
+	/* The old file to its backup, then the new one in: neither rename lands on a file. */
+	bool kept = ok && rename(path, bak) == 0;
+	if (ok && !kept && errno != ENOENT) {
+		fprintf(stderr, "playlist: cannot keep %s: %s\n", path, strerror(errno));
+		ok = false;
+	}
+	if (kept)
+		fs_sync_dir(dir);
+	if (ok && rename(tmp, path) != 0) {
+		fprintf(stderr, "playlist: cannot save %s: %s\n", path, strerror(errno));
+		ok = false;
+		if (kept && rename(bak, path) == 0)
+			kept = false;
+	}
+	if (!ok) {
+		unlink(tmp);
+	} else {
+		fs_sync_dir(dir);
+		/* Left by a cut here, the next recovery removes it. */
+		if (kept)
+			unlink(bak);
+	}
+	pthread_mutex_unlock(&save_lock);
+	free(tmp);
+	free(bak);
+	return ok ? PL_OK : PL_IO;
+}
+
+pl_err_t plfile_save(const plfile_t *p, const char *root, plfile_extinf_fn fn, void *ud) {
+	if (p && p->truncated)
+		return PL_FULL;
+	if (p && p->unreadable)
+		return PL_UNREADABLE;
+	if (!p || !p->path || !p->dir || !root || (p->n && !p->entries))
+		return PL_IO;
+	m3u_entry_t *e = calloc(p->n ? p->n : 1, sizeof *e);
+	char **info = calloc(p->n ? p->n : 1, sizeof *info);
+	pl_err_t rc = PL_IO;
+	bool ok = e && info;
+	for (size_t i = 0; ok && i < p->n; i++) {
+		char buf[EXTINF_CAP];
+		const char *abs = p->entries[i];
+		buf[0] = '\0';
+		if (!fn || !fn(ud, abs, buf, sizeof buf) || !buf[0]) {
+			const char *base = strrchr(abs, '/');
+			snprintf(buf, sizeof buf, "-1,%s", base ? base + 1 : abs);
+		}
+		buf[sizeof buf - 1] = '\0';
+		flatten(buf);
+		info[i] = strdup(buf);
+		ok = info[i] != NULL;
+		e[i].path = abs;
+		e[i].extinf = info[i];
+	}
+	size_t len = 0;
+	char *text = ok ? m3u_write(e, p->n, p->dir, root, &len) : NULL;
+	if (text)
+		rc = write_atomic(p->path, p->dir, text, len);
+	free(text);
+	if (info)
+		for (size_t i = 0; i < p->n; i++)
+			free(info[i]);
+	free(info);
+	free(e);
+	return rc;
+}
+
+/* --- create, rename, delete ------------------------------------------------ */
+
+/* The extension of a file name if it is .m3u or .m3u8 (any case): its start, else NULL. */
+static const char *pl_ext(const char *name) {
+	const char *dot = strrchr(name, '.');
+	if (dot && dot > name && (strcasecmp(dot, ".m3u") == 0 || strcasecmp(dot, ".m3u8") == 0))
+		return dot;
+	return NULL;
+}
+
+/* True when dir holds a file the name would collide with: <stem>.m3u or .m3u8 in any case, or whatever else
+ * is called "<stem><ext>" in any case. The entry called exactly skip is not counted. The case folding here is ASCII
+ * only; the card's (exFAT) goes further, so callers also lstat the exact names (taken_exact). */
+static bool name_taken(const char *dir, const char *stem, const char *ext, const char *skip) {
+	DIR *d = opendir(dir);
+	if (!d)
+		return false;
+	size_t sl = strlen(stem);
+	char full[PL_NAME_MAX + 8];
+	snprintf(full, sizeof full, "%s%s", stem, ext);
+	bool taken = false;
+	struct dirent *de;
+	while (!taken && (de = readdir(d))) {
+		if (skip && strcmp(de->d_name, skip) == 0)
+			continue;
+		const char *x = pl_ext(de->d_name);
+		taken = strcasecmp(de->d_name, full) == 0 ||
+				(x && (size_t)(x - de->d_name) == sl && strncasecmp(de->d_name, stem, sl) == 0);
+	}
+	closedir(d);
+	return taken;
+}
+
+/* True when <dir>/<stem>.m3u8 or <dir>/<stem>.m3u exists under that exact spelling, which the card matches with its
+ * own, wider, case folding. It does not count when it is the file src (same device and inode): a case-only rename. */
+static bool taken_exact(const char *dir, const char *stem, const struct stat *src) {
+	static const char *const exts[] = {".m3u8", ".m3u"};
+	for (int i = 0; i < 2; i++) {
+		char path[1200];
+		struct stat st;
+		if (snprintf(path, sizeof path, "%s/%s%s", dir, stem, exts[i]) >= (int)sizeof path)
+			return true;
+		if (lstat(path, &st) != 0)
+			continue;
+		if (!src || st.st_dev != src->st_dev || st.st_ino != src->st_ino)
+			return true;
+	}
+	return false;
+}
+
+static pl_err_t put_path(char *out, size_t cap, const char *dir, const char *stem, const char *ext) {
+	if (!out || cap == 0)
+		return PL_IO;
+	int n = snprintf(out, cap, "%s/%s%s", dir, stem, ext);
+	if (n < 0 || (size_t)n >= cap) {
+		out[0] = '\0';
+		return PL_IO;
+	}
+	return PL_OK;
+}
+
+pl_err_t plfile_create(const char *root, const char *name, char *out_path, size_t cap) {
+	char stem[PL_NAME_MAX + 1];
+	pl_err_t rc = root ? name_ok(name, stem) : PL_IO;
+	if (rc != PL_OK)
+		return rc;
+	char dir[1024];
+	if (snprintf(dir, sizeof dir, "%s/" PL_DIR, root) >= (int)sizeof dir)
+		return PL_IO;
+	if (put_path(out_path, cap, dir, stem, ".m3u8") != PL_OK)
+		return PL_IO;
+	if (!fs_make_dirs(dir))
+		return PL_IO;
+	if (name_taken(dir, stem, ".m3u8", NULL) || taken_exact(dir, stem, NULL))
+		return PL_EXISTS;
+	/* Created in place and exclusively: a collision missed above fails rather than replaces a playlist. */
+	int fd = open(out_path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (fd < 0)
+		return errno == EEXIST ? PL_EXISTS : PL_IO;
+	bool ok = write(fd, "#EXTM3U\n", 8) == 8 && fsync(fd) == 0;
+	ok = close(fd) == 0 && ok;
+	if (!ok) {
+		unlink(out_path);
+		return PL_IO;
+	}
+	fs_sync_dir(dir);
+	return PL_OK;
+}
+
+pl_err_t plfile_rename(const char *abs_path, const char *name, char *out_path, size_t cap) {
+	char stem[PL_NAME_MAX + 1];
+	pl_err_t rc = abs_path ? name_ok(name, stem) : PL_IO;
+	if (rc != PL_OK)
+		return rc;
+	plfile_recover(abs_path); /* no backup left under the old name */
+	char *dir = dir_of(abs_path);
+	const char *base = strrchr(abs_path, '/');
+	base = base ? base + 1 : abs_path;
+	const char *ext = pl_ext(base);
+	char path[1024];
+	rc = PL_IO;
+	if (dir && ext && put_path(path, sizeof path, dir, stem, ext) == PL_OK) {
+		struct stat src;
+		if (lstat(abs_path, &src) != 0)
+			rc = PL_IO;
+		else if (strcmp(path, abs_path) != 0 && (name_taken(dir, stem, ext, base) || taken_exact(dir, stem, &src)))
+			rc = PL_EXISTS;
+		else if (put_path(out_path, cap, dir, stem, ext) == PL_OK && rename(abs_path, path) == 0) {
+			fs_sync_dir(dir);
+			rc = PL_OK;
+		}
+	}
+	free(dir);
+	return rc;
+}
+
+pl_err_t plfile_delete(const char *abs_path) {
+	if (!abs_path)
+		return PL_IO;
+	pthread_mutex_lock(&save_lock);
+	bool ok = unlink(abs_path) == 0;
+	for (int i = 0; i < 2; i++) {
+		char *other = suffixed(abs_path, i ? ".tmp" : PL_BACKUP_SUFFIX);
+		if (other)
+			unlink(other);
+		free(other);
+	}
+	pthread_mutex_unlock(&save_lock);
+	if (!ok)
+		return PL_IO;
+	char *dir = dir_of(abs_path);
+	if (dir)
+		fs_sync_dir(dir);
+	free(dir);
+	return PL_OK;
+}

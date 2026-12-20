@@ -1,0 +1,36 @@
+#!/bin/sh
+#
+# Start logging
+#
+
+PL01=/usr/bin/koto.sh
+
+case "$1" in
+  start)
+	echo -n "Starting $0 : begin "
+
+    [ -f $PL01 ] && ( $PL01 & ) || echo " file <$PL01> don't exist."
+
+	echo -n "Starting $0 : end "
+	;;
+  stop)
+	# init's rcK runs this before umount -a -r and its SIGTERM to everything: koto.sh puts back the
+	# start count of a start that did not fail, and koto closes its databases, while /data can still
+	# be written. At most 8 s for koto to end.
+	echo -n "Stopping $0 : "
+	killall -TERM koto.sh 2>/dev/null
+	i=0
+	while pidof koto >/dev/null && [ $i -lt 16 ]; do
+		usleep 500000
+		i=$((i + 1))
+	done
+	echo "OK"
+	;;
+  restart|reload)
+	;;
+  *)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+esac
+
+exit $?

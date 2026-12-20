@@ -1,0 +1,7 @@
+{
+ "resultCount":3,
+ "results": [
+{"wrapperType":"track", "kind":"podcast", "collectionId":1, "trackId":1, "artistName":"The Example Network", "collectionName":"Example Show", "trackName":"Example Show", "feedUrl":"https://feeds.example.com/show.xml", "artworkUrl30":"https://is1.example.com/30x30bb.jpg", "artworkUrl60":"https://is1.example.com/60x60bb.jpg", "artworkUrl100":"https://is1.example.com/100x100bb.jpg", "artworkUrl600":"https://is1.example.com/600x600bb.jpg", "trackCount":120, "primaryGenreName":"Comedy"},
+{"wrapperType":"track", "kind":"podcast", "collectionId":2, "trackId":2, "artistName":"No Feed Inc", "collectionName":"Apple-only Show", "artworkUrl100":"https://is1.example.com/nofeed.jpg"},
+{"wrapperType":"track", "kind":"podcast", "collectionId":3, "trackId":3, "artistName":"Jane Doe", "collectionName":"Café Talk", "feedUrl":"https://cafe.example.org/rss", "artworkUrl100":"https://is1.example.com/cafe.jpg"}]
+}

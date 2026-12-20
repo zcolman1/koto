@@ -1,0 +1,109 @@
+# koto
+
+koto is a replacement music player for the **HiBy R1** supporting local music, audiobooks, Spotify,
+TIDAL, podcasts and internet radio.
+
+It installs as a normal SD card firmware update. HiBy's own player stays on the R1: koto falls back
+to it automatically if something goes wrong, and you can switch back to stock firmware at any time.
+
+> **Status:** 0.9.0 public beta.
+
+[Known issues](KNOWN-ISSUES.md) · [Changelog](CHANGELOG.md) · [Building from source](docs/DEVELOPING.md)
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="koto Home screen" width="230" />
+  <img src="docs/screenshots/online.png" alt="koto Online screen" width="230" />
+  <img src="docs/screenshots/now-playing.png" alt="koto Now Playing screen" width="230" />
+</p>
+
+## Before you start
+
+> [!WARNING]
+> - **R1 hardware:** koto is made for R1s that shipped with HiBy firmware **1.6 or older**. Newer
+>   R1s that shipped with **2.0** can have a different processor and radio chip — koto has untested
+>   support for it, so **don't install on a 2.0-shipped R1 yet**.
+> - **Back up your SD card** and charge the R1 first. Don't remove the card or power off during
+>   install.
+> - You install koto at your own risk. It is not made or supported by HiBy.
+
+- Installing koto puts HiBy R1 firmware **2.0** plus koto on the player.
+- **Supported files:** FLAC, MP3, AAC, ALAC (`.m4a`/`.m4b`), Ogg Vorbis, Opus, WAV, AIFF and DSD
+  (`.dsf`/`.dff`), mono/stereo, on a FAT32 or exFAT SD card.
+- **Download:** Grab `r1.upt` from [GitHub Releases](https://github.com/zcolman1/koto/releases), or
+  build your own image from HiBy's stock firmware (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
+
+## Install
+
+1. Copy `r1.upt` to the **top level** of your SD card (not inside a folder) and insert the card.
+2. In HiBy's stock player, open **System settings > Firmware update > Via SD-card** and confirm.
+3. The R1 restarts into recovery, installs the update, and reboots into koto.
+4. On first boot, pick your time zone (and optionally join Wi-Fi to set the clock) and tap
+   **Get started**. koto will then scan your library; subsequent starts only scan for changes.
+
+You can delete `r1.upt` from the card afterwards.
+
+## Update
+
+1. Copy the new `r1.upt` to the top level of the SD card.
+2. Open **Settings > System > Update from SD card** and tap **Update**. koto verifies the whole
+   file before restarting into recovery.
+
+Your settings, logins, library, favourites and book places are kept. Check your version in
+**Settings > System > About**. Going back to an older koto build is not supported.
+
+## Go back to stock
+
+- **Just once:** **Settings > System > Restart into stock player.** Restarting again returns to koto.
+- **Uninstall completely:**
+  1. Sign out of Spotify, TIDAL and Last.fm, and forget saved Wi-Fi networks in koto first (stock
+     firmware does not wipe `/data/koto`).
+  2. Download HiBy's [stock R1 firmware (2.0)](https://store.hiby.com/apps/help-center#hc-r1-firmware-v20-update)
+     and copy it to the top level of the card as `r1.upt`.
+  3. Install it via **Settings > System > Update from SD card** (or via **Restart into stock player**
+     and the stock updater).
+  4. Optionally delete the hidden `.koto` folder from your SD card on a computer (your music and
+     playlists are not inside it).
+
+**Automatic fallback:** If koto crashes or fails to start three times in a row, the R1 automatically
+boots into HiBy's stock player for that start so you can still use the device or flash another
+firmware. If koto freezes during startup, hold power to force-off and restart three times to trigger
+the fallback.
+
+## Where your data lives
+
+- **On the R1 (`/data/koto`):** settings, EQ presets, saved queue, logs (`koto.log`), and **plain-text**
+  Wi-Fi passwords and Spotify/TIDAL/Last.fm logins. (To wipe `/data/koto` completely before
+  uninstalling, run `adb shell rm -rf /data/koto` while koto is still installed.)
+- **On the SD card (`.koto/`):** library index (`library.db`), favourites/history/book places
+  (`user.db`), and cached covers. Playlists, downloaded podcasts and LocalSend files go in normal
+  top-level folders (`Playlists`, `Podcasts`, `LocalSend`).
+
+## Troubleshooting
+
+- **Stock player started instead of koto:** Automatic fallback triggered after repeated startup
+  failures. Restart to try koto again, or grab the log below and open an issue.
+- **koto froze:** Hold the power key until the R1 turns off, then turn it back on.
+- **Card not read / missing tracks:** Make sure the card is FAT32 or exFAT and files have standard
+  extensions. Audiobooks appear under **Audiobooks**; `Podcasts` and `Ambient` aren't indexed as
+  music. Run **Settings > Library > Rescan library** after adding files.
+- **Spotify won't play:** Requires Wi-Fi and a paid Spotify Premium account (free trials don't work).
+  Sign in by choosing **HiBy R1** in the Spotify app's Devices menu on your phone.
+- **ADB & logs:** ADB is on by default (**Settings > System > ADB** to switch it off — anyone with
+  a USB cable can read `/data/koto` while it's on). Pull logs with `adb pull /data/koto/koto.log`.
+  Check logs before sharing: they contain file names, Wi-Fi names and Bluetooth addresses.
+- **R1 won't start at all:** Hold the **Power** button for 10+ seconds to force a reset. To force a
+  firmware flash from recovery, put stock `r1.upt` on the top level of the SD card and hold
+  **Volume Up** while powering on.
+
+## Known issues
+
+See [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
+
+## License & trademarks
+
+koto is released under the [MIT License](LICENSE). Third-party libraries and fonts under
+`third_party/` keep their own licenses.
+
+koto is an independent project and is not affiliated with, endorsed or supported by HiBy, Spotify,
+TIDAL or Last.fm. Spotify is a trademark of Spotify AB (icon from Phosphor, MIT). TIDAL is a
+trademark of its owner.

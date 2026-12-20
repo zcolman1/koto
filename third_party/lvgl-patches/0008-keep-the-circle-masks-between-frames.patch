@@ -1,0 +1,73 @@
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -422,10 +422,6 @@ void lv_display_refr_timer(lv_timer_t * tmr)
+ 
+ refr_finish:
+ 
+-#if LV_DRAW_SW_COMPLEX == 1
+-    lv_draw_sw_mask_cleanup();
+-#endif
+-
+     lv_display_send_event(disp_refr, LV_EVENT_REFR_READY, NULL);
+ 
+     LV_TRACE_REFR("finished");
+--- a/src/draw/sw/lv_draw_sw_mask.c
++++ b/src/draw/sw/lv_draw_sw_mask.c
+@@ -21,8 +21,9 @@
+ /*********************
+  *      DEFINES
+  *********************/
+-#define CIRCLE_CACHE_LIFE_MAX           1000
+-#define CIRCLE_CACHE_AGING(life, r)     life = LV_MIN(life + (r < 16 ? 1 : (r >> 4)), 1000)
++/*r1player: the cache outlives the frame, so `life` is the time of the last use (a count of the uses of every entry)
++ *and the entry unused for longest is replaced. A count of its own uses would keep the radii of the first screens for good.*/
++#define CIRCLE_CACHE_USED(life)         (life) = (int32_t)(++circle_cache_clock & 0x7FFFFFFF)
+ #define circle_cache_mutex              LV_GLOBAL_DEFAULT()->draw_info.circle_cache_mutex
+ #define _circle_cache                   LV_GLOBAL_DEFAULT()->sw_circle_cache
+ 
+@@ -69,6 +70,7 @@ static inline lv_opa_t /* LV_ATTRIBUTE_FAST_MEM */ mask_mix(lv_opa_t mask_act, l
+ /**********************
+  *  STATIC VARIABLES
+  **********************/
++static uint32_t circle_cache_clock;
+ 
+ /**********************
+  *      MACROS
+@@ -85,6 +87,7 @@ void lv_draw_sw_mask_init(void)
+ 
+ void lv_draw_sw_mask_deinit(void)
+ {
++    lv_draw_sw_mask_cleanup();
+     lv_mutex_delete(&circle_cache_mutex);
+ }
+ 
+@@ -319,7 +322,7 @@ void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t * param, const l
+     for(i = 0; i < LV_DRAW_SW_CIRCLE_CACHE_SIZE; i++) {
+         if(_circle_cache[i].radius == radius) {
+             _circle_cache[i].used_cnt++;
+-            CIRCLE_CACHE_AGING(_circle_cache[i].life, radius);
++            CIRCLE_CACHE_USED(_circle_cache[i].life);
+             param->circle = &(_circle_cache[i]);
+             lv_mutex_unlock(&circle_cache_mutex);
+             return;
+@@ -343,8 +346,7 @@ void lv_draw_sw_mask_radius_init(lv_draw_sw_mask_radius_param_t * param, const l
+     }
+     else {
+         entry->used_cnt++;
+-        entry->life = 0;
+-        CIRCLE_CACHE_AGING(entry->life, radius);
++        CIRCLE_CACHE_USED(entry->life);
+     }
+ 
+     param->circle = entry;
+--- a/src/draw/sw/lv_draw_sw_mask_private.h
++++ b/src/draw/sw/lv_draw_sw_mask_private.h
+@@ -31,7 +31,7 @@ typedef struct  {
+     lv_opa_t * cir_opa;         /**< Opacity of values on the circumference of an 1/4 circle */
+     uint16_t * x_start_on_y;    /**< The x coordinate of the circle for each y value */
+     uint16_t * opa_start_on_y;  /**< The index of `cir_opa` for each y value */
+-    int32_t life;               /**< How many times the entry way used */
++    int32_t life;               /**< When the entry was last used, < 0: allocated for one mask */
+     uint32_t used_cnt;          /**< Like a semaphore to count the referencing masks */
+     int32_t radius;             /**< The radius of the entry */
+ } lv_draw_sw_mask_radius_circle_dsc_t;

@@ -1,0 +1,4 @@
+#!/bin/sh
+# r1player dev images: start ADB at boot (stock only ships T90adb, which rcS never runs)
+[ "$1" = "start" ] && /etc/init.d/T90adb start
+exit 0

@@ -1,0 +1,10 @@
+libspng 0.7.4 (spng.c, spng.h unmodified; LICENSE is the repository's BSD-2-Clause text)
+https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz
+sha256 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487  v0.7.4.tar.gz
+sha256 59243c1ca05956f124c7debef763b707378b52e4dbfeaf17e6192917dd8c8dc2  spng.c
+sha256 3f398e878a94c49ba8735ba1b410a904a3667ffdf6924f82d6cf5bee61a87cb6  spng.h
+sha256 0622b0794d0fecde47d743f1bb70a03e6fdf082be8e71f39de672ed995d96ff9  LICENSE
+
+Built with SPNG_USE_MINIZ (third_party/miniz for inflate and CRC-32), SPNG_STATIC and SPNG_DISABLE_OPT
+(the portable filter code everywhere: the R1 has no SIMD, and the host runs what it runs); see the Makefile.
+Only its decoder is used (src/library/thumb_png.c); the encoder is compiled but never called.

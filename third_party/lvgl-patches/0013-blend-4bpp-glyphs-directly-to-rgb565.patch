@@ -1,0 +1,124 @@
+--- a/src/draw/sw/lv_draw_sw_letter.c
++++ b/src/draw/sw/lv_draw_sw_letter.c
+@@ -24,8 +24,10 @@
+ #include "../../misc/lv_math.h"
+ #include "../../misc/lv_assert.h"
+ #include "../../misc/lv_area.h"
++#include "../../misc/lv_area_private.h"
+ #include "../../misc/lv_style.h"
+ #include "../../font/lv_font.h"
++#include "../../font/lv_font_fmt_txt.h"
+ #include "../../core/lv_refr_private.h"
+ #include "../../stdlib/lv_string.h"
+ 
+@@ -126,6 +128,98 @@ void lv_draw_sw_label(lv_draw_task_t * t, const lv_draw_label_dsc_t * dsc, const
+  *   STATIC FUNCTIONS
+  **********************/
+ 
++#if LV_DRAW_SW_SUPPORT_RGB565 && !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED
++/*r1player: blend an uncompressed 4 bpp built-in glyph straight into RGB565, skipping the 8 bpp unpack
++ *buffer and lv_draw_sw_blend dispatch. m4[n] == (opa4_table[n] + 4) >> 3, bit-exact with lv_color_16_16_mix.*/
++static bool LV_ATTRIBUTE_FAST_MEM blend_a4_fmt_txt_rgb565(lv_draw_task_t * t, lv_draw_glyph_dsc_t * glyph_draw_dsc)
++{
++    lv_layer_t * layer = t->target_layer;
++    if(layer->color_format != LV_COLOR_FORMAT_RGB565 || glyph_draw_dsc->opa < LV_OPA_MAX) return false;
++    if(glyph_draw_dsc->format != LV_FONT_GLYPH_FORMAT_A4) return false;
++    lv_font_glyph_dsc_t * g = glyph_draw_dsc->g;
++    if(!g->resolved_font || g->resolved_font->get_glyph_bitmap != lv_font_get_bitmap_fmt_txt) return false;
++    const lv_font_fmt_txt_dsc_t * fdsc = (const lv_font_fmt_txt_dsc_t *)g->resolved_font->dsc;
++    if(!fdsc || fdsc->bpp != 4 || fdsc->bitmap_format != LV_FONT_FMT_TXT_PLAIN) return false;
++    uint32_t gid = g->gid.index;
++    if(gid == 0) return false;
++    const lv_font_fmt_txt_glyph_dsc_t * gdsc = &fdsc->glyph_dsc[gid];
++    if(gdsc->box_w == 0 || gdsc->box_h == 0) return true;
++    if(gdsc->box_w != lv_area_get_width(glyph_draw_dsc->letter_coords) ||
++       gdsc->box_h != lv_area_get_height(glyph_draw_dsc->letter_coords)) return false;
++
++    lv_area_t blend_area;
++    if(!lv_area_intersect(&blend_area, glyph_draw_dsc->letter_coords, &t->clip_area)) return true;
++
++    static const uint8_t m4[16] = {0, 2, 4, 6, 9, 11, 13, 15, 17, 19, 21, 23, 26, 28, 30, 32};
++    const uint16_t color = lv_color_to_u16(glyph_draw_dsc->color);
++    const uint32_t fg = (color | ((uint32_t)color << 16)) & 0x07E0F81Fu;
++
++    const int32_t x_ofs = blend_area.x1 - glyph_draw_dsc->letter_coords->x1;
++    const int32_t y_ofs = blend_area.y1 - glyph_draw_dsc->letter_coords->y1;
++    const int32_t draw_w = lv_area_get_width(&blend_area);
++    const int32_t draw_h = lv_area_get_height(&blend_area);
++    const int32_t dst_stride = (int32_t)layer->draw_buf->header.stride;
++    uint8_t * dst_row = lv_draw_layer_go_to_xy(layer, blend_area.x1 - layer->buf_area.x1,
++                                               blend_area.y1 - layer->buf_area.y1);
++    const uint8_t * bitmap_base = &fdsc->glyph_bitmap[gdsc->bitmap_index];
++    const uint32_t stride_in = g->stride;
++
++    for(int32_t r = 0; r < draw_h; r++, dst_row += dst_stride) {
++        const uint8_t * p;
++        bool half;
++        if(stride_in) {
++            p = bitmap_base + (uint32_t)(y_ofs + r) * stride_in + ((uint32_t)x_ofs >> 1);
++            half = (x_ofs & 1) != 0;
++        }
++        else {
++            uint32_t nib = (uint32_t)(y_ofs + r) * gdsc->box_w + (uint32_t)x_ofs;
++            p = bitmap_base + (nib >> 1);
++            half = (nib & 1) != 0;
++        }
++        uint16_t * d = (uint16_t *)(void *)dst_row;
++        int32_t x = 0;
++        if(half && x < draw_w) {
++            uint32_t m = m4[(*p++) & 0xF];
++            if(m) {
++                uint32_t bg = d[0];
++                bg = (bg | (bg << 16)) & 0x07E0F81Fu;
++                uint32_t res = ((((fg - bg) * m) >> 5) + bg) & 0x07E0F81Fu;
++                d[0] = (uint16_t)(res | (res >> 16));
++            }
++            d++;
++            x++;
++        }
++        for(; x + 1 < draw_w; x += 2, d += 2) {
++            uint8_t b = *p++;
++            if(b == 0) continue;
++            if(b == 0xFF) {
++                d[0] = color;
++                d[1] = color;
++                continue;
++            }
++            uint32_t bg0 = d[0];
++            bg0 = (bg0 | (bg0 << 16)) & 0x07E0F81Fu;
++            uint32_t r0 = ((((fg - bg0) * m4[b >> 4]) >> 5) + bg0) & 0x07E0F81Fu;
++            d[0] = (uint16_t)(r0 | (r0 >> 16));
++            uint32_t bg1 = d[1];
++            bg1 = (bg1 | (bg1 << 16)) & 0x07E0F81Fu;
++            uint32_t r1 = ((((fg - bg1) * m4[b & 0xF]) >> 5) + bg1) & 0x07E0F81Fu;
++            d[1] = (uint16_t)(r1 | (r1 >> 16));
++        }
++        if(x < draw_w) {
++            uint32_t m = m4[(*p) >> 4];
++            if(m) {
++                uint32_t bg = d[0];
++                bg = (bg | (bg << 16)) & 0x07E0F81Fu;
++                uint32_t res = ((((fg - bg) * m) >> 5) + bg) & 0x07E0F81Fu;
++                d[0] = (uint16_t)(res | (res >> 16));
++            }
++        }
++    }
++    return true;
++}
++#endif
++
+ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * glyph_draw_dsc,
+                                                  lv_draw_fill_dsc_t * fill_draw_dsc, const lv_area_t * fill_area)
+ {
+@@ -151,7 +245,10 @@ static void LV_ATTRIBUTE_FAST_MEM draw_letter_cb(lv_draw_task_t * t, lv_draw_gly
+             case LV_FONT_GLYPH_FORMAT_A8:
+             case LV_FONT_GLYPH_FORMAT_IMAGE: {
+                     if(glyph_draw_dsc->rotation % 3600 == 0 && glyph_draw_dsc->format != LV_FONT_GLYPH_FORMAT_IMAGE) {
+-                        lv_area_t mask_area = *glyph_draw_dsc->letter_coords;
++#if LV_DRAW_SW_SUPPORT_RGB565 && !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED
++                        if(blend_a4_fmt_txt_rgb565(t, glyph_draw_dsc)) break;
++#endif
++                        lv_area_t mask_area = *glyph_draw_dsc->letter_coords;
+ 
+                         if(lv_font_has_static_bitmap(glyph_draw_dsc->g->resolved_font) &&
+                            glyph_draw_dsc->g->format == LV_FONT_GLYPH_FORMAT_A8) {

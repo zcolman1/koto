@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Tom &amp; Jerry&#8217;s Show</title>
+    <link>https://example.com/show</link>
+    <itunes:author>Example Media</itunes:author>
+    <image>
+      <url>https://example.com/rss-image.jpg</url>
+      <title>Not the show's title</title>
+    </image>
+    <itunes:image href="https://example.com/cover.jpg"/>
+    <item>
+      <title>Seconds only</title>
+      <guid isPermaLink="false">ep-1</guid>
+      <pubDate>Tue, 10 Jun 2003 04:00:00 GMT</pubDate>
+      <itunes:duration>754</itunes:duration>
+      <enclosure url="https://example.com/ep1.mp3" length="12345678" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title><![CDATA[Minutes & seconds]]></title>
+      <guid>ep-2</guid>
+      <pubDate>Wed, 11 Jun 2003 09:30:15 -0500</pubDate>
+      <itunes:duration>12:34</itunes:duration>
+      <enclosure url="https://example.com/ep2.m4a" type="audio/x-m4a" length="0"/>
+    </item>
+    <item>
+      <title>A video</title>
+      <guid>ep-video</guid>
+      <pubDate>Thu, 12 Jun 2003 00:00:00 +0000</pubDate>
+      <enclosure url="https://example.com/ep.mp4" length="999" type="video/mp4"/>
+    </item>
+    <item>
+      <title>Hours, no guid</title>
+      <pubDate>13 Jun 2003 01:02:03 +0130</pubDate>
+      <itunes:duration>1:02:03</itunes:duration>
+      <enclosure url="https://example.com/ep3.mp3" length="42" type="audio/mpeg"/>
+    </item>
+    <item>
+      <title>No enclosure</title>
+      <guid>ep-none</guid>
+    </item>
+  </channel>
+</rss>

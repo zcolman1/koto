@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Dups</title>
+<item><title>First</title><guid>same</guid><enclosure url="https://example.com/a.mp3" type="audio/mpeg"/></item>
+<item><title>Second</title><guid>same</guid><enclosure url="https://example.com/b.mp3" type="audio/mpeg"/></item>
+<item><title>Third</title><guid>other</guid><enclosure url="https://example.com/c.mp3" type="audio/mpeg"/></item>
+</channel></rss>

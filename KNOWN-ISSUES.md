@@ -1,0 +1,58 @@
+# Known issues in koto 0.9.0 (beta)
+
+These are known problems in this release. Most have a workaround. See the [README](README.md) for
+install and recovery.
+
+## Playback
+
+- **A faint click when you pause.** koto doesn't fade the sound out when you pause, so you may
+  hear a small click, mostly with sensitive in-ear headphones. No workaround yet.
+- **Some MP3s show no length.** An MP3 without a length header (a Xing, Info or VBRI header)
+  shows no total time on Now Playing, and the length in lists is an estimate that may be off. It
+  still plays to the end. Workaround: re-encode the file, or repair its header with an MP3 tool.
+- **Only mono and stereo.** Files with more than two channels (for example 5.1) don't play.
+- **Digital filter names may not match.** The Digital filter choices (Settings > Sound) may not
+  do exactly what their names say: how they map to the DAC's filters hasn't been confirmed.
+
+## Library
+
+- **Files with no extension may be missing.** koto finds music by its file extension (`.flac`,
+  `.mp3`, …). It tries to recognise a file without one by its contents, but this doesn't always
+  work. Workaround: give the file its proper extension, then Settings > Library > Rescan library.
+- **UTF-16 playlists can't be edited.** koto reads `.m3u` playlists saved as UTF-8 or plain
+  text. A playlist saved as UTF-16 (some Windows tools do this) isn't changed by Add to playlist,
+  Remove or Edit, so it isn't overwritten; save it as UTF-8 to edit it on the R1.
+- **Renaming or moving files loses their history.** Favourites and play counts belong to a file's
+  path on the card. If you rename or move files on a computer, they start again with none.
+
+## Updates and the stock player
+
+- **Going back to an older koto isn't supported.** An older build doesn't show the favourites,
+  history or book places a newer one saved (it keeps the file rather than setting it aside), and
+  may lose the saved queue. Copy `.koto/user.db` off the card first if you must (see the README).
+
+## Privacy and security
+
+- **ADB is on by default.** Anyone with a USB cable and a computer can get full access to the R1,
+  including your saved Wi-Fi passwords, Spotify and TIDAL logins and Last.fm login key, without a password.
+  Switch it off in Settings > System > ADB if that matters to you.
+- **Passwords and logins are stored in plain text** in `/data/koto` on the R1, and stay there
+  after you go back to the stock firmware. The README says how to remove them.
+- **The log has personal details:** your music's file names, Wi-Fi network names and Bluetooth
+  device addresses. Check it before you share it.
+
+## Spotify
+
+- **Spotify needs a paid Premium account.** A Premium free trial couldn't play songs in testing:
+  every song showed as unavailable.
+
+## TIDAL
+
+- **Songs play up to CD quality (16-bit, 44.1 kHz FLAC).** The Max tier isn't offered.
+- **Protected songs don't play.** A song TIDAL only gives as an encrypted file is skipped.
+
+## USB DAC
+
+- **Windows:** on a PC with an Android ADB driver installed, USB DAC mode may not be recognised.
+- **Linux:** on desktops with no media-key settings, the R1's play and skip keys do nothing in
+  USB DAC mode.

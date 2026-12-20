@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Known issues
+    url: https://github.com/zcolman1/koto/blob/main/KNOWN-ISSUES.md
+    about: Check if your issue is already listed for this release
+  - name: Troubleshooting
+    url: https://github.com/zcolman1/koto#troubleshooting
+    about: Recovery steps and common fixes

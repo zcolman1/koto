@@ -1,0 +1,126 @@
+--- a/src/indev/lv_indev_scroll.h
++++ b/src/indev/lv_indev_scroll.h
+@@ -23,6 +23,15 @@
+  *      TYPEDEFS
+  **********************/
+ 
++/*r1player: the feel of an elastic edge (LV_OBJ_FLAG_SCROLL_ELASTIC, no snapping), given to the app.
++ *A drag: the finger moved diff (start/end: the scroll on that side, negative past the edge); returns the move.*/
++typedef int32_t (*lv_indev_scroll_elastic_drag_cb_t)(lv_obj_t * obj, lv_dir_t dir, int32_t diff, int32_t scroll_start,
++                                                     int32_t scroll_end);
++/*A throw's step (step: this reading's throw, already slowed): sets *move and returns the throw to keep, 0 when it ends
++ *(at the edge: nothing is reverted after it).*/
++typedef int32_t (*lv_indev_scroll_elastic_throw_cb_t)(lv_obj_t * obj, lv_dir_t dir, int32_t step, int32_t scroll_start,
++                                                      int32_t scroll_end, int32_t * move);
++
+ /**********************
+  * GLOBAL PROTOTYPES
+  **********************/
+@@ -54,6 +63,9 @@
+  */
+ void lv_indev_scroll_get_snap_dist(lv_obj_t * obj, lv_point_t * p);
+ 
++/*r1player: NULL keeps LVGL's own (a quarter of the move past the edge; the throw cut, then reverted)*/
++void lv_indev_scroll_set_elastic_cbs(lv_indev_scroll_elastic_drag_cb_t drag, lv_indev_scroll_elastic_throw_cb_t thrown);
++
+ /**********************
+  *      MACROS
+  **********************/
+--- a/src/indev/lv_indev_scroll.c
++++ b/src/indev/lv_indev_scroll.c
+@@ -35,6 +35,8 @@
+ /**********************
+  *  STATIC VARIABLES
+  **********************/
++static lv_indev_scroll_elastic_drag_cb_t elastic_drag_cb;   /*r1player*/
++static lv_indev_scroll_elastic_throw_cb_t elastic_throw_cb; /*r1player*/
+ 
+ /**********************
+  *      MACROS
+@@ -147,10 +149,18 @@
+             int32_t sb = lv_obj_get_scroll_bottom(scroll_obj);
+             int32_t st = lv_obj_get_scroll_top(scroll_obj);
+ 
+-            indev->pointer.scroll_throw_vect.y = elastic_diff(scroll_obj, indev->pointer.scroll_throw_vect.y, st, sb,
+-                                                              LV_DIR_VER);
++            if(elastic_throw_cb && lv_obj_has_flag(scroll_obj, LV_OBJ_FLAG_SCROLL_ELASTIC)) { /*r1player*/
++                int32_t move = 0;
++                indev->pointer.scroll_throw_vect.y = elastic_throw_cb(scroll_obj, LV_DIR_VER,
++                                                                      indev->pointer.scroll_throw_vect.y, st, sb, &move);
++                lv_obj_scroll_by_raw(scroll_obj, 0, move);
++            }
++            else {
++                indev->pointer.scroll_throw_vect.y = elastic_diff(scroll_obj, indev->pointer.scroll_throw_vect.y, st, sb,
++                                                                  LV_DIR_VER);
+ 
+-            lv_obj_scroll_by_raw(scroll_obj, 0,  indev->pointer.scroll_throw_vect.y);
++                lv_obj_scroll_by_raw(scroll_obj, 0,  indev->pointer.scroll_throw_vect.y);
++            }
+             if(indev->reset_query) return;
+         }
+         /*With snapping find the nearest snap point and scroll there*/
+@@ -173,10 +183,18 @@
+             int32_t sl = lv_obj_get_scroll_left(scroll_obj);
+             int32_t sr = lv_obj_get_scroll_right(scroll_obj);
+ 
+-            indev->pointer.scroll_throw_vect.x = elastic_diff(scroll_obj, indev->pointer.scroll_throw_vect.x, sl, sr,
+-                                                              LV_DIR_HOR);
++            if(elastic_throw_cb && lv_obj_has_flag(scroll_obj, LV_OBJ_FLAG_SCROLL_ELASTIC)) { /*r1player*/
++                int32_t move = 0;
++                indev->pointer.scroll_throw_vect.x = elastic_throw_cb(scroll_obj, LV_DIR_HOR,
++                                                                      indev->pointer.scroll_throw_vect.x, sl, sr, &move);
++                lv_obj_scroll_by_raw(scroll_obj, move, 0);
++            }
++            else {
++                indev->pointer.scroll_throw_vect.x = elastic_diff(scroll_obj, indev->pointer.scroll_throw_vect.x, sl, sr,
++                                                                  LV_DIR_HOR);
+ 
+-            lv_obj_scroll_by_raw(scroll_obj, indev->pointer.scroll_throw_vect.x, 0);
++                lv_obj_scroll_by_raw(scroll_obj, indev->pointer.scroll_throw_vect.x, 0);
++            }
+             if(indev->reset_query) return;
+         }
+         /*With snapping find the nearest snap point and scroll there*/
+@@ -193,8 +211,11 @@
+     /*Check if the scroll has finished*/
+     if(indev->pointer.scroll_throw_vect.x == 0 && indev->pointer.scroll_throw_vect.y == 0) {
+         /*Revert if scrolled in*/
++        /*r1player: with the app's elastic edge the throw ends at the edge, and a press that stopped it out there
++         *leaves it there (the drag goes on from it, or the app takes it back at the release)*/
++        bool app_edge = elastic_throw_cb && lv_obj_has_flag(scroll_obj, LV_OBJ_FLAG_SCROLL_ELASTIC);
+         /*If vertically scrollable and not controlled by snap*/
+-        if(align_y == LV_SCROLL_SNAP_NONE) {
++        if(align_y == LV_SCROLL_SNAP_NONE && !app_edge) {
+             int32_t st = lv_obj_get_scroll_top(scroll_obj);
+             int32_t sb = lv_obj_get_scroll_bottom(scroll_obj);
+             if(st > 0 || sb > 0) {
+@@ -210,7 +231,7 @@
+         }
+ 
+         /*If horizontally scrollable and not controlled by snap*/
+-        if(align_x == LV_SCROLL_SNAP_NONE) {
++        if(align_x == LV_SCROLL_SNAP_NONE && !app_edge) {
+             int32_t sl = lv_obj_get_scroll_left(scroll_obj);
+             int32_t sr = lv_obj_get_scroll_right(scroll_obj);
+             if(sl > 0 || sr > 0) {
+@@ -233,6 +254,12 @@
+     }
+ }
+ 
++void lv_indev_scroll_set_elastic_cbs(lv_indev_scroll_elastic_drag_cb_t drag, lv_indev_scroll_elastic_throw_cb_t thrown)
++{
++    elastic_drag_cb = drag;
++    elastic_throw_cb = thrown;
++}
++
+ int32_t lv_indev_scroll_throw_predict(lv_indev_t * indev, lv_dir_t dir)
+ {
+     if(indev == NULL) return 0;
+@@ -667,6 +694,7 @@
+ 
+         /*Without snapping just scale down the diff when scrolled out*/
+         if(snap == LV_SCROLL_SNAP_NONE) {
++            if(elastic_drag_cb) return elastic_drag_cb(scroll_obj, dir, diff, scroll_start, scroll_end); /*r1player*/
+             if(scroll_end < 0 || scroll_start < 0) {
+                 /*Rounding*/
+                 if(diff < 0) diff -= ELASTIC_SLOWNESS_FACTOR / 2;

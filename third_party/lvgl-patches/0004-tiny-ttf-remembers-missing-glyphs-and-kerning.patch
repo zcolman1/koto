@@ -1,0 +1,89 @@
+--- a/src/libs/tiny_ttf/lv_tiny_ttf.c
++++ b/src/libs/tiny_ttf/lv_tiny_ttf.c
+@@ -52,6 +52,14 @@
+  *      TYPEDEFS
+  **********************/
+ 
++/*r1player: the kerning pairs a font remembers (a screen of text: about 130 glyphs), 6 bytes each*/
++#define TINY_TTF_KERN_MEMO_BITS 8
++
++typedef struct {
++    uint16_t g1, g2; /*g1 0: empty (no glyph is looked up as 0)*/
++    int16_t k;
++} ttf_kern_memo_t;
++
+ typedef struct ttf_font_desc {
+     lv_fs_file_t file;
+ #if LV_TINY_TTF_FILE_SUPPORT != 0
+@@ -69,6 +77,9 @@
+     int cache_size;
+     lv_cache_t * glyph_cache;
+     lv_cache_t * draw_data_cache;
++    /*r1player: the kerning of the last glyph pairs looked up (from a file, a GPOS table's walk is dozens of seeks); made
++     *on the first*/
++    ttf_kern_memo_t * kern_memo;
+ } ttf_font_desc_t;
+ 
+ typedef struct _tiny_ttf_glyph_cache_data_t {
+@@ -174,6 +185,7 @@
+ #endif
+         lv_cache_destroy(ttf->glyph_cache, NULL);
+         lv_cache_destroy(ttf->draw_data_cache, NULL);
++        lv_free(ttf->kern_memo);
+         lv_free(ttf);
+         font->dsc = NULL;
+     }
+@@ -216,6 +228,22 @@
+ }
+ #endif
+ 
++/*r1player: stbtt_GetGlyphKernAdvance, remembered by pair*/
++static int ttf_kern_advance(ttf_font_desc_t * dsc, uint32_t g1, uint32_t g2)
++{
++    if(dsc->kern_memo == NULL)
++        dsc->kern_memo = lv_malloc_zeroed(sizeof(ttf_kern_memo_t) << TINY_TTF_KERN_MEMO_BITS);
++    if(dsc->kern_memo == NULL || g1 > UINT16_MAX || g2 > UINT16_MAX)
++        return stbtt_GetGlyphKernAdvance(&dsc->info, (int)g1, (int)g2);
++    ttf_kern_memo_t * m = &dsc->kern_memo[((g1 << 16 | g2) * 0x9E3779B1u) >> (32 - TINY_TTF_KERN_MEMO_BITS)];
++    if(m->g1 != g1 || m->g2 != g2) {
++        m->g1 = (uint16_t)g1;
++        m->g2 = (uint16_t)g2;
++        m->k = (int16_t)stbtt_GetGlyphKernAdvance(&dsc->info, (int)g1, (int)g2);
++    }
++    return m->k;
++}
++
+ static bool ttf_get_glyph_dsc_cb(const lv_font_t * font, lv_font_glyph_dsc_t * dsc_out, uint32_t unicode_letter,
+                                  uint32_t unicode_letter_next)
+ {
+@@ -270,6 +298,7 @@
+     *dsc_out = data->glyph_dsc;
+     adv_w = data->adv_w;
+     lv_cache_release(dsc->glyph_cache, entry, NULL);
++    if(dsc_out->gid.index == 0) return false; /*r1player: a glyph the font lacks, remembered (the next font has it)*/
+ 
+     /*Kerning correction*/
+     if(font->kerning == LV_FONT_KERNING_NORMAL &&
+@@ -289,7 +318,7 @@
+         }
+ 
+         if(g2) {
+-            int k = stbtt_GetGlyphKernAdvance(&dsc->info, g1, g2);
++            int k = ttf_kern_advance(dsc, g1, (uint32_t)g2);
+             dsc_out->adv_w = (uint16_t)floor((((float)adv_w + (float)k) * dsc->scale) +
+                                              0.5f); /*Horizontal space required by the glyph in [px]*/
+         }
+@@ -468,8 +497,11 @@
+ 
+     int g1 = stbtt_FindGlyphIndex(&dsc->info, (int)unicode_letter);
+     if(g1 == 0) {
+-        /* Glyph not found */
+-        return false;
++        /* Glyph not found. r1player: kept (gid 0), so the font's cmap is not searched for it again on every lookup
++         * while a fallback font draws it. */
++        lv_memzero(node, sizeof(*node));
++        node->unicode = unicode_letter;
++        return true;
+     }
+     int x1, y1, x2, y2;
+ 

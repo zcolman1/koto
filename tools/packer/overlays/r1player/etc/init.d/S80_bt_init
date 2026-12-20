@@ -1,0 +1,5 @@
+#!/bin/sh
+# koto owns Bluetooth (src/device/btstack.c); the stock bt_init must not run at boot. Stock's own
+# S80_bt_init is kept as /usr/libexec/koto/stock-bt-init (pack.py --keep-stock): koto.sh starts it
+# for the stock player.
+exit 0

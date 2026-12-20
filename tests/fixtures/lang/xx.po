@@ -1,0 +1,281 @@
+# The unit tests' language (tests/unit/test_lang.c): code xx, the three-form
+# Slavic plural rule, one context pair, a fuzzy and an empty entry, escapes.
+msgid ""
+msgstr ""
+"Language: xx\n"
+"X-Language-Name: Test\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Settings"
+msgstr "Nastroyki"
+
+#, c-format
+msgid "%d track"
+msgid_plural "%d tracks"
+msgstr[0] "%d trek"
+msgstr[1] "%d treka"
+msgstr[2] "%d trekov"
+
+#, fuzzy
+msgid "Fuzzy"
+msgstr "Fuzz"
+
+msgid "Empty"
+msgstr ""
+
+msgid "Line\n"
+"one"
+msgstr "Linia\n"
+"\"odna\""
+
+msgctxt "month"
+msgid "January"
+msgstr "M1"
+
+msgctxt "month"
+msgid "February"
+msgstr "M2"
+
+msgctxt "month"
+msgid "March"
+msgstr "M3"
+
+msgctxt "month"
+msgid "April"
+msgstr "M4"
+
+msgctxt "month"
+msgid "May"
+msgstr "Mai"
+
+msgctxt "month"
+msgid "June"
+msgstr "M6"
+
+msgctxt "month"
+msgid "July"
+msgstr "M7"
+
+msgctxt "month"
+msgid "August"
+msgstr "M8"
+
+msgctxt "month"
+msgid "September"
+msgstr "M9"
+
+msgctxt "month"
+msgid "October"
+msgstr "M10"
+
+msgctxt "month"
+msgid "November"
+msgstr "M11"
+
+msgctxt "month"
+msgid "December"
+msgstr "M12"
+
+msgctxt "month short"
+msgid "Jan"
+msgstr "m1."
+
+msgctxt "month short"
+msgid "Feb"
+msgstr "m2."
+
+msgctxt "month short"
+msgid "Mar"
+msgstr "m3."
+
+msgctxt "month short"
+msgid "Apr"
+msgstr "m4."
+
+msgctxt "month short"
+msgid "May"
+msgstr "Mai."
+
+msgctxt "month short"
+msgid "Jun"
+msgstr "m6."
+
+msgctxt "month short"
+msgid "Jul"
+msgstr "m7."
+
+msgctxt "month short"
+msgid "Aug"
+msgstr "m8."
+
+msgctxt "month short"
+msgid "Sep"
+msgstr "m9."
+
+msgctxt "month short"
+msgid "Oct"
+msgstr "m10."
+
+msgctxt "month short"
+msgid "Nov"
+msgstr "m11."
+
+msgctxt "month short"
+msgid "Dec"
+msgstr "m12."
+
+msgctxt "weekday"
+msgid "Sunday"
+msgstr "W1"
+
+msgctxt "weekday"
+msgid "Monday"
+msgstr "W2"
+
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr "W3"
+
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr "W4"
+
+msgctxt "weekday"
+msgid "Thursday"
+msgstr "W5"
+
+msgctxt "weekday"
+msgid "Friday"
+msgstr "W6"
+
+msgctxt "weekday"
+msgid "Saturday"
+msgstr "W7"
+
+msgctxt "weekday short"
+msgid "Sun"
+msgstr "w1."
+
+msgctxt "weekday short"
+msgid "Mon"
+msgstr "w2."
+
+msgctxt "weekday short"
+msgid "Tue"
+msgstr "w3."
+
+msgctxt "weekday short"
+msgid "Wed"
+msgstr "w4."
+
+msgctxt "weekday short"
+msgid "Thu"
+msgstr "w5."
+
+msgctxt "weekday short"
+msgid "Fri"
+msgstr "w6."
+
+msgctxt "weekday short"
+msgid "Sat"
+msgstr "w7."
+
+msgctxt "month in date"
+msgid "January"
+msgstr "M1"
+
+msgctxt "month in date"
+msgid "February"
+msgstr "M2"
+
+msgctxt "month in date"
+msgid "March"
+msgstr "M3"
+
+msgctxt "month in date"
+msgid "April"
+msgstr "M4"
+
+msgctxt "month in date"
+msgid "May"
+msgstr "Maia"
+
+msgctxt "month in date"
+msgid "June"
+msgstr "M6"
+
+msgctxt "month in date"
+msgid "July"
+msgstr "M7"
+
+msgctxt "month in date"
+msgid "August"
+msgstr "M8"
+
+msgctxt "month in date"
+msgid "September"
+msgstr "M9"
+
+msgctxt "month in date"
+msgid "October"
+msgstr "M10"
+
+msgctxt "month in date"
+msgid "November"
+msgstr "M11"
+
+msgctxt "month in date"
+msgid "December"
+msgstr "M12"
+
+msgctxt "month in date short"
+msgid "Jan"
+msgstr "m1."
+
+msgctxt "month in date short"
+msgid "Feb"
+msgstr "m2."
+
+msgctxt "month in date short"
+msgid "Mar"
+msgstr "m3."
+
+msgctxt "month in date short"
+msgid "Apr"
+msgstr "m4."
+
+msgctxt "month in date short"
+msgid "May"
+msgstr "Maia."
+
+msgctxt "month in date short"
+msgid "Jun"
+msgstr "m6."
+
+msgctxt "month in date short"
+msgid "Jul"
+msgstr "m7."
+
+msgctxt "month in date short"
+msgid "Aug"
+msgstr "m8."
+
+msgctxt "month in date short"
+msgid "Sep"
+msgstr "m9."
+
+msgctxt "month in date short"
+msgid "Oct"
+msgstr "m10."
+
+msgctxt "month in date short"
+msgid "Nov"
+msgstr "m11."
+
+msgctxt "month in date short"
+msgid "Dec"
+msgstr "m12."

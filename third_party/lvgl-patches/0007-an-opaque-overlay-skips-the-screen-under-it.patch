@@ -1,0 +1,37 @@
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -860,6 +860,23 @@ static void refr_configured_layer(lv_layer_t * layer)
+         lv_draw_buf_clear(layer->draw_buf, &clear_area);
+     }
+ 
++    /*r1player: nothing under an opaque object of the top or the sys layer is drawn*/
++    lv_obj_t * top_layer = lv_display_get_layer_top(disp_refr);
++    lv_obj_t * sys_layer = lv_display_get_layer_sys(disp_refr);
++    lv_obj_t * top_sys = lv_refr_get_top_obj(&layer->_clip_area, sys_layer);
++    if(top_sys) {
++        refr_obj_and_children(layer, top_sys);
++        LV_PROFILER_REFR_END;
++        return;
++    }
++    lv_obj_t * top_top = lv_refr_get_top_obj(&layer->_clip_area, top_layer);
++    if(top_top) {
++        refr_obj_and_children(layer, top_top);
++        refr_obj_and_children(layer, sys_layer);
++        LV_PROFILER_REFR_END;
++        return;
++    }
++
+     lv_obj_t * top_act_scr = NULL;
+     lv_obj_t * top_prev_scr = NULL;
+ 
+@@ -896,8 +913,8 @@ static void refr_configured_layer(lv_layer_t * layer)
+     }
+ 
+     /*Also refresh top and sys layer unconditionally*/
+-    refr_obj_and_children(layer, lv_display_get_layer_top(disp_refr));
+-    refr_obj_and_children(layer, lv_display_get_layer_sys(disp_refr));
++    refr_obj_and_children(layer, top_layer);
++    refr_obj_and_children(layer, sys_layer);
+ 
+     LV_PROFILER_REFR_END;
+ }

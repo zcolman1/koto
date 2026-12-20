@@ -1,0 +1,25 @@
+# crosstool-ng 1.26.0 config for the HiBy R1 (Ingenic X1600E).
+# glibc 2.19: the nearest ct-ng offers that is not newer than the device's 2.22.
+CT_CONFIG_VERSION="4"
+CT_EXPERIMENTAL=y
+CT_OBSOLETE=y
+CT_PREFIX_DIR="/x-tools/${CT_TARGET}"
+CT_LOCAL_TARBALLS_DIR="/home/builder/src"
+CT_SAVE_TARBALLS=y
+CT_ARCH_MIPS=y
+CT_ARCH_LE=y
+CT_ARCH_32=y
+CT_ARCH_ARCH="mips32r2"
+CT_ARCH_FLOAT_HW=y
+CT_ARCH_mips_o32=y
+CT_TARGET_VENDOR="r1"
+CT_KERNEL_LINUX=y
+CT_LINUX_V_4_4=y
+CT_BINUTILS_V_2_31=y
+CT_GLIBC_V_2_19=y
+# Minimum kernel well below the device's 4.4.94 (default would be the 4.4.302 headers).
+CT_GLIBC_KERNEL_VERSION_CHOSEN=y
+CT_GLIBC_MIN_KERNEL_VERSION="3.10"
+# CT_GLIBC_ENABLE_WERROR is not set
+CT_GCC_V_7=y
+CT_CC_LANG_CXX=y

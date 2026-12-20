@@ -1,0 +1,3802 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the koto package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: koto\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+
+#. TR: day (two digits), short month, year: "05 Nov 2026".
+#, c-format
+msgid "%1$02d %2$s %3$d"
+msgstr ""
+
+#. TR: day, short month: "10 Nov".
+#. TR: day of month, month name: "2 June".
+#, c-format
+msgid "%1$d %2$s"
+msgstr ""
+
+#. TR: day, short month, year: "5 Nov 2026".
+#. TR: day, short month, year: "10 Nov 2025".
+#, c-format
+msgid "%1$d %2$s %3$d"
+msgstr ""
+
+#. TR: day, short month, hour, minute (24-hour): "10 Nov, 15:43".
+#. TR: day, month name, hour, minute (24-hour): "1 January, 00:14".
+#, c-format
+msgid "%1$d %2$s, %3$02d:%4$02d"
+msgstr ""
+
+#. TR: day, short month, hour, minute, AM or PM (12-hour): "10 Nov, 3:43 PM".
+#, c-format
+msgid "%1$d %2$s, %3$d:%4$02d %5$s"
+msgstr ""
+
+#. TR: hours then minutes after the "·", "1 h 42 min".
+#, c-format
+msgid "%1$d h %2$d min"
+msgstr ""
+
+#. TR: files received out of the files sent: "8 of 10 received".
+#, c-format
+msgid "%1$d of %2$d received"
+msgstr ""
+
+#. TR: %1$d is the number of rows, %2$d how many tiles they hold (4 per row)
+#, c-format
+msgid "%1$d row shows up to %2$d tiles"
+msgid_plural "%1$d rows show up to %2$d tiles"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: 12-hour time: hour, minutes, AM/PM: "7:05 PM" - reorder for languages that put AM/PM first.
+#, c-format
+msgid "%1$d:%2$02d %3$s"
+msgstr ""
+
+#. TR: hours then minutes, "1 h 5 min".
+#, c-format
+msgid "%1$llu h %2$llu min"
+msgstr ""
+
+#. TR: time left in a book, hours then minutes: "3 h 12 min left".
+#. TR: the Sleep timer caption's part after the "·": time left, "1 h 5 min left".
+#, c-format
+msgid "%1$llu h %2$llu min left"
+msgstr ""
+
+#. TR: short month, year: "Nov 2026".
+#. TR: month name, year: "March 2026".
+#, c-format
+msgid "%1$s %2$d"
+msgstr ""
+
+#, c-format
+msgid "%1$s %2$d %3$s"
+msgstr ""
+
+#, c-format
+msgid "%1$s (%2$d)"
+msgstr ""
+
+#. TR: megabytes received, megabytes in all, then the speed: "12 MB of 80 MB · 2.4 MB/s".
+#, c-format
+msgid "%1$s MB of %2$s MB · %3$s MB/s"
+msgstr ""
+
+#. TR: first %s is the result line ("3 files received"), second the folder they went to.
+#, c-format
+msgid "%1$s to %2$s"
+msgstr ""
+
+#. TR: month name, listening time: "August was your biggest month: 41 h".
+#, c-format
+msgid "%1$s was your biggest month: %2$s"
+msgstr ""
+
+#. TR: %1$s is this month, %2$s the next: "November's recap is ready on 1 December."
+#, c-format
+msgid "%1$s's recap is ready on 1 %2$s."
+msgstr ""
+
+#, c-format
+msgid "%1$s, %2$d %3$s"
+msgstr ""
+
+#. TR: first the minutes part, then the plays part: "1,682 minutes of music, 448 plays."
+#, c-format
+msgid "%1$s, %2$s."
+msgstr ""
+
+#. TR: %2$s is a size such as "12.3 MB", %3$s the destination folder.
+#, c-format
+msgid "%1$zu file, %2$s to %3$s"
+msgid_plural "%1$zu files, %2$s to %3$s"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %2$s is a size such as "12.3 MB".
+#, c-format
+msgid "%1$zu file, %2$s. This can't be undone."
+msgid_plural "%1$zu files, %2$s. This can't be undone."
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %d is a percentage, the share of all plays that were this artist: "12 % of everything you played".
+#, c-format
+msgid "%d %% of everything you played"
+msgstr ""
+
+#, c-format
+msgid "%d album"
+msgid_plural "%d albums"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%d book"
+msgid_plural "%d books"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: minutes after the "·", "38 min".
+#, c-format
+msgid "%d min"
+msgstr ""
+
+#. TR: the Control Panel row's value is "<rows> · <tiles>", e.g. "2 rows · 6 tiles"
+#, c-format
+msgid "%d row"
+msgid_plural "%d rows"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: seconds after the "·", "42 s".
+#, c-format
+msgid "%d s"
+msgstr ""
+
+#, c-format
+msgid "%d track"
+msgid_plural "%d tracks"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: a day of the month or a rank with its ordinal ending (2nd); write e.g. "%d." in German.
+#, c-format
+msgctxt "ordinal"
+msgid "%dnd"
+msgstr ""
+
+#. TR: a day of the month or a rank with its ordinal ending (3rd); write e.g. "%d." in German.
+#, c-format
+msgctxt "ordinal"
+msgid "%drd"
+msgstr ""
+
+#. TR: a day of the month or a rank with its ordinal ending (1st); write e.g. "%d." in German.
+#, c-format
+msgctxt "ordinal"
+msgid "%dst"
+msgstr ""
+
+#. TR: a day of the month or a rank with its ordinal ending (4th); write e.g. "%d." in German.
+#, c-format
+msgctxt "ordinal"
+msgid "%dth"
+msgstr ""
+
+#, c-format
+msgid "%llu error while playing"
+msgid_plural "%llu errors while playing"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: whole hours, "2 h".
+#. TR: whole hours, "28 h".
+#, c-format
+msgid "%llu h"
+msgstr ""
+
+#. TR: minutes only, "12 min".
+#. TR: whole minutes, "45 min".
+#, c-format
+msgid "%llu min"
+msgstr ""
+
+#. TR: time left on the sleep timer, "12 min left".
+#, c-format
+msgid "%llu min left"
+msgstr ""
+
+#. TR: %s is the sending device's name, or "The sender" when it gave none.
+#. TR: %s is the sending device's name: "Pixel 8 cancelled".
+#, c-format
+msgid "%s cancelled"
+msgstr ""
+
+#. TR: %s is a Bluetooth device's name: "Headphones disconnected".
+#, c-format
+msgid "%s disconnected"
+msgstr ""
+
+#. TR: storage free, %s is a size like "12.5 GB".
+#, c-format
+msgid "%s free"
+msgstr ""
+
+#. TR: %s is a number of hours with thousands separators: "1,234 hours".
+#, c-format
+msgid "%s hour"
+msgid_plural "%s hours"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the period, "October 2026" or "2026": "October 2026 in music".
+#, c-format
+msgid "%s in music"
+msgstr ""
+
+#. TR: first %s is the preamp in dB, e.g. "-3.1 dB"; second the name of the EQ setting that sets it
+#, c-format
+msgid "%s in use from %s"
+msgstr ""
+
+#. TR: %s is the playlist's name (library data).
+#, c-format
+msgid "%s is full"
+msgstr ""
+
+#. TR: %s is a time such as "3:12:05"; the time left in a book.
+#. TR: %s is a time such as "12 min" or "1 h 5 min": "12 min left".
+#, c-format
+msgid "%s left"
+msgstr ""
+
+#. TR: %s is a number of minutes with thousands separators: "45 minutes".
+#, c-format
+msgid "%s minute"
+msgid_plural "%s minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the number of minutes listened, with thousands separators: "1,682 minutes of music".
+#, c-format
+msgid "%s minute of music"
+msgid_plural "%s minutes of music"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is a sample rate such as "96 kHz": "96 kHz not supported".
+#, c-format
+msgid "%s not supported"
+msgstr ""
+
+#. TR: %s is the number of plays, with thousands separators: "448 plays".
+#. TR: %s is a number of plays with thousands separators: "4,812 plays".
+#, c-format
+msgid "%s play"
+msgid_plural "%s plays"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the service's name, here and below: Spotify or TIDAL.
+#, c-format
+msgid "%s refused this account"
+msgstr ""
+
+#, c-format
+msgid "%s refused this song"
+msgstr ""
+
+#. TR: %s is a number of songs written as text (a playlist's count): "12 songs".
+#, c-format
+msgid "%s song"
+msgid_plural "%s songs"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the service's name: "Spotify stopped".
+#, c-format
+msgid "%s stopped"
+msgstr ""
+
+#, c-format
+msgid "%s track"
+msgid_plural "%s tracks"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the sending device's name: "Pixel 8 wants to send".
+#, c-format
+msgid "%s wants to send"
+msgstr ""
+
+#. TR: the tile count after "N rows ·" in the Rows choices, e.g. "2 rows · 8 tiles"
+#, c-format
+msgid "%s · %d tile"
+msgid_plural "%s · %d tiles"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%s · %u bit · %s"
+msgstr ""
+
+#, c-format
+msgid "%s · %u kbps · %s"
+msgstr ""
+
+#, c-format
+msgid "%s. This can't be undone."
+msgstr ""
+
+#. TR: %s is a podcast's title; its feed could not be read: "Serial: couldn't check".
+#, c-format
+msgid "%s: couldn't check"
+msgstr ""
+
+#, c-format
+msgid "%u channel"
+msgid_plural "%u channels"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: a sample rate in kilohertz: "96 kHz".
+#, c-format
+msgid "%u kHz"
+msgstr ""
+
+#, c-format
+msgid "%u play"
+msgid_plural "%u plays"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: a sample rate with two decimals: "88.20 kHz".
+#, c-format
+msgid "%u.%02u kHz"
+msgstr ""
+
+#, c-format
+msgid "%u.%u MB"
+msgstr ""
+
+#. TR: a sample rate with one decimal: "44.1 kHz". Keep the dot or use your decimal mark.
+#, c-format
+msgid "%u.%u kHz"
+msgstr ""
+
+#, c-format
+msgid "%zu album"
+msgid_plural "%zu albums"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu book"
+msgid_plural "%zu books"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %zu is a count of downloaded episodes of a show: "1 downloaded".
+#, c-format
+msgid "%zu downloaded"
+msgid_plural "%zu downloaded"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu episode"
+msgid_plural "%zu episodes"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu file"
+msgid_plural "%zu files"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu in all"
+msgid_plural "%zu in all"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: new podcast episodes besides the one shown; %zu is how many more.
+#, c-format
+msgid "%zu more"
+msgid_plural "%zu more"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %zu is a count of new (unheard) episodes of a show: "3 new".
+#, c-format
+msgid "%zu new"
+msgid_plural "%zu new"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu saved"
+msgid_plural "%zu saved"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu scrobble hasn't been sent. Sign out and discard it?"
+msgid_plural "%zu scrobbles haven't been sent. Sign out and discard them?"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu song"
+msgid_plural "%zu songs"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu this year"
+msgid_plural "%zu this year"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu track"
+msgid_plural "%zu tracks"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "%zu track not found"
+msgid_plural "%zu tracks not found"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "'%s' is already here"
+msgstr ""
+
+#, c-format
+msgid "'%s' is already in %s"
+msgstr ""
+
+#, c-format
+msgid "'%s' is already there"
+msgstr ""
+
+#. TR: follows "Added 3 to Road trip": the number of tracks that were already in the playlist.
+#, c-format
+msgid "(%zu already there)"
+msgid_plural "(%zu already there)"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: appended to "Subscribed to 3 shows": starts with a comma and a space.
+#, c-format
+msgid ", %d failed"
+msgid_plural ", %d failed"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: appended to a result line, "Received 3 files, 2 skipped": starts with a comma and a space.
+#, c-format
+msgid ", %d skipped"
+msgid_plural ", %d skipped"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "1 h"
+msgstr ""
+
+msgid "1 min"
+msgstr ""
+
+msgid "10 min"
+msgstr ""
+
+msgid "15 min"
+msgstr ""
+
+msgid "15 s"
+msgstr ""
+
+msgid "2 min"
+msgstr ""
+
+msgid "24-hour clock"
+msgstr ""
+
+msgid "30 min"
+msgstr ""
+
+msgid "30 s"
+msgstr ""
+
+msgid "45 min"
+msgstr ""
+
+msgid "5 min"
+msgstr ""
+
+msgid "60 %"
+msgstr ""
+
+msgid "60 min"
+msgstr ""
+
+msgid "70 %"
+msgstr ""
+
+msgid "80 %"
+msgstr ""
+
+msgid "A change stops the sound for a moment, and is kept for this device."
+msgstr ""
+
+msgid "A name can't contain /"
+msgstr ""
+
+msgid "A new recap is ready"
+msgstr ""
+
+#, c-format
+msgid "A playlist called %s exists"
+msgstr ""
+
+#, c-format
+msgid "ADB: %s"
+msgstr ""
+
+msgid "ADB: eject the R1 first"
+msgstr ""
+
+msgid "ADB: stop USB DAC first"
+msgstr ""
+
+msgid "ALBUMS"
+msgstr ""
+
+msgid "AM"
+msgstr ""
+
+msgid "ARTISTS"
+msgstr ""
+
+msgid "AUDIOBOOK"
+msgstr ""
+
+msgid "About"
+msgstr ""
+
+msgid "About koto"
+msgstr ""
+
+msgid "Accent"
+msgstr ""
+
+msgid "Accent colour"
+msgstr ""
+
+msgid "Accept"
+msgstr ""
+
+msgid "Account"
+msgstr ""
+
+msgid "Active days"
+msgstr ""
+
+msgid "Add"
+msgstr ""
+
+msgid "Add a podcast"
+msgstr ""
+
+msgid "Add sounds to the Ambient folder on the card"
+msgstr ""
+
+msgid "Add to Favourites"
+msgstr ""
+
+msgid "Add to playlist"
+msgstr ""
+
+msgid "Add to playlist…"
+msgstr ""
+
+msgid "Add to queue"
+msgstr ""
+
+#. TR: %zu is the number of tracks added, %s the playlist's name (library data): "Added 3 to Road trip".
+#, c-format
+msgid "Added %zu to %s"
+msgid_plural "Added %zu to %s"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: %s is the playlist's name (library data).
+#, c-format
+msgid "Added to %s"
+msgstr ""
+
+msgid "Added to Favourites"
+msgstr ""
+
+msgid "Added to queue"
+msgstr ""
+
+#, c-format
+msgid "Added to queue: %zu track"
+msgid_plural "Added to queue: %zu tracks"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "Adding covers… %1$zu of %2$zu"
+msgstr ""
+
+msgid "Address"
+msgstr ""
+
+msgid "Album"
+msgstr ""
+
+#, c-format
+msgid "Album %.1f dB"
+msgstr ""
+
+msgid "Album gain"
+msgstr ""
+
+msgid "Album pages"
+msgstr ""
+
+msgid "Albums"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "All albums"
+msgstr ""
+
+msgid "All books"
+msgstr ""
+
+msgid "All dates"
+msgstr ""
+
+msgid "All genres"
+msgstr ""
+
+msgid "All time"
+msgstr ""
+
+msgid "All tracks"
+msgstr ""
+
+msgid "Already bookmarked"
+msgstr ""
+
+#. TR: %s is the playlist's name (library data).
+#, c-format
+msgid "Already in %s"
+msgstr ""
+
+msgid "Already playing"
+msgstr ""
+
+msgid "Already scanning"
+msgstr ""
+
+msgid "Ambient"
+msgstr ""
+
+msgid "Appearance"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Apr"
+msgstr ""
+
+msgctxt "month short"
+msgid "Apr"
+msgstr ""
+
+msgctxt "month"
+msgid "April"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 April".
+msgctxt "month in date"
+msgid "April"
+msgstr ""
+
+msgid "Artist"
+msgstr ""
+
+msgid "Artist · Top songs"
+msgstr ""
+
+msgid "Artists"
+msgstr ""
+
+msgid "Ask"
+msgstr ""
+
+msgid "Audiobooks"
+msgstr ""
+
+msgid "Audiobooks folder"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Aug"
+msgstr ""
+
+msgctxt "month short"
+msgid "Aug"
+msgstr ""
+
+msgctxt "month"
+msgid "August"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 August".
+msgctxt "month in date"
+msgid "August"
+msgstr ""
+
+msgid "Authors"
+msgstr ""
+
+msgid "Auto preamp"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "A–Z"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Background"
+msgstr ""
+
+msgid "Balance"
+msgstr ""
+
+msgid "Bar"
+msgstr ""
+
+msgid "Battery"
+msgstr ""
+
+msgid "Battery & lights"
+msgstr ""
+
+msgid "Battery empty: powering off"
+msgstr ""
+
+msgid "Battery low"
+msgstr ""
+
+msgid "Battery low: charging"
+msgstr ""
+
+msgid "Below"
+msgstr ""
+
+msgid "Bit-perfect"
+msgstr ""
+
+msgid "Blend"
+msgstr ""
+
+msgid "Blue"
+msgstr ""
+
+msgid "Blue (default)"
+msgstr ""
+
+msgid "Bluetooth"
+msgstr ""
+
+#, c-format
+msgid "Bluetooth %s"
+msgstr ""
+
+msgid "Bluetooth DAC"
+msgstr ""
+
+msgid "Bluetooth DAC is on"
+msgstr ""
+
+msgid "Bluetooth didn't start"
+msgstr ""
+
+msgid "Bluetooth is off"
+msgstr ""
+
+msgid "Bluetooth stopped"
+msgstr ""
+
+msgid "Blurred cover"
+msgstr ""
+
+msgid "Bold"
+msgstr ""
+
+msgid "Book not found"
+msgstr ""
+
+#. TR: toast; %s is the position in the chapter, "12:03".
+#, c-format
+msgid "Bookmark saved · %s"
+msgstr ""
+
+msgid "Bookmarks"
+msgstr ""
+
+msgid "Books"
+msgstr ""
+
+msgid "Brown noise"
+msgstr ""
+
+msgid "Built in"
+msgstr ""
+
+msgid "Busiest day"
+msgstr ""
+
+msgid "Busy"
+msgstr ""
+
+msgid "Buttons"
+msgstr ""
+
+msgid "By album"
+msgstr ""
+
+msgid "By tag & .m4b only"
+msgstr ""
+
+msgid "By the numbers"
+msgstr ""
+
+msgid "By track"
+msgstr ""
+
+#, c-format
+msgid "CHAPTER %1$zu OF %2$zu"
+msgstr ""
+
+msgid "Can't copy a folder into itself"
+msgstr ""
+
+msgid "Can't copy that"
+msgstr ""
+
+msgid "Can't copy there"
+msgstr ""
+
+msgid "Can't delete that"
+msgstr ""
+
+msgid "Can't delete what's playing"
+msgstr ""
+
+msgid "Can't move a folder into itself"
+msgstr ""
+
+msgid "Can't move that"
+msgstr ""
+
+msgid "Can't move there"
+msgstr ""
+
+msgid "Can't open this folder"
+msgstr ""
+
+msgid "Can't open this playlist"
+msgstr ""
+
+msgid "Can't read the file"
+msgstr ""
+
+msgid "Can't scan right now"
+msgstr ""
+
+msgid "Can't update"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Cancelled"
+msgstr ""
+
+msgid "Cannot check r1.upt"
+msgstr ""
+
+msgid "Cannot restart into the stock player"
+msgstr ""
+
+msgid "Cannot set the clock"
+msgstr ""
+
+msgid "Cannot start the library scan"
+msgstr ""
+
+msgid "Card"
+msgstr ""
+
+msgid "Card can't be read"
+msgstr ""
+
+msgid "Card full"
+msgstr ""
+
+msgid "Case"
+msgstr ""
+
+msgid "Centre"
+msgstr ""
+
+msgid "Centred"
+msgstr ""
+
+#. TR: %2$s is the chapter's own title (data).
+#. TR: %2$s is a time such as 4:05 (not a chapter title).
+#, c-format
+msgid "Ch. %1$zu · %2$s"
+msgstr ""
+
+#. TR: the short chapter label on Now Playing, "Ch. 3".
+#, c-format
+msgid "Ch. %zu"
+msgstr ""
+
+msgid "Channels"
+msgstr ""
+
+#, c-format
+msgid "Chapter %zu"
+msgstr ""
+
+msgid "Chapters"
+msgstr ""
+
+msgid "Charge limit"
+msgstr ""
+
+msgid "Charge only"
+msgstr ""
+
+#, c-format
+msgid "Charge to 30 %% first"
+msgstr ""
+
+msgid "Charge while DAC"
+msgstr ""
+
+#. TR: shown in the top bar while shows are checked for new episodes: "Checking 3 of 12…".
+#, c-format
+msgid "Checking %1$d of %2$d…"
+msgstr ""
+
+#, c-format
+msgid "Checking r1.upt… %d %%"
+msgstr ""
+
+#, c-format
+msgid "Checking r1.upt… 0 %%"
+msgstr ""
+
+msgid "Choose another name"
+msgstr ""
+
+msgid "Choose how your player looks."
+msgstr ""
+
+msgid "Choose network"
+msgstr ""
+
+msgid "Choose where music and audiobooks live on your card."
+msgstr ""
+
+msgid "Clear history"
+msgstr ""
+
+msgid "Clear history?"
+msgstr ""
+
+#. TR: selected period, then its dates.
+#, c-format
+msgid ""
+"Clear listening time, plays and music history for %1$s (%2$s)? Most played "
+"and recaps will update. This cannot be undone."
+msgstr ""
+
+msgid "Clear scrobbles to send"
+msgstr ""
+
+msgid ""
+"Clears Recently played, Most played and your recaps. This cannot be undone."
+msgstr ""
+
+msgid "Clock position"
+msgstr ""
+
+msgid "Clock style"
+msgstr ""
+
+msgid "Codec"
+msgstr ""
+
+msgid "Colour"
+msgstr ""
+
+msgid "Colour balance"
+msgstr ""
+
+msgid "Colour calibration"
+msgstr ""
+
+msgid "Column"
+msgstr ""
+
+msgid "Compact"
+msgstr ""
+
+msgid "Computer or phone, USB-C"
+msgstr ""
+
+msgid "Connect"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Connected to computer"
+msgstr ""
+
+#. TR: %s is the audio codec's name: "Connected · AAC".
+#. TR: %s is the device's IP address: "Connected · 192.168.1.20".
+#, c-format
+msgid "Connected · %s"
+msgstr ""
+
+msgid "Connecting…"
+msgstr ""
+
+msgid "Continue"
+msgstr ""
+
+msgid "Continue listening"
+msgstr ""
+
+msgid "Contrast"
+msgstr ""
+
+msgid "Control Panel"
+msgstr ""
+
+msgid "Controls"
+msgstr ""
+
+#, c-format
+msgid "Copied '%s'"
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+#, c-format
+msgid "Copy '%s'"
+msgstr ""
+
+#, c-format
+msgid "Copy '%s'?"
+msgstr ""
+
+msgid "Copy cancelled"
+msgstr ""
+
+msgid "Copy to…"
+msgstr ""
+
+#. TR: %1$zu is the file being copied, %2$zu how many there are.
+#, c-format
+msgid "Copying %1$zu of %2$zu"
+msgstr ""
+
+#, c-format
+msgid "Copying %d%%"
+msgstr ""
+
+msgid "Copying…"
+msgstr ""
+
+msgid "Could not clear the history"
+msgstr ""
+
+msgid "Could not create the playlist"
+msgstr ""
+
+msgid "Could not delete the playlist"
+msgstr ""
+
+msgid "Could not load listening stats"
+msgstr ""
+
+msgid "Could not make the playlist"
+msgstr ""
+
+msgid "Could not rename the playlist"
+msgstr ""
+
+msgid "Could not reset listening stats"
+msgstr ""
+
+msgid "Could not save the bookmark"
+msgstr ""
+
+msgid "Could not save the favourite"
+msgstr ""
+
+msgid "Could not save the playlist"
+msgstr ""
+
+msgid "Could not save the profile"
+msgstr ""
+
+msgid "Couldn't connect"
+msgstr ""
+
+#. TR: %s is a Bluetooth device's name.
+#, c-format
+msgid "Couldn't connect to %s"
+msgstr ""
+
+#, c-format
+msgid "Couldn't copy '%s'"
+msgstr ""
+
+#, c-format
+msgid "Couldn't delete %zu file"
+msgid_plural "Couldn't delete %zu files"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Couldn't delete the download"
+msgstr ""
+
+msgid "Couldn't load"
+msgstr ""
+
+msgid "Couldn't load. Tap to retry"
+msgstr ""
+
+msgid "Couldn't make the folder"
+msgstr ""
+
+#, c-format
+msgid "Couldn't move '%s'"
+msgstr ""
+
+#. TR: %s is a Bluetooth device's name.
+#, c-format
+msgid "Couldn't pair with %s"
+msgstr ""
+
+msgid "Couldn't play this song"
+msgstr ""
+
+msgid "Couldn't play this station"
+msgstr ""
+
+msgid "Couldn't reach Last.fm"
+msgstr ""
+
+msgid "Couldn't refresh"
+msgstr ""
+
+msgid "Couldn't rename it"
+msgstr ""
+
+msgid "Couldn't save the equalizer"
+msgstr ""
+
+msgid "Couldn't share the card"
+msgstr ""
+
+msgid "Couldn't start Bluetooth DAC"
+msgstr ""
+
+msgid "Couldn't start LocalSend"
+msgstr ""
+
+msgid "Couldn't start USB DAC"
+msgstr ""
+
+msgid "Couldn't unsubscribe"
+msgstr ""
+
+msgid "Couldn't update the scrobbles"
+msgstr ""
+
+msgid "Counting…"
+msgstr ""
+
+msgid "Cover colour"
+msgstr ""
+
+msgid "Cover tint"
+msgstr ""
+
+msgid "Create"
+msgstr ""
+
+msgid "Crossfade"
+msgstr ""
+
+msgid "DAC"
+msgstr ""
+
+msgid "DSD as PCM"
+msgstr ""
+
+#, c-format
+msgid "DSD as PCM, DSP gain %.1f dB"
+msgstr ""
+
+msgid "DSP failed"
+msgstr ""
+
+#, c-format
+msgid "DSP, gain %.1f dB"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
+msgid "Dark mode"
+msgstr ""
+
+msgid "Date"
+msgstr ""
+
+msgid "Date & time"
+msgstr ""
+
+msgid "Date format"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Dec"
+msgstr ""
+
+msgctxt "month short"
+msgid "Dec"
+msgstr ""
+
+msgctxt "month"
+msgid "December"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 December".
+msgctxt "month in date"
+msgid "December"
+msgstr ""
+
+msgid "Decline"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+#. TR: the title of the confirmation; %s is the name of an EQ setting
+#, c-format
+msgid "Delete %s?"
+msgstr ""
+
+#, c-format
+msgid "Delete '%s'?"
+msgstr ""
+
+msgid "Delete a profile first"
+msgstr ""
+
+msgid "Delete bookmark"
+msgstr ""
+
+msgid "Delete download"
+msgstr ""
+
+#, c-format
+msgid "Deleted '%s'"
+msgstr ""
+
+msgid "Deleting…"
+msgstr ""
+
+msgid "Device"
+msgstr ""
+
+msgid "Devices"
+msgstr ""
+
+msgid "Digital filter"
+msgstr ""
+
+msgid "Dim"
+msgstr ""
+
+#, c-format
+msgid "Disc %d"
+msgstr ""
+
+msgid "Discard"
+msgstr ""
+
+#, c-format
+msgid "Discard the %zu scrobble that hasn't been sent?"
+msgid_plural "Discard the %zu scrobbles that haven't been sent?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "Display"
+msgstr ""
+
+#, c-format
+msgid "Dithered to %u-bit"
+msgstr ""
+
+msgid "DoP"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Download failed"
+msgstr ""
+
+msgid "Duotone"
+msgstr ""
+
+msgid "Duplicate"
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Eject"
+msgstr ""
+
+msgid "Ejecting…"
+msgstr ""
+
+msgid "End of book"
+msgstr ""
+
+msgid "End of chapter"
+msgstr ""
+
+msgid "End of episode"
+msgstr ""
+
+msgid "End of queue"
+msgstr ""
+
+msgid "Ends after the last track"
+msgstr ""
+
+#, c-format
+msgid "Ends with chapter %zu"
+msgstr ""
+
+msgid "Ends with this episode"
+msgstr ""
+
+msgid "Enter a name"
+msgstr ""
+
+msgid "Entire SD card"
+msgstr ""
+
+msgid "Episode not found"
+msgstr ""
+
+msgid "Equalizer"
+msgstr ""
+
+msgid "Equalizer list full"
+msgstr ""
+
+msgid "FILE"
+msgstr ""
+
+msgid "Fade on album covers"
+msgstr ""
+
+msgid "Fading"
+msgstr ""
+
+msgid "Falloff"
+msgstr ""
+
+msgid "Fast filter Low latency"
+msgstr ""
+
+msgid "Fast filter Phase compensated"
+msgstr ""
+
+msgid "Favourite albums"
+msgstr ""
+
+msgid "Favourite tracks"
+msgstr ""
+
+msgid "Favourites"
+msgstr ""
+
+msgid "Favourites and book places reset"
+msgstr ""
+
+msgid "Favourites are unavailable"
+msgstr ""
+
+msgid "Favourites need a newer koto"
+msgstr ""
+
+msgid "Favourites need the card"
+msgstr ""
+
+msgid "Favourites only"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Feb"
+msgstr ""
+
+msgctxt "month short"
+msgid "Feb"
+msgstr ""
+
+msgctxt "month"
+msgid "February"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 February".
+msgctxt "month in date"
+msgid "February"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+#. TR: the file being received and how many there are: "File 2 of 5".
+#, c-format
+msgid "File %1$d of %2$d"
+msgstr ""
+
+msgid "Files"
+msgstr ""
+
+msgid ""
+"Files in your audiobooks folder, .m4b files, and Audiobook-tagged tracks "
+"appear in Audiobooks. You can change these anytime in Settings."
+msgstr ""
+
+#. TR: the title of a parametric EQ filter's page; %d is its number, 1 to 10
+#, c-format
+msgid "Filter %d"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: %s not supported"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: bad Q"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: bad frequency"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: bad gain"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: incomplete"
+msgstr ""
+
+#, c-format
+msgid "Filter %ld: no Q"
+msgstr ""
+
+msgid "Finished"
+msgstr ""
+
+#. TR: day, short month: "Finished 10 Nov".
+#, c-format
+msgid "Finished %1$d %2$s"
+msgstr ""
+
+#. TR: day, short month, year: "Finished 10 Nov 2025".
+#, c-format
+msgid "Finished %1$d %2$s %3$d"
+msgstr ""
+
+msgid "First and last"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "Folder name"
+msgstr ""
+
+msgid "Folders"
+msgstr ""
+
+#. TR: the arrow is a single right-pointing angle: the path Settings > Display > Now Playing
+msgid ""
+"Follows the background set in Display › Now Playing, without its reflection."
+msgstr ""
+
+#. TR: "Restart into stock player" is the name of a row in Settings; keep it the same as its translation
+msgid ""
+"For a HiBy firmware, use Restart into stock player, then the stock player's "
+"own update."
+msgstr ""
+
+msgid "Forget This Device"
+msgstr ""
+
+msgid "Forget network"
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "Format not supported"
+msgstr ""
+
+msgid "Frequency"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Fri"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Friday"
+msgstr ""
+
+msgid "From"
+msgstr ""
+
+#, c-format
+msgid "From %1$s to %2$s"
+msgstr ""
+
+#, c-format
+msgid "From %s"
+msgstr ""
+
+msgid "Full expand"
+msgstr ""
+
+msgid "Full screen"
+msgstr ""
+
+msgid "Gain"
+msgstr ""
+
+msgid "Genre"
+msgstr ""
+
+msgid "Genres"
+msgstr ""
+
+msgid "Gestures"
+msgstr ""
+
+msgid "Get started"
+msgstr ""
+
+msgid "Getting an address…"
+msgstr ""
+
+msgid "Go to album"
+msgstr ""
+
+msgid "Go to artist"
+msgstr ""
+
+msgid "Gradient"
+msgstr ""
+
+msgid "Graphic"
+msgstr ""
+
+msgid "Green"
+msgstr ""
+
+msgid "Header"
+msgstr ""
+
+msgid "Header buttons"
+msgstr ""
+
+msgid "Headphones"
+msgstr ""
+
+msgid "Headphones or Bluetooth"
+msgstr ""
+
+#. TR: the EQ curve's headroom: how far the preamp must be cut to avoid clipping; %s is a level in dB, e.g. "-3.1 dB"
+#, c-format
+msgid "Headroom %s"
+msgstr ""
+
+msgid "Hide"
+msgstr ""
+
+msgid "High (160 kbps)"
+msgstr ""
+
+msgid "High (320 kbps)"
+msgstr ""
+
+msgid "High gain"
+msgstr ""
+
+msgid "High shelf"
+msgstr ""
+
+msgid "History"
+msgstr ""
+
+msgid "Hold the format badge on Now Playing to switch between profiles."
+msgstr ""
+
+msgid "Home"
+msgstr ""
+
+msgid "If a file exists"
+msgstr ""
+
+msgid "Import"
+msgstr ""
+
+msgid "Import from card…"
+msgstr ""
+
+msgid "Import from file"
+msgstr ""
+
+#, c-format
+msgid "Imported %s"
+msgstr ""
+
+#. TR: shown in the top bar while an OPML file is imported: "Importing 3 of 14…".
+#, c-format
+msgid "Importing %1$d of %2$d…"
+msgstr ""
+
+msgid "Independent"
+msgstr ""
+
+msgid "Indexing"
+msgstr ""
+
+msgid "Indexing…"
+msgstr ""
+
+#, c-format
+msgid "Indexing… %zu file"
+msgid_plural "Indexing… %zu files"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Indicator lights"
+msgstr ""
+
+msgid "Insert a card"
+msgstr ""
+
+msgid "Intensity"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Jan"
+msgstr ""
+
+msgctxt "month short"
+msgid "Jan"
+msgstr ""
+
+msgctxt "month"
+msgid "January"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 January".
+msgctxt "month in date"
+msgid "January"
+msgstr ""
+
+msgid "Join"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Jul"
+msgstr ""
+
+msgctxt "month short"
+msgid "Jul"
+msgstr ""
+
+msgctxt "month"
+msgid "July"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 July".
+msgctxt "month in date"
+msgid "July"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Jun"
+msgstr ""
+
+msgctxt "month short"
+msgid "Jun"
+msgstr ""
+
+msgctxt "month"
+msgid "June"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 June".
+msgctxt "month in date"
+msgid "June"
+msgstr ""
+
+msgid "Keep at least one tile"
+msgstr ""
+
+msgid "Keep both"
+msgstr ""
+
+#. TR: balance towards the left channel, in dB: L for left
+#, c-format
+msgid "L %d dB"
+msgstr ""
+
+msgid "Large"
+msgstr ""
+
+msgid "Last chapter"
+msgstr ""
+
+msgid "Last sent"
+msgstr ""
+
+msgid "Last station"
+msgstr ""
+
+msgid "Last track"
+msgstr ""
+
+#, c-format
+msgid "Last.fm didn't accept %zu scrobble"
+msgid_plural "Last.fm didn't accept %zu scrobbles"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Last.fm isn't set up on this build"
+msgstr ""
+
+msgid "Last.fm needs the card"
+msgstr ""
+
+msgid ""
+"Last.fm only accepts plays from the past 14 days. Send weekly over Wi-Fi to "
+"avoid losing scrobbles."
+msgstr ""
+
+msgid "Last.fm password"
+msgstr ""
+
+msgid "Last.fm refused the request"
+msgstr ""
+
+msgid "Last.fm username"
+msgstr ""
+
+msgid "Last.fm's daily limit reached"
+msgstr ""
+
+msgid "Layout"
+msgstr ""
+
+msgid "Leave it empty for its own name"
+msgstr ""
+
+msgid "Left"
+msgstr ""
+
+msgid "Length"
+msgstr ""
+
+msgid "Level"
+msgstr ""
+
+msgid "Library"
+msgstr ""
+
+msgid "Library ready"
+msgstr ""
+
+#, c-format
+msgid "Library scan failed: %s"
+msgstr ""
+
+msgid "Library scan running"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Liked Songs"
+msgstr ""
+
+msgid "Line"
+msgstr ""
+
+msgid "Listened"
+msgstr ""
+
+msgid "Listening stats"
+msgstr ""
+
+msgid "Listening this week"
+msgstr ""
+
+msgid "Listening time"
+msgstr ""
+
+msgid "Lists"
+msgstr ""
+
+msgid "Lists and gestures"
+msgstr ""
+
+msgid "Live"
+msgstr ""
+
+msgid "Loading…"
+msgstr ""
+
+msgid "LocalSend"
+msgstr ""
+
+#. TR: tile name: lock the screen now (a verb).
+msgid "Lock"
+msgstr ""
+
+msgid "Lock screen"
+msgstr ""
+
+msgid "Long-press a track to add it here"
+msgstr ""
+
+msgid "Look"
+msgstr ""
+
+msgid "Looking for music on the card… Albums appear here as they're found."
+msgstr ""
+
+msgid "Looking for music on the card… Artists appear here as they're found."
+msgstr ""
+
+msgid "Looking for music on the card… Genres appear here as they're found."
+msgstr ""
+
+msgid "Looking for music on the card… Tracks appear here as they're found."
+msgstr ""
+
+msgid "Lossless (FLAC)"
+msgstr ""
+
+msgid "Lost the station"
+msgstr ""
+
+msgid "Low shelf"
+msgstr ""
+
+msgid "Low-pass Filter Low latency"
+msgstr ""
+
+msgid "Low-pass Filter Phase compensated"
+msgstr ""
+
+msgid "Lyrics button"
+msgstr ""
+
+msgid "Made For You"
+msgstr ""
+
+msgid "Make Top 100 playlist"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Mar"
+msgstr ""
+
+msgctxt "month short"
+msgid "Mar"
+msgstr ""
+
+msgctxt "month"
+msgid "March"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 March".
+msgctxt "month in date"
+msgid "March"
+msgstr ""
+
+msgid "Mark as finished"
+msgstr ""
+
+msgid "Mark as played"
+msgstr ""
+
+msgid "Mark as unplayed"
+msgstr ""
+
+msgid "Mass storage"
+msgstr ""
+
+msgid "Mass storage on"
+msgstr ""
+
+msgid "Match background"
+msgstr ""
+
+msgid "Max volume"
+msgstr ""
+
+msgctxt "month"
+msgid "May"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 May".
+msgctxt "month in date"
+msgid "May"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "May"
+msgstr ""
+
+msgctxt "month short"
+msgid "May"
+msgstr ""
+
+msgid "Mesh"
+msgstr ""
+
+msgid "Mini player"
+msgstr ""
+
+msgid "Mixes & Radio"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Mon"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Monday"
+msgstr ""
+
+msgid "Mono"
+msgstr ""
+
+msgid "Month by month"
+msgstr ""
+
+msgid "More"
+msgstr ""
+
+msgid "More than 14 days old"
+msgstr ""
+
+msgid "More tiles"
+msgstr ""
+
+msgid "More widgets"
+msgstr ""
+
+msgid "Most albums"
+msgstr ""
+
+msgid "Most played"
+msgstr ""
+
+msgid "Most played albums"
+msgstr ""
+
+msgid "Most played tracks"
+msgstr ""
+
+msgid "Most tracks"
+msgstr ""
+
+msgid "Move to…"
+msgstr ""
+
+#, c-format
+msgid "Moved '%s' to %s"
+msgstr ""
+
+msgid "Moved to the end"
+msgstr ""
+
+#, c-format
+msgid "Moving '%s'…"
+msgstr ""
+
+msgid "Music"
+msgstr ""
+
+msgid "Music folder"
+msgstr ""
+
+msgid "Music history"
+msgstr ""
+
+msgid "My devices"
+msgstr ""
+
+msgid "My settings"
+msgstr ""
+
+msgid "NOS"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Needs Premium"
+msgstr ""
+
+msgid "Needs music playing"
+msgstr ""
+
+msgid "Networks"
+msgstr ""
+
+msgid "Never"
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "New episodes"
+msgstr ""
+
+msgid "New graphic"
+msgstr ""
+
+msgid "New parametric"
+msgstr ""
+
+msgid "New playlist"
+msgstr ""
+
+msgid "New playlist…"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+#, c-format
+msgid "Next: %s"
+msgstr ""
+
+msgid "Night mode"
+msgstr ""
+
+msgid "No .opml files found on the card"
+msgstr ""
+
+msgid "No SD card inserted"
+msgstr ""
+
+msgid "No Wi-Fi"
+msgstr ""
+
+msgid "No albums yet"
+msgstr ""
+
+#, c-format
+msgid "No artists with favourites in %s"
+msgstr ""
+
+msgid "No artists with favourites yet."
+msgstr ""
+
+msgid "No audiobook in progress"
+msgstr ""
+
+msgid "No audiobooks in your library"
+msgstr ""
+
+msgid "No bookmarks yet"
+msgstr ""
+
+msgid "No card"
+msgstr ""
+
+msgid "No connection"
+msgstr ""
+
+msgid "No disc number"
+msgstr ""
+
+#. TR: %s is a genre's name (library data).
+#, c-format
+msgid "No favourite albums in %s"
+msgstr ""
+
+msgid "No favourite albums yet. Long-press an album to add it."
+msgstr ""
+
+#, c-format
+msgid "No favourite tracks by %s"
+msgstr ""
+
+#, c-format
+msgid "No favourite tracks in %s"
+msgstr ""
+
+msgid "No favourite tracks yet. Long-press a track to add it."
+msgstr ""
+
+msgid "No favourites yet"
+msgstr ""
+
+msgid "No files found"
+msgstr ""
+
+msgid "No filters found"
+msgstr ""
+
+msgid "No folders here"
+msgstr ""
+
+msgid "No genre tags in your library"
+msgstr ""
+
+msgid "No history to clear"
+msgstr ""
+
+msgid "No lyrics for this track"
+msgstr ""
+
+msgid ""
+"No music found on the card. Connect the R1 to a computer and copy your music "
+"onto it. It's added when you disconnect."
+msgstr ""
+
+msgid "No new episodes"
+msgstr ""
+
+msgid "No output"
+msgstr ""
+
+msgid "No playlists yet. Tap + to make one."
+msgstr ""
+
+msgid "No profiles saved"
+msgstr ""
+
+msgid "No r1.upt on the card"
+msgstr ""
+
+msgid "No recent music"
+msgstr ""
+
+msgid "No results"
+msgstr ""
+
+msgid "No shows found"
+msgstr ""
+
+msgid "No shows yet. Tap + to search or import."
+msgstr ""
+
+msgid "No stations found"
+msgstr ""
+
+msgid "No stations yet"
+msgstr ""
+
+msgid "No text files here"
+msgstr ""
+
+msgid "No tracks of this playlist are on the card"
+msgstr ""
+
+msgid "No tracks yet. Long-press a track or album to add it."
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "None paired yet"
+msgstr ""
+
+msgid "None yet"
+msgstr ""
+
+msgid "Normal"
+msgstr ""
+
+msgid "Normal (96 kbps)"
+msgstr ""
+
+msgid "Not a mount point"
+msgstr ""
+
+msgid "Not a number"
+msgstr ""
+
+msgid "Not accepted"
+msgstr ""
+
+msgid "Not allowed: \\ / : * ? \" < > |"
+msgstr ""
+
+msgid "Not available"
+msgstr ""
+
+msgid "Not connected"
+msgstr ""
+
+msgid "Not connected to Wi-Fi"
+msgstr ""
+
+#, c-format
+msgid "Not enough space (%s free)"
+msgstr ""
+
+msgid "Not enough space on the card"
+msgstr ""
+
+#. TR: first %s is the size the files need ("1.2 GB"), second the free space on the card ("800 MB").
+#, c-format
+msgid "Not enough space: needs %1$s, %2$s free"
+msgstr ""
+
+msgid "Not in DAC mode"
+msgstr ""
+
+msgid "Not in the library"
+msgstr ""
+
+msgid "Not open yet"
+msgstr ""
+
+msgid "Not played lately"
+msgstr ""
+
+msgid "Not playing"
+msgstr ""
+
+msgid "Not signed in"
+msgstr ""
+
+#, c-format
+msgid "Not signed in to %s"
+msgstr ""
+
+#. TR: shown before the downloaded count of a show the person no longer follows ("Not subscribed · 2 downloaded").
+msgid "Not subscribed"
+msgstr ""
+
+msgid "Not supported"
+msgstr ""
+
+msgid "Not while a book plays"
+msgstr ""
+
+msgid "Not while a podcast plays"
+msgstr ""
+
+msgid "Not yet"
+msgstr ""
+
+msgid "Nothing older than 30 days"
+msgstr ""
+
+msgid "Nothing played yet"
+msgstr ""
+
+msgid "Nothing to play here"
+msgstr ""
+
+msgid "Nothing today yet"
+msgstr ""
+
+#. TR: follows the reason in the notice; a space is added before it
+msgid "Nothing was installed."
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Nov"
+msgstr ""
+
+msgctxt "month short"
+msgid "Nov"
+msgstr ""
+
+msgctxt "month"
+msgid "November"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 November".
+msgctxt "month in date"
+msgid "November"
+msgstr ""
+
+msgid "Now Playing"
+msgstr ""
+
+msgid "OK"
+msgstr ""
+
+msgctxt "month in date short"
+msgid "Oct"
+msgstr ""
+
+msgctxt "month short"
+msgid "Oct"
+msgstr ""
+
+msgctxt "month"
+msgid "October"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 October".
+msgctxt "month in date"
+msgid "October"
+msgstr ""
+
+#. TR: a level: none, the lowest setting of a choice ("Off / Dim / Normal").
+msgctxt "level"
+msgid "Off"
+msgstr ""
+
+#. TR: a switch state: the feature is turned off.
+msgctxt "switch"
+msgid "Off"
+msgstr ""
+
+msgctxt "switch"
+msgid "On"
+msgstr ""
+
+msgid "On connect"
+msgstr ""
+
+msgid "On the card"
+msgstr ""
+
+msgid "On the floor"
+msgstr ""
+
+msgid "On your phone, open Spotify, tap the devices icon and choose HiBy R1"
+msgstr ""
+
+msgid "One volume"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Only while a podcast plays"
+msgstr ""
+
+msgid "Opacity"
+msgstr ""
+
+#. TR: %s is a web address (link.tidal.com); the code is shown under this line.
+#, c-format
+msgid "Open %s and enter this code"
+msgstr ""
+
+msgid "Open Now Playing"
+msgstr ""
+
+msgid "Open automatically"
+msgstr ""
+
+msgid "Open playlist"
+msgstr ""
+
+msgid "Orange"
+msgstr ""
+
+msgid "Other books"
+msgstr ""
+
+msgid "Out of memory"
+msgstr ""
+
+#. TR: Info sheet, Output row; %s is the Bluetooth codec, "aptX HD".
+msgid "Output"
+msgstr ""
+
+msgid "Over the background"
+msgstr ""
+
+msgid "PLAYBACK"
+msgstr ""
+
+msgid "PLAYING FROM"
+msgstr ""
+
+msgid "PLAYS"
+msgstr ""
+
+msgid "PM"
+msgstr ""
+
+msgid "Pair new device"
+msgstr ""
+
+msgid "Paired devices"
+msgstr ""
+
+msgid "Pairing…"
+msgstr ""
+
+msgid "Parametric"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Peak"
+msgstr ""
+
+msgid "Per active day"
+msgstr ""
+
+msgid "Period"
+msgstr ""
+
+msgid "Phone or computer, wireless"
+msgstr ""
+
+msgid "Phones and computers"
+msgstr ""
+
+msgid "Pink"
+msgstr ""
+
+msgid "Pink noise"
+msgstr ""
+
+msgid "Plain"
+msgstr ""
+
+msgid "Play"
+msgstr ""
+
+msgid "Play next"
+msgstr ""
+
+msgid "Play time in the future"
+msgstr ""
+
+msgid "Playback"
+msgstr ""
+
+msgid "Playing"
+msgstr ""
+
+msgid "Playing next"
+msgstr ""
+
+#, c-format
+msgid "Playing next: %zu track"
+msgid_plural "Playing next: %zu tracks"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Playing now"
+msgstr ""
+
+msgid "Playing through"
+msgstr ""
+
+msgid "Playlist"
+msgstr ""
+
+msgid "Playlist is damaged"
+msgstr ""
+
+msgid "Playlist made"
+msgstr ""
+
+msgid "Playlist name"
+msgstr ""
+
+msgid "Playlist too large"
+msgstr ""
+
+msgid "Playlists"
+msgstr ""
+
+msgid "Playlists need the card"
+msgstr ""
+
+msgid "Plays"
+msgstr ""
+
+msgid "Plays through the headphone jack"
+msgstr ""
+
+msgid "Plays your computer's or phone's audio through the headphone jack."
+msgstr ""
+
+msgid "Podcasts"
+msgstr ""
+
+msgid "Position"
+msgstr ""
+
+msgid "Poster"
+msgstr ""
+
+msgid "Power"
+msgstr ""
+
+msgid "Preamp"
+msgstr ""
+
+msgid "Preparing album covers"
+msgstr ""
+
+msgid "Preparing your library"
+msgstr ""
+
+msgid "Preview"
+msgstr ""
+
+msgid "Processing"
+msgstr ""
+
+msgid "Profile name"
+msgstr ""
+
+msgid "Profiles"
+msgstr ""
+
+msgid "Purple"
+msgstr ""
+
+msgid "Q"
+msgstr ""
+
+#. TR: the filter's Q factor (quality), e.g. "Q 0.70"; %s is the number
+#, c-format
+msgid "Q %s"
+msgstr ""
+
+msgid "Quality"
+msgstr ""
+
+msgid "Queue"
+msgstr ""
+
+msgid "Queue full"
+msgstr ""
+
+msgid "Quick expand"
+msgstr ""
+
+#. TR: balance towards the right channel, in dB: R for right
+#, c-format
+msgid "R %d dB"
+msgstr ""
+
+msgid "Radio"
+msgstr ""
+
+msgid "Reaches"
+msgstr ""
+
+msgid "Reason unavailable"
+msgstr ""
+
+msgid "Recap"
+msgstr ""
+
+#, c-format
+msgid "Received %d file"
+msgid_plural "Received %d files"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: files received so far of the offered total, in a row's value: "Receiving 2 of 5".
+#, c-format
+msgid "Receiving %1$d of %2$d"
+msgstr ""
+
+#. TR: %s is the sending device's name: "Receiving from Pixel 8".
+#, c-format
+msgid "Receiving from %s"
+msgstr ""
+
+msgid "Recent albums"
+msgstr ""
+
+msgid "Recent tracks"
+msgstr ""
+
+msgid "Recently Played"
+msgstr ""
+
+msgid "Recently added"
+msgstr ""
+
+msgid "Recently changed"
+msgstr ""
+
+msgid "Recently played"
+msgstr ""
+
+msgid "Reconnecting…"
+msgstr ""
+
+msgid "Red"
+msgstr ""
+
+msgid "Reflection"
+msgstr ""
+
+msgid "Refreshing…"
+msgstr ""
+
+msgid "Regular"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Remove from Favourites"
+msgstr ""
+
+msgid "Remove from Radio"
+msgstr ""
+
+msgid "Remove from playlist"
+msgstr ""
+
+msgid "Removed from Favourites"
+msgstr ""
+
+msgid "Rename"
+msgstr ""
+
+msgid "Rename playlist"
+msgstr ""
+
+msgid "Renamed"
+msgstr ""
+
+#, c-format
+msgid "Renamed to '%s'"
+msgstr ""
+
+msgid "Rename…"
+msgstr ""
+
+msgid "Renaming…"
+msgstr ""
+
+msgid "Repeat"
+msgstr ""
+
+msgid "Repeat all"
+msgstr ""
+
+msgid "Repeat one"
+msgstr ""
+
+msgid "Repeating this track"
+msgstr ""
+
+msgid "Repeats from the start"
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "ReplayGain"
+msgstr ""
+
+msgid "Require output"
+msgstr ""
+
+msgid "Rescan"
+msgstr ""
+
+msgid "Rescan library"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Reset listening stats"
+msgstr ""
+
+msgid "Reset listening stats?"
+msgstr ""
+
+msgid "Reset to flat"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restart into stock player"
+msgstr ""
+
+msgid "Restarting Bluetooth DAC"
+msgstr ""
+
+msgid "Resume on plug in"
+msgstr ""
+
+msgid "Retry"
+msgstr ""
+
+msgid "Right"
+msgstr ""
+
+msgid "Row icon boxes"
+msgstr ""
+
+msgid "Row icons"
+msgstr ""
+
+msgid "Rows"
+msgstr ""
+
+msgid "SD card"
+msgstr ""
+
+msgid "STREAM"
+msgstr ""
+
+msgid "Same as Now Playing"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Sat"
+msgstr ""
+
+msgid "Saturation"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Saturday"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Save as profile"
+msgstr ""
+
+msgid "Save as profile…"
+msgstr ""
+
+msgid "Save here"
+msgstr ""
+
+msgid "Save to"
+msgstr ""
+
+#, c-format
+msgid "Saved %s"
+msgstr ""
+
+#. TR: %s is the name of an existing look profile that saving would replace
+#, c-format
+msgid "Saves over the profile called %s"
+msgstr ""
+
+msgid "Scanning…"
+msgstr ""
+
+msgid "Schedule"
+msgstr ""
+
+msgid "Scheduled"
+msgstr ""
+
+msgid "Screen timeout"
+msgstr ""
+
+msgid "Screens"
+msgstr ""
+
+msgid "Scrobbles to send"
+msgstr ""
+
+msgid "Scroll bar"
+msgstr ""
+
+msgid "Search"
+msgstr ""
+
+msgid "Search failed"
+msgstr ""
+
+msgid "Search podcasts"
+msgstr ""
+
+msgid "Search stations"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "See all"
+msgstr ""
+
+#. TR: %zu is how many songs the list has: "See all 100".
+#, c-format
+msgid "See all %zu"
+msgstr ""
+
+#. TR: %zu is how many songs the list has: "See all 100 ›".
+#, c-format
+msgid "See all %zu ›"
+msgstr ""
+
+msgid "Send automatically"
+msgstr ""
+
+msgid "Send now"
+msgstr ""
+
+msgid "Sending…"
+msgstr ""
+
+#, c-format
+msgid "Sent %1$zu, %2$zu not accepted"
+msgstr ""
+
+#, c-format
+msgid "Sent %zu scrobble"
+msgid_plural "Sent %zu scrobbles"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "month in date short"
+msgid "Sep"
+msgstr ""
+
+msgctxt "month short"
+msgid "Sep"
+msgstr ""
+
+msgctxt "month"
+msgid "September"
+msgstr ""
+
+#. TR: month name after a day number, e.g. genitive in ru/uk/pl: "23 September".
+msgctxt "month in date"
+msgid "September"
+msgstr ""
+
+msgid "Series"
+msgstr ""
+
+msgid "Serif"
+msgstr ""
+
+msgid "Set automatically"
+msgstr ""
+
+msgid "Set manually"
+msgstr ""
+
+msgid "Set the clock first"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Setup"
+msgstr ""
+
+msgid "Show"
+msgstr ""
+
+msgid "Show hidden files"
+msgstr ""
+
+msgid "Show time"
+msgstr ""
+
+#, c-format
+msgid "Showing the first %d"
+msgid_plural "Showing the first %d"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Shown"
+msgstr ""
+
+msgid "Shows"
+msgstr ""
+
+msgid "Shuffle"
+msgstr ""
+
+msgid "Side buttons"
+msgstr ""
+
+msgid "Side keys"
+msgstr ""
+
+msgid "Sign in"
+msgstr ""
+
+msgid "Sign in again"
+msgstr ""
+
+msgid "Sign out"
+msgstr ""
+
+msgid "Signal"
+msgstr ""
+
+#. TR: %s is the Spotify or TIDAL account name.
+#, c-format
+msgid "Signed in as %s"
+msgstr ""
+
+msgid "Signing in…"
+msgstr ""
+
+msgid "Simple slide"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Skip"
+msgstr ""
+
+#, c-format
+msgid "Skipped %d file (already there)"
+msgid_plural "Skipped %d files (already there)"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Sleep"
+msgstr ""
+
+msgid "Sleep after"
+msgstr ""
+
+msgid "Sleep timer"
+msgstr ""
+
+#. TR: a toast when a side key, pressed in the sleep timer's last minute, adds 15 minutes to it.
+msgid "Sleep timer: 15 more minutes"
+msgstr ""
+
+msgid "Sleep when idle"
+msgstr ""
+
+msgid "Slide between pages"
+msgstr ""
+
+msgid "Slide to power off"
+msgstr ""
+
+msgid "Slider style"
+msgstr ""
+
+msgid "Small"
+msgstr ""
+
+msgid "Softness"
+msgstr ""
+
+msgid "Software"
+msgstr ""
+
+msgid "Songs not on the card"
+msgstr ""
+
+msgid "Sort"
+msgstr ""
+
+msgid "Sort & filter"
+msgstr ""
+
+msgid "Sort without articles"
+msgstr ""
+
+#. TR: "The", "A" and "An" are the English articles the library ignores when sorting. Give your language's own articles as
+#. * examples, or keep the English ones.
+msgid "Sort without “The”, “A”, “An”"
+msgstr ""
+
+msgid "Sound"
+msgstr ""
+
+msgid "Sound not found"
+msgstr ""
+
+msgid "Source"
+msgstr ""
+
+msgid "Speed"
+msgstr ""
+
+msgid "Spotify needs Premium"
+msgstr ""
+
+msgid "Start USB DAC"
+msgstr ""
+
+msgid "Start again"
+msgstr ""
+
+msgid "Start again?"
+msgstr ""
+
+msgid "Start mass storage"
+msgstr ""
+
+msgid "Starting LocalSend…"
+msgstr ""
+
+msgid "Station"
+msgstr ""
+
+msgid "Stereo"
+msgstr ""
+
+msgid "Storage"
+msgstr ""
+
+msgid "Stream"
+msgstr ""
+
+msgid "Style"
+msgstr ""
+
+msgid "Subscribe"
+msgstr ""
+
+msgid "Subscribe to download"
+msgstr ""
+
+msgid "Subscribed"
+msgstr ""
+
+#, c-format
+msgid "Subscribed to %d show"
+msgid_plural "Subscribed to %d shows"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Subtle zoom"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Sun"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Sunday"
+msgstr ""
+
+msgid "Swipe left"
+msgstr ""
+
+msgid "Swipe left from any page."
+msgstr ""
+
+msgid "Swipe left to go forward"
+msgstr ""
+
+msgid "Swipe right to go back"
+msgstr ""
+
+msgid "Swipe to change track"
+msgstr ""
+
+msgid "Sync your clock or set it manually."
+msgstr ""
+
+msgid "Synchronised"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
+msgid "TIME"
+msgstr ""
+
+msgid "TOP ARTISTS"
+msgstr ""
+
+msgid "TOP SONGS"
+msgstr ""
+
+msgid "TRACKS"
+msgstr ""
+
+msgid "Take the card back?"
+msgstr ""
+
+msgid "Tap left to go back"
+msgstr ""
+
+msgid "Tap or swipe up from the mini player."
+msgstr ""
+
+msgid "Tap the bookmark on Now Playing to save your place."
+msgstr ""
+
+msgid "Tap to count down"
+msgstr ""
+
+msgid "Teal"
+msgstr ""
+
+msgid "That name is taken"
+msgstr ""
+
+msgid "That name is too long"
+msgstr ""
+
+msgid "The R1 restarts into recovery and installs it."
+msgstr ""
+
+msgid ""
+"The computer is using the card. Eject it on the computer first, or a copy in "
+"progress may be damaged."
+msgstr ""
+
+msgid "The device's own name"
+msgstr ""
+
+#. TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each).
+#, c-format
+msgid "The first %1$s of %2$s"
+msgstr ""
+
+msgid "The name is too long for this folder"
+msgstr ""
+
+msgid "The next start runs the stock player once."
+msgstr ""
+
+msgid "The path would be too long"
+msgstr ""
+
+msgid "The player r1.upt is for can't be read."
+msgstr ""
+
+msgid "The playlist shows after the scan"
+msgstr ""
+
+msgid "The queue is full"
+msgstr ""
+
+msgid "The sender"
+msgstr ""
+
+msgid "The volume keys change music and ambient together."
+msgstr ""
+
+msgid "The volume keys change the music only."
+msgstr ""
+
+#. TR: %1$s is the number of hours or minutes, %2$s its unit letter: "The whole year · 120 h".
+#, c-format
+msgid "The whole year · %1$s %2$s"
+msgstr ""
+
+msgid ""
+"This clears all listening time, including individual book totals, and all "
+"play counts, music history and recaps. This cannot be undone."
+msgstr ""
+
+msgid "This folder is empty"
+msgstr ""
+
+msgid "This folder is nested too deep"
+msgstr ""
+
+msgid "This month"
+msgstr ""
+
+msgid "This playlist is gone"
+msgstr ""
+
+msgid "This week"
+msgstr ""
+
+msgid "This year"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Thu"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Thursday"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Time zone"
+msgstr ""
+
+msgid "Title"
+msgstr ""
+
+msgid "To"
+msgstr ""
+
+msgid "Today"
+msgstr ""
+
+#. TR: hour and minute, 24-hour: "Today 14:02".
+#, c-format
+msgid "Today %1$02d:%2$02d"
+msgstr ""
+
+#. TR: %s is a listening duration, "1 h 5 min".
+#, c-format
+msgid "Today %s"
+msgstr ""
+
+msgid "Too many filters"
+msgstr ""
+
+msgid "Too short to loop"
+msgstr ""
+
+msgid "Top album"
+msgstr ""
+
+msgid "Top albums"
+msgstr ""
+
+msgid "Top artist"
+msgstr ""
+
+msgid "Top artists"
+msgstr ""
+
+msgid "Top songs"
+msgstr ""
+
+msgid "Top track"
+msgstr ""
+
+#, c-format
+msgid "Track %.1f dB"
+msgstr ""
+
+#, c-format
+msgid ""
+"Track %.1f dB\n"
+"Album %.1f dB"
+msgstr ""
+
+msgid "Track details rejected"
+msgstr ""
+
+msgid "Track gain"
+msgstr ""
+
+msgid "Track swipe animation"
+msgstr ""
+
+msgid "Tracks"
+msgstr ""
+
+msgid "Transition"
+msgstr ""
+
+msgid "Transitions"
+msgstr ""
+
+msgid "Try again"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Tue"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr ""
+
+msgid "Turn off"
+msgstr ""
+
+msgid "Turn off ADB"
+msgstr ""
+
+msgid "Turn on Wi-Fi"
+msgstr ""
+
+msgid "Turning on Wi-Fi…"
+msgstr ""
+
+msgid "Turning on…"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "UP NEXT"
+msgstr ""
+
+msgid "USB DAC"
+msgstr ""
+
+msgid "USB DAC is on"
+msgstr ""
+
+msgid "USB connected"
+msgstr ""
+
+msgid ""
+"USB debugging stops: a computer cannot reach the R1 over ADB until you "
+"switch it back on here."
+msgstr ""
+
+msgid "USB on connect"
+msgstr ""
+
+msgid "Unavailable"
+msgstr ""
+
+msgid "Undated"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Unknown artist"
+msgstr ""
+
+msgid "Unsubscribe"
+msgstr ""
+
+msgid "Unsubscribe and delete downloads"
+msgstr ""
+
+#. TR: Night mode tile; %s is a clock time, "07:00" or "7:00 AM".
+#, c-format
+msgid "Until %s"
+msgstr ""
+
+msgid "Up next"
+msgstr ""
+
+msgid "Update"
+msgstr ""
+
+msgid "Update failed: bootmode.sh did not run"
+msgstr ""
+
+#, c-format
+msgid "Update failed: bootmode.sh exited %d"
+msgstr ""
+
+msgid "Update failed: could not restart"
+msgstr ""
+
+msgid "Update failed: the card could not be released"
+msgstr ""
+
+msgid "Update from SD card"
+msgstr ""
+
+msgid "Upsampling"
+msgstr ""
+
+msgid "Use"
+msgstr ""
+
+msgid "Use the accent colour on"
+msgstr ""
+
+msgid "Use this folder"
+msgstr ""
+
+msgid "Various Artists"
+msgstr ""
+
+msgid "Various authors"
+msgstr ""
+
+#. TR: two lines, each a label then two spaces then the value (%s)
+#, c-format
+msgid ""
+"Version  %s\n"
+"Built  %s"
+msgstr ""
+
+msgid "Very high (320 kbps)"
+msgstr ""
+
+msgid "View"
+msgstr ""
+
+msgid "Violet"
+msgstr ""
+
+msgid "Visible"
+msgstr ""
+
+msgid "Visible as HiBy R1"
+msgstr ""
+
+msgid "Volume"
+msgstr ""
+
+msgid "Volume control unavailable"
+msgstr ""
+
+msgid "Volume limit"
+msgstr ""
+
+msgid "Volume pop-up"
+msgstr ""
+
+msgid "Volume pop-up size"
+msgstr ""
+
+msgid "Volume slider"
+msgstr ""
+
+msgid "Wait for the scan to finish"
+msgstr ""
+
+msgid "Waiting for the copy…"
+msgstr ""
+
+msgid "Waiting for your phone…"
+msgstr ""
+
+msgid "Waiting…"
+msgstr ""
+
+msgid "Warmth"
+msgstr ""
+
+msgctxt "weekday short"
+msgid "Wed"
+msgstr ""
+
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr ""
+
+msgid "Welcome to koto"
+msgstr ""
+
+msgid "When the screen is off"
+msgstr ""
+
+msgid "White"
+msgstr ""
+
+msgid "White noise"
+msgstr ""
+
+msgid "Whole page"
+msgstr ""
+
+msgid "Wi-Fi"
+msgstr ""
+
+msgid "Wi-Fi didn't start"
+msgstr ""
+
+msgid "Wi-Fi is off"
+msgstr ""
+
+msgid "Wi-Fi stopped"
+msgstr ""
+
+msgid "Widgets"
+msgstr ""
+
+msgid "Wrong password. Try again."
+msgstr ""
+
+msgid "Wrong username or password"
+msgstr ""
+
+msgid "Year"
+msgstr ""
+
+msgid "Yellow"
+msgstr ""
+
+msgid "You listened for"
+msgstr ""
+
+#. TR: days with plays, then the days in the year: "You listened on 241 of 365 days".
+#, c-format
+msgid "You listened on %1$u of %2$d day"
+msgid_plural "You listened on %1$u of %2$d days"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "You will need to pair it again to use it with the R1."
+msgstr ""
+
+msgid "Your #1 song each month"
+msgstr ""
+
+msgid "Your library"
+msgstr ""
+
+#. TR: weekday, day of month with its ordinal ending, listening time: "Your longest day was Wednesday the 7th: 9 h."
+#, c-format
+msgid "Your longest day was %1$s the %2$s: %3$s."
+msgstr ""
+
+#. TR: month name, listening time: "Your longest month was August: 41 h."
+#, c-format
+msgid "Your longest month was %1$s: %2$s."
+msgstr ""
+
+#. TR: first is the number of days, then the first and last day of the run: "Your longest run: 12 days in a row, 2 June – 13 June".
+#, c-format
+msgid "Your longest run: %1$u day in a row, %2$s – %3$s"
+msgid_plural "Your longest run: %1$u days in a row, %2$s – %3$s"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Your only play"
+msgstr ""
+
+msgid "Your phone or computer streams to the R1 like a pair of headphones."
+msgstr ""
+
+msgid "Your place in this book will be lost."
+msgstr ""
+
+#. TR: month name, listening time: "Your quietest: February, 3 h".
+#, c-format
+msgid "Your quietest: %1$s, %2$s"
+msgstr ""
+
+msgid "Your top album"
+msgstr ""
+
+msgid "Your top artist"
+msgstr ""
+
+msgid "Your top artists"
+msgstr ""
+
+msgid "Your top songs"
+msgstr ""
+
+msgid "Your year in music"
+msgstr ""
+
+#. TR: %s is January in a date.
+#, c-format
+msgid "Your year in music is ready on 1 %s."
+msgstr ""
+
+msgid "Zoom from cover"
+msgstr ""
+
+#. TR: the word under a count of albums ("12" over "albums").
+msgid "album"
+msgid_plural "albums"
+msgstr[0] ""
+msgstr[1] ""
+
+#, c-format
+msgid "and %zu more"
+msgid_plural "and %zu more"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: the word under a count of distinct artists on the year recap ("12" over "artists").
+msgid "artist"
+msgid_plural "artists"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "cannot open"
+msgstr ""
+
+msgid "cannot open the output device"
+msgstr ""
+
+msgid "cannot run r1send"
+msgstr ""
+
+msgid "cannot watch the channel"
+msgstr ""
+
+msgid "failed"
+msgstr ""
+
+msgid "file found"
+msgid_plural "files found"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "file scanned"
+msgid_plural "files scanned"
+msgstr[0] ""
+msgstr[1] ""
+
+#. TR: the small unit beside the big number of hours on the Recap page's top card: one letter.
+msgctxt "recap unit"
+msgid "h"
+msgstr ""
+
+#. TR: the unit under the big number of hours on a recap card ("28" over "hours").
+msgid "hour"
+msgid_plural "hours"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "koto's own data"
+msgstr ""
+
+#. TR: the small unit beside the big number of minutes on the Recap page's top card: one letter.
+msgctxt "recap unit"
+msgid "m"
+msgstr ""
+
+#. TR: the unit under the big number of minutes on a recap card ("45" over "minutes").
+msgid "minute"
+msgid_plural "minutes"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "no channel"
+msgstr ""
+
+msgid "no reply"
+msgstr ""
+
+#. TR: %1$s is the card's total size ("64 GB"), %2$s the track count ("1,204 tracks").
+#, c-format
+msgid "of %1$s · %2$s"
+msgstr ""
+
+#. TR: first %s is the Wi-Fi network name, second the device's IP address: "on Home Wi-Fi · 192.168.1.20".
+#, c-format
+msgid "on %1$s · %2$s"
+msgstr ""
+
+msgid "output device gone"
+msgstr ""
+
+msgid "output refused 16-bit"
+msgstr ""
+
+msgid "output refused 24-bit and 16-bit"
+msgstr ""
+
+msgid "output write failed"
+msgstr ""
+
+msgid "r1.upt can't be read from the card."
+msgstr ""
+
+#, c-format
+msgid "r1.upt is for another player (%s), not the HiBy R1."
+msgstr ""
+
+msgid "r1.upt is incomplete or damaged. Copy it to the card again."
+msgstr ""
+
+msgid "r1.upt is not an R1 firmware image."
+msgstr ""
+
+msgid "read error"
+msgstr ""
+
+msgid "refused"
+msgstr ""
+
+msgid "seek failed"
+msgstr ""
+
+#. TR: the word under a count of songs ("12" over "songs").
+msgid "song"
+msgid_plural "songs"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "source gone"
+msgstr ""
+
+msgid "space"
+msgstr ""
+
+msgid "stopped"
+msgstr ""
+
+msgid "stopped at start"
+msgstr ""
+
+msgid "unknown"
+msgstr ""
+
+#. TR: the second line under "Sort without articles": the same examples as that row's full text
+msgid "“The”, “A”, “An”"
+msgstr ""

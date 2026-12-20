@@ -1,0 +1,4 @@
+[toolchain]
+# rustc 8006091eb (2026-10-17) is published as this dated channel.
+channel = "nightly-2026-10-18"
+components = ["rust-src"]

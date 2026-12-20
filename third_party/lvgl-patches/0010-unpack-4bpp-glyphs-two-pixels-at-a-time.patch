@@ -1,0 +1,59 @@
+--- a/src/font/lv_font_fmt_txt.c
++++ b/src/font/lv_font_fmt_txt.c
+@@ -62,6 +62,13 @@ static const uint8_t opa4_table[16] = {0,  17, 34,  51,
+                                        204, 221, 238, 255
+                                       };
+ 
++/*r1player: both pixels of a 4 bpp byte: the first (high nibble) in the low byte, the second in the high byte*/
++#define OPA4_PAIR(b) (uint16_t)(((b) >> 4) * 17 | (((b) & 0xF) * 17) << 8)
++#define OPA4_PAIR4(b) OPA4_PAIR(b), OPA4_PAIR((b) + 1), OPA4_PAIR((b) + 2), OPA4_PAIR((b) + 3)
++#define OPA4_PAIR16(b) OPA4_PAIR4(b), OPA4_PAIR4((b) + 4), OPA4_PAIR4((b) + 8), OPA4_PAIR4((b) + 12)
++#define OPA4_PAIR64(b) OPA4_PAIR16(b), OPA4_PAIR16((b) + 16), OPA4_PAIR16((b) + 32), OPA4_PAIR16((b) + 48)
++static const uint16_t opa4_pair[256] = {OPA4_PAIR64(0), OPA4_PAIR64(64), OPA4_PAIR64(128), OPA4_PAIR64(192)};
++
+ #if LV_USE_FONT_COMPRESSED
+ static const uint8_t opa3_table[8] = {0, 36, 73, 109, 146, 182, 218, 255};
+ #endif
+@@ -162,24 +169,29 @@ const void * lv_font_get_bitmap_fmt_txt(lv_font_glyph_dsc_t * g_dsc, lv_draw_buf
+ 
+         }
+         else if(fdsc->bpp == 4) {
++            /*r1player: two pixels per byte through opa4_pair. Without a stride a row can start in the middle of a byte*/
++            bool half = false;
+             for(y = 0; y < gdsc->box_h; y ++) {
+-                uint16_t line_rem = stride_in != 0 ? stride_in : gdsc->box_w;
+-                for(x = 0; x < gdsc->box_w; x++, i++) {
+-                    i = i & 0x1;
+-                    if(i == 0) {
+-                        bitmap_out_tmp[x] = opa4_table[(*bitmap_in) >> 4];
+-                    }
+-                    else if(i == 1) {
+-                        bitmap_out_tmp[x] = opa4_table[(*bitmap_in) & 0xF];
+-                        line_rem--;
+-                        bitmap_in++;
+-                    }
++                const uint8_t * row_in = bitmap_in;
++                x = 0;
++                if(half && gdsc->box_w > 0) {
++                    bitmap_out_tmp[x++] = opa4_table[(*bitmap_in++) & 0xF];
++                    half = false;
++                }
++                for(; x + 1 < gdsc->box_w; x += 2) {
++                    uint32_t pair = opa4_pair[*bitmap_in++];
++                    bitmap_out_tmp[x] = (uint8_t)pair;
++                    bitmap_out_tmp[x + 1] = (uint8_t)(pair >> 8);
++                }
++                if(x < gdsc->box_w) {
++                    bitmap_out_tmp[x] = opa4_table[(*bitmap_in) >> 4];
++                    half = true;
+                 }
+ 
+                 /*Handle stride*/
+                 if(stride_in) {
+-                    i = 0;  /*If there is a stride start from the next byte in the next line*/
+-                    bitmap_in += line_rem;
++                    half = false;  /*If there is a stride start from the next byte in the next line*/
++                    bitmap_in = row_in + stride_in;
+                 }
+                 bitmap_out_tmp += stride_out;
+             }

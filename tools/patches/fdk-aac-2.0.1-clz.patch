@@ -1,0 +1,43 @@
+--- a/libFDK/include/mips/clz_mips.h	2026-10-24 23:38:24.771157207 +1100
++++ b/libFDK/include/mips/clz_mips.h	2026-10-24 23:38:24.771817394 +1100
+@@ -105,26 +105,25 @@
+ 
+ #if defined(__mips__)
+ 
+-#if defined(__mips__) && (__GNUC__ == 2) && (mips >= 32)
++/* The MIPS32 clz instruction, through the compiler builtin: any GCC targeting
++   MIPS32 or later (the old guards only matched GCC 2 and 3). */
++#if defined(__GNUC__) && ((defined(__mips_isa_rev) && (__mips_isa_rev >= 1)) || \
++                          (defined(__mips) && (__mips >= 32)))
+ 
+ #define FUNCTION_fixnormz_D
+ inline INT fixnormz_D(LONG value) {
+-  INT result;
+-  __asm__("clz %0,%1" : "=d"(result) : "d"(value));
+-
+-  return result;
++  return (value == 0) ? 32 : (INT)__builtin_clz((unsigned int)value);
+ }
+ 
+-#elif defined(__mips__) && (__GNUC__ == 3) && (__mips >= 32)
+-
+-#define FUNCTION_fixnormz_D
+-INT inline fixnormz_D(LONG value) {
+-  INT result;
+-  __asm__("clz %[result], %[value]"
+-          : [result] "=r"(result)
+-          : [value] "r"(value));
+-
+-  return result;
++#define FUNCTION_fixnorm_D
++inline INT fixnorm_D(LONG value) {
++  if (value == 0) {
++    return 0;
++  }
++  if (value < 0) {
++    value = ~value;
++  }
++  return (INT)__builtin_clz((unsigned int)value) - 1;
+ }
+ 
+ #endif

@@ -1,0 +1,9 @@
+dbus 1.12.16: the public libdbus headers only (dbus/*.h, unmodified), for the target build
+https://dbus.freedesktop.org/releases/dbus/dbus-1.12.16.tar.gz
+sha256 54a22d2fa42f2eb2a871f32811c6005b531b9613b1b93a0d269b05e7549fec80  dbus-1.12.16.tar.gz
+The R1's stock /usr/lib/libdbus-1.so.3.19.11 is libdbus 1.12.16 (its "libdbus 1.12.16" and
+LIBDBUS_PRIVATE_1.12.16 strings); r1player links it dynamically and never ships it.
+dbus/dbus-arch-deps.h is generated from dbus/dbus-arch-deps.h.in as configure would for
+32-bit little-endian MIPS (int 4, long 4, long long 8 bytes): dbus_int64_t is long long,
+the 64-bit constants take LL/ULL, version 1.12.16.
+COPYING is the tarball's licence text: the Academic Free License 2.1 or the GPL 2 (or later).

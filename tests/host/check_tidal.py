@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Host check: the TIDAL page and its helper (r1tidal) against a TIDAL of this file's own.
+
+Run from the repo root after `make host fixtures`. As check_spotify.py (whose rig it runs in), but the helper is the
+real one: the R1TIDAL_* variables point it at a local server, which has the device sign-in, the account's lists, the
+playback answers and the files.
+"""
+import base64
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+import threading
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_spotify import FIX, REPO, WIFI, Rig, dumps, listed, setting, splists, spstates, tracks  # noqa: E402
+
+UUID = "0123abcd-0000-4000-8000-00000000000%d"
+CREDS = {"refresh_token": "r1", "user_id": 7, "country": "AU", "name": "Ada"}
+# id: the file and its type, or the answer that refuses it
+SONGS = {101: ("album_1.flac", "audio/flac"), 102: ("album_2.flac", "audio/flac"), 103: ("album_3.flac", "audio/flac"),
+         104: ("aac_44k.m4a", "audio/mp4"), 105: "encrypted", 106: ("book_1.flac", "audio/flac")}
+
+
+def song(i):
+    return {"type": "track", "item": {"id": i, "title": f"Song {i}", "duration": 2, "artist": {"name": "Ann"},
+                                      "album": {"title": "Al", "cover": UUID % 1}, "streamReady": True}}
+
+
+def mix(i, name, kind="DAILY_MIX"):
+    return {"id": f"00{i}a", "title": name, "subTitle": "Ann and more", "mixType": kind,
+            "images": {"SMALL": {"url": f"{{base}}/images/mix/{i}?token=secret"}}}
+
+
+def listing(items):
+    return {"totalNumberOfItems": len(items), "items": items}
+
+
+LISTS = {
+    "/v1/users/7/favorites/tracks": [song(106), song(105), song(104)],
+    "/v1/users/7/favorites/albums": [{"item": {"id": 9, "title": "Al", "artist": {"name": "Ann"}, "cover": UUID % 1}}],
+    "/v1/users/7/playlistsAndFavoritePlaylists": [
+        {"playlist": {"uuid": UUID % 2, "title": "Road", "numberOfTracks": 2, "creator": {"id": 7}}}],
+    f"/v1/playlists/{UUID % 2}/items": [song(101), song(104)],
+    "/v1/albums/9/items": [song(101), song(102), song(103)],
+    "/v1/mixes/002a/items": [song(103), song(101)],
+}
+MADE = [mix(1, "My Mix 1"), mix(2, "My Mix 2"), mix(3, "My Video Mix 1", "VIDEO_DAILY_MIX")]
+
+
+class Tidal:
+    """The server. polls_before: the sign-in's polls answered "pending" before it is confirmed (None: never)."""
+
+    def __init__(self, polls_before=1):
+        self.polls_before, self.polls, self.codes, self.qualities, self.images, self.bad = polls_before, 0, 0, [], [], []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_):
+                pass
+
+            def answer(self, status, body, kind="application/json", headers=()):
+                body = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                for h in headers:
+                    self.send_header(*h)
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # a response the helper left for another place in the file
+
+            def do_POST(self):
+                form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).items()}
+                self.answer(*outer.post(self.path, form))
+
+            def do_GET(self):
+                self.answer(*outer.get(self))
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.http.daemon_threads = True
+        self.base = f"http://127.0.0.1:{self.http.server_port}"
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def env(self):
+        return {"R1_TIDAL_BIN": str(REPO / "build/host/r1tidal"), "R1TIDAL_ID": "id", "R1TIDAL_SECRET": "secret",
+                "R1TIDAL_API": f"{self.base}/v1", "R1TIDAL_AUTH": f"{self.base}/auth", "R1TIDAL_IMAGES": f"{self.base}/images"}
+
+    def post(self, path, form):
+        if form.get("client_id") != "id":
+            self.bad.append(f"{path}: client {form.get('client_id')}")
+        if path == "/auth/device_authorization":
+            self.codes += 1
+            if form["scope"] != "r_usr":
+                self.bad.append(f"scope {form['scope']}")
+            return 200, {"deviceCode": "dev", "userCode": "ABCDE", "verificationUri": "link.tidal.com", "expiresIn": 300, "interval": 1}
+        if form["grant_type"] == "refresh_token":
+            return 200, {"access_token": "a1", "expires_in": 3600, "scope": "r_usr"}
+        self.polls += 1
+        if self.polls_before is None or self.polls <= self.polls_before:
+            return 400, {"error": "authorization_pending"}
+        return 200, {"access_token": "a1", "refresh_token": "r1", "expires_in": 3600, "scope": "r_usr",
+                     "user": {"userId": 7, "countryCode": "AU", "firstName": "Ada"}}
+
+    def mixes(self, answer):
+        return json.loads(json.dumps(answer).replace("{base}", self.base))
+
+    def get(self, r):
+        url = urlsplit(r.path)
+        if url.path.startswith("/images/"):
+            self.images.append(url.path)
+            return 200, (FIX / "covers/c600.jpg").read_bytes(), "image/jpeg"
+        if url.path.startswith("/file/"):
+            data = (FIX / url.path.removeprefix("/file/")).read_bytes()
+            start = int(re.match(r"bytes=(\d+)-", r.headers.get("Range") or "bytes=0-")[1])
+            return 206, data[start:], "audio/flac", [("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")]
+        query = parse_qs(url.query)
+        if r.headers.get("Authorization") != "Bearer a1" or query.get("countryCode") != ["AU"]:
+            self.bad.append(f"{url.path}: no token or country")
+        m = re.fullmatch(r"/v1/tracks/(\d+)/playbackinfopostpaywall", url.path)
+        if m:
+            self.qualities.append(query["audioquality"][0])
+            s = SONGS[int(m[1])]
+            enc, name, mime = ("OLD_AES", "album_1.flac", "audio/flac") if s == "encrypted" else ("NONE", *s)
+            manifest = {"mimeType": mime, "encryptionType": enc, "urls": [f"{self.base}/file/{name}"]}
+            return 200, {"assetPresentation": "FULL", "audioQuality": "LOSSLESS" if "flac" in mime else "HIGH",
+                         "manifestMimeType": "application/vnd.tidal.bts",
+                         "manifest": base64.b64encode(json.dumps(manifest).encode()).decode()}
+        if url.path == "/v1/pages/my_collection_my_mixes":
+            return 200, self.mixes({"rows": [{"modules": [{"pagedList": {"items": MADE}}]}]})
+        if url.path == "/v2/favorites/mixes":
+            return 200, self.mixes({"cursor": None, "items": MADE[1:2]})
+        if int(query["limit"][0]) > 50:
+            return 400, {"subStatus": 1001, "userMessage": "Too big page, max page size is [50]"}
+        items = LISTS.get(url.path)
+        return (200, listing(items)) if items is not None else (404, {})
+
+
+def save_account(d):
+    (d / "tidal").mkdir()
+    (d / "tidal/credentials.json").write_text(json.dumps(CREDS))
+
+
+PAGE_LISTS = {"Mixes & Radio", "Playlists", "Albums", "Tracks", "Liked Songs"}
+TIDAL_PAGE = [*WIFI, "spservice tidal", "go tidal"]
+
+
+def check_signin(rig):
+    """The card's code, the confirmed account's rows, the Online page's line, signing out."""
+    server = Tidal()
+    out, d = rig.play("signin", ["pageslide 1", *WIFI, "spservice tidal", "go streaming", "wait 900", "tapon TIDAL", "wait 900", "dump", "wait 2500", "spstate", "dump", "go streaming", "wait 600",
+                                 "dump", "spsignout", "wait 500", "spstate"], env=server.env())
+    card, rows, online = dumps(out)
+    assert "ABCDE" in card and any("link.tidal.com" in t for t in card), f"sign-in: the card {card}\n{out}"
+    assert server.codes == 1, f"sign-in: {server.codes} codes asked for one visit\n{out}"
+    s = spstates(out)
+    assert s[0]["account"] == "signed_in" and s[0]["user"] == "Ada" and s[0]["quality"] == "1411", f"sign-in: {s}\n{out}"
+    assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Tracks"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in rows, f"sign-in: the rows {rows}\n{out}"
+    assert "TIDAL" in online and "Ada" in online and "tester" in online, f"sign-in: Online {online}\n{out}"
+    assert s[-1]["account"] == "signed_out" and not (d / "tidal/credentials.json").exists(), f"sign-out: {s[-1]}\n{out}"
+    assert "ABCDE" not in re.sub(r"^(dump|spcode): .*$", "", out, flags=re.M), f"sign-in: the code was logged\n{out}"
+    assert not server.bad, server.bad
+    return "the code and its address show, the confirmed account's rows follow, Sign out forgets it"
+
+
+def check_lists_and_play(rig):
+    server = Tidal()
+    out, _ = rig.play("play", [*TIDAL_PAGE, "wait 600", *listed("tidal:playlists"), "splist tidal:playlists",
+                               *listed("tidal:albums"), "splist tidal:albums", *listed("tidal:album:9"),
+                               "splist tidal:album:9", "spplay tidal:album:9 0", "await playing 1 5000", "np", "wait 400",
+                               "dump", "await playing 0 30000", "queue"], settings="ui.np=blur\n", env=server.env(), setup=save_account)
+    ls = splists(out)
+    assert [t for _, t, _ in ls[1][2]] == ["Road"] and [t for _, t, _ in ls[3][2]] == ["Al"], f"lists: {ls}\n{out}"
+    assert [i for i, _, _ in ls[5][2]] == ["101", "102", "103"], f"lists: the album {ls[5]}\n{out}"
+    assert tracks(out) == [0, 1, 2], f"play: the tracks in order {tracks(out)}\n{out}"
+    assert len(re.findall(r"^alsa: \S+ \d+ Hz", out, re.M)) == 1, f"play: not gapless\n{out}"
+    assert {"Song 101", "Ann", "FLAC"} <= set(dumps(out)[0]), f"play: Now Playing {dumps(out)[0]}\n{out}"
+    assert "nowplaying: blur background" in out, f"play: Now Playing has no background\n{out}"
+    assert "queued: 0 tidal:track:101" in out, f"play: the queue\n{out}"
+    assert set(server.qualities) == {"LOSSLESS"} and not server.bad, (server.qualities, server.bad)
+    return "lists load; an album's FLAC files play in order on one output open"
+
+
+def check_mixes(rig):
+    """Mixes & Radio: the saved mixes, then TIDAL's own, each once and none of videos; one opens, plays and has its
+    picture."""
+    server = Tidal()
+    out, _ = rig.play("mixes", [*TIDAL_PAGE, "wait 600", "tapon Mixes & Radio", "wait 1500", "dump", "tapon My Mix 2", "wait 1200",
+                                "dump", "tapon Play", "await playing 1 5000", "queue"], env=server.env(), setup=save_account)
+    page, one = dumps(out)[:2]
+    assert [t for t in page if t.startswith("My ")] == ["My Mix 2", "My Mix 1"] and "Ann and more" in page, f"mixes: {page}\n{out}"
+    assert "My Mix 2" in one and "2 songs" in one and "Song 103" in one, f"mixes: the opened one {one}\n{out}"
+    assert "queued: 0 tidal:track:103" in out, f"mixes: the queue\n{out}"
+    assert {"/images/mix/1", "/images/mix/2"} <= set(server.images) and "token=" not in out, f"mixes: {server.images}\n{out}"
+    assert not server.bad, server.bad
+    return "Mixes & Radio has the saved mixes and TIDAL's own, with pictures; one opens and plays"
+
+
+def check_quality_and_encrypted(rig):
+    """High asks for AAC, which plays; an encrypted file is never played, and is passed over."""
+    server = Tidal()
+    out, d = rig.play("quality", [*TIDAL_PAGE, "wait 600", "spquality 320", *listed("tidal:liked"), "spplay tidal:liked 1",
+                                  "await playing 1 5000", "await playing 0 20000", "spstate"], env=server.env(), setup=save_account)
+    assert setting(d, "tidal.quality") == "320" and setting(d, "spotify.quality") != "320", f"quality: the pref\n{out}"
+    assert set(server.qualities) == {"HIGH"}, f"quality: asked for {server.qualities}\n{out}"
+    assert 2 in tracks(out) and 1 not in tracks(out)[1:], f"quality: the AAC song after the encrypted one {tracks(out)}\n{out}"
+    assert "encrypted" in out, f"quality: the encrypted file\n{out}"
+    return "High plays AAC; an encrypted file is not played"
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
+        rig = Rig(Path(tmp))
+        failed = 0
+        for case in [check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+            if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
+                continue
+            try:
+                print(f"ok: {case(rig)}")
+            except AssertionError as e:
+                failed += 1
+                print(f"FAIL: {case.__name__}: {e}")
+        if failed:
+            return 1
+    print("ok: check_tidal")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Broken</title>
+<item><title>One</title><guid>1</guid><enclosure url="https://example.com/a.mp3" type="audio/mpeg"/></channel>
+</item></rss>

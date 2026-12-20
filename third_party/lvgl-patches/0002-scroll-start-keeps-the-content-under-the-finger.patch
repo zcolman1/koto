@@ -1,0 +1,13 @@
+--- a/src/indev/lv_indev_scroll.c
++++ b/src/indev/lv_indev_scroll.c
+@@ -428,6 +428,10 @@
+     if(obj_candidate) {
+         indev->pointer.scroll_dir = dir_candidate;
+         indev->pointer.scroll_obj = obj_candidate;
++        /*r1player: the travel that picked the object (scroll_sum: this reading's vect and those before it, up to
++         *scroll_limit) moves it too, so the content stays under the finger instead of trailing it by the limit*/
++        if(dir_candidate == LV_DIR_VER) indev->pointer.vect.y = indev->pointer.scroll_sum.y;
++        else indev->pointer.vect.x = indev->pointer.scroll_sum.x;
+         indev->pointer.scroll_sum.x = 0;
+         indev->pointer.scroll_sum.y = 0;
+     }

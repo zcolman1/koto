@@ -1,0 +1,66 @@
+--- a/src/widgets/image/lv_image.c
++++ b/src/widgets/image/lv_image.c
+@@ -789,32 +789,41 @@ static void draw_image(lv_event_t * e)
+             return;
+         }
+ 
+-        if(img->scale_x == LV_SCALE_NONE && img->scale_y == LV_SCALE_NONE) {
+-            if(lv_area_is_in(info->area, &obj->coords, 0) == false) {
+-                info->res = LV_COVER_RES_NOT_COVER;
+-                return;
+-            }
+-        }
+-        else {
+-            lv_area_t a;
+-            lv_point_t pivot_px;
+-            lv_image_get_pivot(obj, &pivot_px);
+-            lv_image_buf_get_transformed_area(&a, lv_obj_get_width(obj), lv_obj_get_height(obj), 0, img->scale_x, img->scale_y,
+-                                              &pivot_px);
+-            a.x1 += obj->coords.x1;
+-            a.y1 += obj->coords.y1;
+-            a.x2 += obj->coords.x1;
+-            a.y2 += obj->coords.y1;
+-
+-            if(lv_area_is_in(info->area, &a, 0) == false) {
+-                info->res = LV_COVER_RES_NOT_COVER;
+-                return;
+-            }
+-        }
+         if(img->bitmap_mask_src) {
+             info->res = LV_COVER_RES_NOT_COVER;
+             return;
+         }
++
++        /*r1player: without an opaque background lv_obj has just said NOT_COVER. The pixels cover the area themselves
++         *if it is inside the bitmap where LV_EVENT_DRAW_MAIN puts it (one smaller than the object, or moved, leaves the
++         *rest open), clear of the rounded corners. Not a scaled one (its edges are blended), nor a file (it may fail
++         *to open when it is drawn)*/
++        if(info->res == LV_COVER_RES_COVER || lv_area_is_in(info->area, &obj->coords, 0) == false) return;
++        if(img->scale_x != LV_SCALE_NONE || img->scale_y != LV_SCALE_NONE || img->blend_mode != LV_BLEND_MODE_NORMAL) return;
++        if(img->src_type != LV_IMAGE_SRC_VARIABLE || ((const lv_image_dsc_t *)img->src)->data == NULL) return;
++        if(img->w <= 0 || img->h <= 0) return;
++
++        int32_t radius = lv_obj_get_style_radius(obj, LV_PART_MAIN);
++        if(img->align == LV_IMAGE_ALIGN_TILE) {
++            if(radius != 0) return;
++        }
++        else {
++            lv_area_t image_area;
++            lv_area_set(&image_area, obj->coords.x1, obj->coords.y1,
++                        obj->coords.x1 + img->w - 1, obj->coords.y1 + img->h - 1);
++            if(img->align < LV_IMAGE_ALIGN_AUTO_TRANSFORM) {
++                lv_area_align(&obj->coords, &image_area, img->align, img->offset.x, img->offset.y);
++            }
++            else if(img->align == LV_IMAGE_ALIGN_CONTAIN || img->align == LV_IMAGE_ALIGN_COVER) {
++                lv_area_move(&image_area, (lv_obj_get_width(obj) - img->w) / 2 + img->offset.x,
++                             (lv_obj_get_height(obj) - img->h) / 2 + img->offset.y);
++            }
++            if(lv_area_is_in(info->area, &image_area, radius) == false) return;
++        }
++
++        /*A parent's opacity reaches the image too*/
++        if(lv_obj_get_style_opa_recursive(obj, LV_PART_MAIN) < LV_OPA_MAX) return;
++        info->res = LV_COVER_RES_COVER;
+     }
+     else if(code == LV_EVENT_DRAW_MAIN) {
+ 

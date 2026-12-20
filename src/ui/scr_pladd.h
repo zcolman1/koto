@@ -1,0 +1,19 @@
+#ifndef R1_UI_SCR_PLADD_H
+#define R1_UI_SCR_PLADD_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Builds and registers the Add to playlist page (SCR_PLAYLIST_ADD): "New playlist..." first, then the playlists the
+ * scan found by name (Favourites is not one). */
+void pladd_create(void);
+/* Opens the picker for these absolute paths (copied). A tap on a playlist appends them, toasts the outcome and goes
+ * back; "New playlist..." opens the namer (scr_plname.h) with them. */
+void pladd_open(const char *const *abs, size_t n);
+/* Appends abs[0..n) to the playlist at playlist_abs (named name in the toast): load, add, save, the library's row.
+ * Toasts "Added to <name>", "Added <k> to <name> (<s> already there)", "Already in <name>", "<name> is full" or
+ * "Could not save the playlist". False only for the last (the person stays where they are). A save the library could
+ * not record yet (a scan runs) is not a failure. */
+bool pladd_append(const char *playlist_abs, const char *name, const char *const *abs, size_t n);
+
+#endif

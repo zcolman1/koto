@@ -1,0 +1,14 @@
+librespot, vendored for r1player's r1spot helper (spotify/).
+
+Upstream: https://github.com/librespot-org/librespot
+Commit:   19959512c212cbc48a3ff64382fe204f52c659a7 (1995951)
+Copied without .git, target/, examples/ and contrib/. Everything else is unchanged
+apart from these three patches:
+
+1. discovery/src/server.rs: the R1's kernel has no IPv6, so if binding the
+   discovery server's address fails, bind IPv4 0.0.0.0 on the same port.
+   (marked with a "r1player:" comment)
+2. protocol/build.rs: adds proto_dir.join("collection2v2.proto") to the compiled
+   files, for the liked songs and saved albums (librespot_protocol::collection2v2).
+3. core/src/session.rs: an account that is not Premium no longer ends the process;
+   Session::account_type tells its type (marked with "r1player:" comments).

@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""Host check: the Spotify glue (step 5g, spotify.c) against r1spot --fake.
+
+Run from the repo root after `make host fixtures`. Needs SDL's dummy video driver. Every run has its own
+state directory (settings.ini with setup.done=1 and the run's extra lines; the helper's files go to
+<state>/spotify) and a copy of the scanned fixture library; the PCM is null; Wi-Fi is wifistack's fake with
+a saved network in range (R1_WIFI_FAKE=1); the helper is build/host/r1spot --fake over a copy of
+build/fixtures in which track t01 is the 20 s sweep (a track long enough for a seek and a mid-song drop).
+The cases read behaviour only: the verify commands `spstate`, `splist`, `playing`, the log, settings.ini and
+the text `dump` shows. The fake's ids are spotify/src/spot/fake.rs's.
+"""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from paced_pcm import PacedFifo  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+BIN = REPO / "build/host/r1player"
+HELPER = Path(os.environ.get("R1SPOT_BIN") or REPO / "build/host/r1spot")
+FIX = REPO / "build/fixtures"
+
+
+def T(n):
+    return f"0000000000000000000t{n:02d}"
+
+
+P01, A01 = "0000000000000000000p01", "0000000000000000000a01"
+# Wi-Fi up with a saved network in range, then the Spotify page open (the helper runs).
+WIFI = ["wifi-fake net Home -50 psk saved", "wifi on", "wait 800"]
+PAGE = [*WIFI, "sppage 1", "wait 600"]
+
+
+# The screens: Home's rows are 100 px from y 122, the Online and Spotify pages' rows from y 186 (under the
+# large title); the back target is at the bar's left.
+HOME_STREAMING = "tap 240 372"
+STREAMING_SPOTIFY = "tap 240 236"
+SP_ROWS = {"recent": 236, "mixes": 336, "liked": 436, "playlists": 536, "albums": 636}
+BACK = "tap 36 86"
+REFRESH = "tap 444 86"  # the bar's refresh button, at its right end (Playlists', a list's, the Spotify page's)
+INSTRUCTION = "On your phone, open Spotify, tap the devices icon and choose HiBy R1"
+
+
+def sp_tap(name):
+    return f"tap 240 {SP_ROWS[name]}"
+
+
+def listed(key):
+    """Loads a list and reads it once it is there (the first splist asks)."""
+    return [f"splist {key}", "wait 500"]
+
+
+def geos(out):
+    """Each dumpg's labels as (x, y, w, h, text), in order."""
+    return [[(int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5])
+             for m in re.finditer(r"^dumpg: (-?\d+) (-?\d+) (\d+) (\d+) (.*)$", part, re.M)]
+            for part in out.split("dumpg: end\n")[:-1]]
+
+
+def run(command, env, timeout=60):
+    result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=timeout)
+    out = result.stdout + result.stderr
+    if result.returncode:
+        raise AssertionError(out)
+    assert "verify: cannot read" not in out, f"a verify command is unknown\n{out}"
+    return out
+
+
+def spstates(out):
+    keys = ("account", "user", "helper", "quality", "liked")
+    return [dict(zip(keys, m)) for m in
+            re.findall(r"^spstate: account=(\w+) user=(.*) helper=(\d) quality=(\d+) liked=(-?\d+)$", out, re.M)]
+
+
+def splists(out):
+    """Each splist: (state, n, [(id, title, playable)])."""
+    lists = []
+    for line in out.splitlines():
+        m = re.match(r"^splist: (\w+) n=(\d+)$", line)
+        if m:
+            lists.append((m.group(1), int(m.group(2)), []))
+            continue
+        m = re.match(r"^spitem: (\S+) (.*) playable=(\d)$", line)
+        if m and lists:
+            lists[-1][2].append((m.group(1), m.group(2), int(m.group(3))))
+    return lists
+
+
+def dumps(out):
+    """Each dump's label texts, in order."""
+    return [re.findall(r"^dump: -?\d+ (.*)$", part, re.M) for part in out.split("dump: end\n")[:-1]]
+
+
+def starts(out):
+    return re.findall(r"^start: (\w+)", out, re.M)
+
+
+def playings(out):
+    return [int(m) for m in re.findall(r"^playing: (\d)$", out, re.M)]
+
+
+def tracks(out):
+    return [int(m) for m in re.findall(r"^track: (\d+) ", out, re.M)]
+
+
+def reads(out):
+    return len(re.findall(r"^r1spot: read ", out, re.M))
+
+
+def setting(d, key):
+    m = re.findall(rf"^{re.escape(key)}=(.*)$", (d / "settings.ini").read_text(), re.M)
+    return m[-1] if m else None
+
+
+def elapsed(texts):
+    """Now Playing's elapsed text (m:ss), the first label of that form."""
+    return next((t for t in texts if re.fullmatch(r"\d+:\d\d", t)), None)
+
+
+class Rig:
+    def __init__(self, base):
+        self.base = base
+        # The fake's directory: the fixtures, with t01 (vorbis_44k.ogg) the 20 s sweep.
+        self.fake = base / "fake"
+        self.fake.mkdir()
+        for f in FIX.iterdir():
+            if f.is_file():
+                os.symlink(f, self.fake / f.name)
+        os.symlink(FIX / "covers", self.fake / "covers")  # COVER answers with covers/c600.jpg
+        os.remove(self.fake / "vorbis_44k.ogg")
+        os.symlink(FIX / "vorbis_20s.ogg", self.fake / "vorbis_44k.ogg")
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("R1_")}
+        self.env.update(SDL_VIDEODRIVER="dummy", R1_PCM="null", R1_KEYS="/nonexistent", R1_NO_REEXEC="1",
+                        R1_WIFI_FAKE="1", R1_LIBRARY_ROOT=str(FIX / "lib"), R1_LIBRARY_DB=str(base / "db/library.db"),
+                        R1_SPOTIFY_BIN=str(HELPER), R1_SPOTIFY_FAKE=str(self.fake), R1_SPOTIFY_READ_MS="500")
+        run([str(BIN), "--scan"], self.env)
+
+    def play(self, name, script, settings="", env=None, setup=None, paced=False):
+        """Runs the script in a state directory of its own; returns the output and the directory. setup(d)
+        may write files into it first. paced: the PCM is a FIFO read at real time (the null PCM plays a track out
+        at once)."""
+        d = self.base / name
+        d.mkdir()
+        (d / "settings.ini").write_text("setup.done=1\n" + settings)
+        (d / "verify.txt").write_text("\n".join([*script, "quit"]) + "\n")
+        shutil.copy(self.env["R1_LIBRARY_DB"], d / "library.db")
+        if setup:
+            setup(d)
+        e = dict(self.env, R1_STATE_DIR=str(d), R1_VERIFY=str(d / "verify.txt"), R1_LIBRARY_DB=str(d / "library.db"),
+                 **(env or {}))
+        fifo = PacedFifo(d / "pcm.fifo", 44100 * 4) if paced else None
+        if fifo:
+            e["R1_PCM"] = fifo.pcm
+        try:
+            return run([str(BIN)], e), d
+        finally:
+            if fifo:
+                fifo.close()
+
+
+def check_wifi_states(rig):
+    out, _ = rig.play("wifi_states", ["wait 300", "spstate", *PAGE, "spstate"])
+    s = spstates(out)
+    assert len(s) == 2, f"wifi states: {s}\n{out}"
+    assert s[0]["account"] == "wifi_off" and s[0]["helper"] == "0", f"wifi states: Wi-Fi off {s[0]}\n{out}"
+    assert s[1]["account"] == "signed_in" and s[1]["user"] == "tester" and s[1]["helper"] == "1", \
+        f"wifi states: page shown {s[1]}\n{out}"
+    assert s[0]["quality"] == "320" and s[0]["liked"] == "-1", f"wifi states: the defaults {s[0]}\n{out}"
+    assert "spotify: " in out, f"wifi states: nothing logged\n{out}"
+    return "Wi-Fi off: wifi_off, no helper; on and the page open: signed_in as tester, helper running"
+
+
+def check_large_cover(rig):
+    # A 3.4 MB Concerts Near You image used to break the channel twice and stop Spotify.
+    fake = rig.base / "large-art"
+    (fake / "covers").mkdir(parents=True)
+    (fake / "covers/c600.jpg").write_bytes(bytes(3417742))
+    out, _ = rig.play("large-cover", [*WIFI, "go spotify", "wait 800", "tapon Albums", "wait 1600",
+                                      "spstate", "splist liked"], env={"R1_SPOTIFY_FAKE": str(fake)})
+    assert "spotify: cover " in out and "failed: server" in out, out
+    assert "helper lost" not in out and spstates(out)[-1]["account"] == "signed_in", out
+    assert "splist: ready n=4" in out, out
+    return "a cover larger than the protocol limit fails without stopping Spotify"
+
+
+def check_recent(rig):
+    out, _ = rig.play("recent", [*WIFI, "go spotify", "wait 800", "tapon Recently Played", "wait 800", "dump",
+                                 "tapon Album Vorbis", "wait 800", "dump", BACK, "wait 1000",
+                                 "tapon Road", "wait 800", "dump", BACK, "wait 1000",
+                                 "tapon Tester", "wait 800", "dump", "tapon Play", "await playing 1 5000",
+                                 "playing", "queue"], paced=True)
+    recent, album, playlist, artist = dumps(out)[:4]
+    assert all(t in recent for t in ("Album Vorbis", "Road", "Tester", "Artist · Top songs")), out
+    assert "Album One" in album and "Road" in playlist and "Forty-Four" in playlist, out
+    assert "Tester" in artist and "3 songs" in artist and playings(out)[-1] == 1, out
+    assert "queued: 0 spotify:track:" in out, out
+    return "Recently Played opens albums, playlists and artist top songs"
+
+
+def check_mixes(rig):
+    out, _ = rig.play("mixes", [*WIFI, "go spotify", "wait 800", "tapon Made For You", "wait 800", "dump",
+                                "tapon Daily Mix 1", "wait 800", "dump", "tapon Play", "await playing 1 5000",
+                                "playing", "queue"], paced=True)
+    page, one = dumps(out)[:2]
+    assert "Daily Mix 1" in page and "Your Daily Mixes" in page, out
+    assert "Daily Mix 1" in one and "3 songs" in one, out
+    assert playings(out)[-1] == 1 and "queued: 0 spotify:track:" in out, out
+    return "Made For You opens a mix and plays its tracks"
+
+
+def check_lists(rig):
+    out, _ = rig.play("lists", [*PAGE, *listed("playlists"), "splist playlists", *listed("albums"), "splist albums",
+                                *listed(f"album:{A01}"), "splist " + f"album:{A01}", *listed("liked"), "splist liked",
+                                *listed(f"playlist:{P01}"), "splist " + f"playlist:{P01}", "spstate"])
+    ls = splists(out)
+    assert ls[0][0] == "loading", f"lists: the first ask answers loading {ls[0]}\n{out}"
+    by = {}
+    for i, key in enumerate(["playlists", "albums", f"album:{A01}", "liked", f"playlist:{P01}"]):
+        by[key] = ls[2 * i + 1]
+    pl = by["playlists"]
+    assert pl[0] == "ready" and pl[1] == 1 and [t for _, t, _ in pl[2]] == ["Road"], f"lists: playlists {pl}\n{out}"
+    al = by["albums"]
+    assert al[0] == "ready" and [t for _, t, _ in al[2]] == ["Album Vorbis", "Mono"], f"lists: albums {al}\n{out}"
+    ab = by[f"album:{A01}"]
+    assert ab[0] == "ready" and ab[1] == 3 and all(p == 1 for _, _, p in ab[2]), f"lists: the album {ab}\n{out}"
+    lk = by["liked"]
+    assert lk[0] == "ready" and lk[1] == 4 and [p for _, _, p in lk[2]] == [1, 1, 1, 0], f"lists: liked {lk}\n{out}"
+    ro = by[f"playlist:{P01}"]
+    assert ro[0] == "ready" and ro[1] == 3, f"lists: the playlist {ro}\n{out}"
+    assert spstates(out)[-1]["liked"] == "4", f"lists: liked count {spstates(out)}\n{out}"
+    return "lists: playlists (Road, DJ left out), albums, an album's 3 songs, liked (one unplayable), a playlist"
+
+
+def check_play_album_gapless(rig):
+    out, _ = rig.play("album", [*PAGE, *listed(f"album:{A01}"), f"spplay album:{A01} 0", "await playing 1 5000",
+                                "await playing 0 30000", "playing"])
+    assert tracks(out) == [0, 1, 2], f"album: the tracks in order {tracks(out)}\n{out}"
+    opens = len(re.findall(r"^alsa: \S+ \d+ Hz", out, re.M))
+    assert opens == 1, f"album: {opens} output opens for the whole album (gapless wants 1)\n{out}"
+    assert playings(out)[-1] == 0, f"album: still playing\n{out}"
+    return "an album plays its three tracks in order on one output open"
+
+
+def check_shuffle_start(rig):
+    """Shuffle starts on a song picked at random (Liked: 3 playable of 4), not always on the list's first."""
+    out, _ = rig.play("shuffle_start", [*PAGE, *listed("liked"), "splistopen liked Liked Songs", "wait 800",
+                                        *["tapon Shuffle", "wait 300"] * 14], settings="ui.np_on_play=0\n", paced=True)
+    starts = re.findall(r"^play: (\d+) files from (\d+)$", out, re.M)
+    assert len(starts) == 14 and {n for n, _ in starts} == {"3"}, f"shuffle: the plays {starts}\n{out}"
+    assert len({at for _, at in starts}) > 1, f"shuffle: always starts on song {starts[0][1]}\n{out}"
+    return "Shuffle on a streamed list starts on a random playable song"
+
+
+def check_seek_spotify(rig):
+    """The READs counted are those logged after the marker: the seek and the 800 ms that follow it."""
+    out, _ = rig.play("seek", [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 5000", "wait 600",
+                               "mark seek", "seek 12000", "wait 800", "np", "wait 400", "dump"], paced=True)
+    after = out[out.index("mark: seek"):]
+    extra = reads(after)
+    assert extra <= 8, f"seek: {extra} READs after the seek (at most 8)\n{out}"
+    pos = elapsed(dumps(out)[-1])
+    assert pos in ("0:12", "0:13", "0:14"), f"seek: the position after a seek to 0:12 is {pos}\n{out}"
+    return f"a seek to 60 % lands there with {extra} READs"
+
+
+def check_refused(rig):
+    out, _ = rig.play("refused", [*PAGE, f"spfake refuse {T(1)}", *listed("liked"), "spplay liked 0", "wait 1200",
+                                  "dump", "playing"], paced=True)
+    assert "Spotify refused this song" in dumps(out)[-1], f"refused: no toast\n{out}"
+    assert playings(out)[-1] == 1 and 1 in tracks(out), f"refused: the next track did not play ({tracks(out)})\n{out}"
+    out, _ = rig.play("refused3", [*PAGE, *(f"spfake refuse {T(n)}" for n in (1, 3, 5)), *listed("liked"),
+                                   "spplay liked 0", "wait 1500", "dump", "playing"], paced=True)
+    assert "Spotify refused this account" in dumps(out)[-1], f"refused x3: no toast\n{out}"
+    assert playings(out)[-1] == 0, f"refused x3: still playing\n{out}"
+    return "a refused song is skipped with a toast; three in a row stop with the account toast"
+
+
+def check_lost_source(rig):
+    out, _ = rig.play("lost", [*PAGE, *listed("liked"), "spplay liked 0",
+                               "await playing 1 5000", "wait 700", "spfake drop-after 0", "await playing 0 8000", "dump", "np", "wait 400", "dump", "wait 700",
+                               "dump", "spfake net-back", "key play down", "key play up", "wait 900", "playing",
+                               "dump"], settings="display.timeout=0\n", paced=True)
+    d = dumps(out)
+    assert "No connection" in d[0], f"lost source: no toast\n{out}"
+    p = playings(out)
+    assert p and p[-1] == 1, f"lost source: Play did not carry on {p}\n{out}"
+    before, held, after = elapsed(d[1]), elapsed(d[2]), elapsed(d[3])
+    assert before is not None and before == held, f"lost source: the place moved while paused {before} {held}\n{out}"
+    assert after is not None and after >= before, f"lost source: Play restarted ({before} then {after})\n{out}"
+    assert after != "0:00", f"lost source: started again from the top\n{out}"
+    assert 1 not in tracks(out)[1:], f"lost source: the queue skipped on {tracks(out)}\n{out}"
+    return "a drop past the read-ahead pauses at the place with the toast; Play carries on from there"
+
+
+def check_helper_crash_twice(rig):
+    out, _ = rig.play("crash", [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 5000", "spfake crash",
+                                "wait 700", "spstate", "playing", "dump", "key play down", "key play up", "wait 1000",
+                                "spstate", "playing", "spfake crash", "wait 700", "spstate", "playing", "dump"], paced=True)
+    s, p, d = spstates(out), playings(out), dumps(out)
+    assert s[-3]["helper"] == "0" and p[0] == 0, f"crash: after the first {s[-3]} {p}\n{out}"
+    assert "Spotify stopped" not in d[0], f"crash: a toast on the first loss\n{out}"
+    assert "No connection" in d[0], f"crash: the first loss while playing pauses with No connection\n{out}"
+    assert s[-2]["helper"] == "1" and p[1] == 1, f"crash: Play restarted it {s[-2]} {p}\n{out}"
+    assert s[-1]["helper"] == "0" and p[2] == 0, f"crash: after the second {s[-1]} {p}\n{out}"
+    assert "Spotify stopped" in d[-1], f"crash: no toast on the second\n{out}"
+    return "a helper crash pauses and Play starts it again; a second within a minute shows Spotify stopped"
+
+
+def check_restore_offline(rig):
+    def setup(d):
+        paths = [f"spotify:track:{T(n)}" for n in (2, 1, 4)]
+        (d / "state").write_text("r1player-state 1\nfolder=Album Vorbis\nindex=1\nposition_ms=5500\nshuffle=0\nseed=0\n"
+                                 "shuffle_first=0\nrepeat=0\nvolume=15\ncount=3\n"
+                                 + "".join(f"path={p}\n" for p in paths) + "end\n")
+        (d / "spotify").mkdir()
+        (d / "spotify/queue").write_text("".join(
+            f"{p}\t{t}\tTester\tAlbum Vorbis\t3000\ta1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\n"
+            for p, t in zip(paths, ("Album One", "Forty-Four", "Album Three"))))
+
+    out, _ = rig.play("restore", ["wait 600", "np", "wait 400", "dump", "playing", "wifi-fake net Home -50 psk saved", "wifi on",
+                                  "wait 800", "key play down", "key play up", "wait 500", "dump", "playing"], setup=setup, paced=True)
+    d, p = dumps(out), playings(out)
+    assert "Forty-Four" in d[0], f"restore: the saved title is not shown\n{out}"
+    assert elapsed(d[0]) == "0:05" and p[0] == 0, f"restore: paused at the saved place {elapsed(d[0])} {p}\n{out}"
+    assert "No connection" not in d[0] and "source gone" not in " ".join(d[0]), f"restore: a toast at start-up\n{out}"
+    assert "cannot open" not in out, f"restore: a cannot-open cascade\n{out}"
+    assert p[1] == 1 and elapsed(d[1]) in ("0:05", "0:06", "0:07"), f"restore: Play did not carry on {elapsed(d[1])} {p}\n{out}"
+    return "a Spotify queue restored with no Wi-Fi shows its titles, paused at its place, quiet; Play carries on"
+
+
+def check_wifi_off_while_playing(rig):
+    out, _ = rig.play("wifi_off", [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 5000", "wifi off",
+                                   "wait 1500", "playing", "dump", "spstate"], paced=True)
+    assert playings(out)[-1] == 0, f"wifi off: still playing\n{out}"
+    assert "No connection" in dumps(out)[-1], f"wifi off: no toast\n{out}"
+    s = spstates(out)[-1]
+    assert s["helper"] == "0" and s["account"] == "wifi_off", f"wifi off: {s}\n{out}"
+    return "Wi-Fi off while playing pauses with No connection and stops the helper"
+
+
+def check_ring(rig):
+    """A song slow to be heard: pause at the press, a ring in its place once it takes long, pause again; one heard soon
+    has no ring."""
+    start = [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 8000", "wait 600"]
+    skip = ["key next down", "key next up"]
+    rings = lambda out: re.findall(r"^start: (\w+) ring=(\d)", out, re.M)
+    slow, _ = rig.play("ring_slow", [*start, "spfake slow-read 800", *skip, "wait 200", "start", "wait 900", "start",
+                                     "spfake slow-read 0", "wait 800", "start", "playing"], env={"R1_SPOTIFY_READ_MS": "5000"}, paced=True)
+    assert rings(slow) == [("loading", "0"), ("loading", "1"), ("none", "0")], f"ring: {rings(slow)}\n{slow}"
+    assert playings(slow)[-1] == 1, f"ring: not playing\n{slow}"
+    quick, _ = rig.play("ring_quick", [*start, *skip, *["wait 100", "start"] * 12, "playing"], paced=True)
+    assert all(r == "0" for _, r in rings(quick)) and rings(quick)[-1][0] == "none", f"ring: {rings(quick)}\n{quick}"
+    return "a slow song shows a ring until it is heard; a quick one none"
+
+
+def check_ride(rig):
+    """Wi-Fi gone for a moment while a song plays: what is read ahead plays on; past it the song waits and goes on by
+    itself, unless it is paused meanwhile; a connection that stays away ends as before."""
+    start = [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 5000", "wait 700"]
+    lost = [*start, "spfake drop-after 0", "wifi-fake drop 4000", "await playing 0 3500"]
+
+    def held():
+        out, _ = rig.play("ride_held", [*start, "wifi-fake drop 1500", "wait 2500", "playing", "spstate", "dump"], paced=True)
+        assert playings(out)[-1] == 1 and spstates(out)[-1]["helper"] == "1", f"ride: a short drop stopped it\n{out}"
+        assert "No connection" not in dumps(out)[-1] and "waiting for the connection" not in out, f"ride: not quiet\n{out}"
+
+    def waits():
+        out, _ = rig.play("ride_waits", [*lost, "np", "wait 400", "start", "dump", "spfake net-back", "await playing 1 6000",
+                                         "wait 1200", "start", "dump", "playing"], paced=True)
+        before, after = dumps(out)
+        assert "waiting for the connection" in out and playings(out)[-1] == 1, f"ride: did not go on by itself\n{out}"
+        assert "No connection" not in before + after, f"ride: a toast for a moment's drop\n{out}"
+        assert elapsed(after) >= elapsed(before) != "0:00", f"ride: the place moved back\n{out}"
+        assert starts(out) == ["loading", "none"], f"ride: the ring {starts(out)}\n{out}"
+        assert set(tracks(out)) == {0}, f"ride: skipped on {tracks(out)}\n{out}"
+
+    def paused():
+        out, _ = rig.play("ride_paused", [*lost, "wait 300", "key play down", "key play up", "wait 100", "start",
+                                          "spfake net-back", "wait 4500", "start", "playing", "spstate"], paced=True)
+        assert "waiting for the connection" in out and playings(out)[-1] == 0, f"ride: a pause did not hold\n{out}"
+        assert starts(out) == ["none", "none"], f"ride: the ring after a pause {starts(out)}\n{out}"
+        assert spstates(out)[-1]["account"] == "signed_in", f"ride: the connection did not come back\n{out}"
+
+    def skipped():
+        """Back, but not reading yet (between two tries): Next plays the next song, it does not end in a ring for good."""
+        out, _ = rig.play("ride_next", [*start, "spfake drop-after 0", "wifi-fake drop 1200", "await playing 0 5000", "start",
+                                        "spfake net-back", "key next down", "key next up", "await playing 1 3000", "start", "playing"],
+                          paced=True)
+        assert "waiting for the connection" in out and tracks(out)[:2] == [0, 1], f"ride: Next {tracks(out)}\n{out}"
+        assert starts(out) == ["loading", "none"] and playings(out)[-1] == 1, f"ride: Next did not play\n{out}"
+
+    def gives_up():
+        out, _ = rig.play("ride_over", [*start, "spfake drop-after 0", "wifi-fake drop 30000", "wait 3500", "playing",
+                                        "start", "spstate", "dump"], env={"R1_SPOTIFY_RIDE_MS": "2500"}, paced=True)
+        assert playings(out)[-1] == 0 and spstates(out)[-1]["helper"] == "0", f"ride: no end\n{out}"
+        assert starts(out) == ["none"] and "No connection" in dumps(out)[-1], f"ride: no toast at its end\n{out}"
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for f in [pool.submit(c) for c in (held, waits, paused, skipped, gives_up)]:
+            f.result()
+    return "a moment without Wi-Fi: the song plays on, or waits and goes on by itself; a pause holds; a long one ends it"
+
+
+def check_quality_pref(rig):
+    out, d = rig.play("quality", [*PAGE, "spstate", "spquality 160", "wait 300", "spstate"])
+    s = spstates(out)
+    assert s[0]["quality"] == "320" and s[1]["quality"] == "160", f"quality: {s}\n{out}"
+    assert setting(d, "spotify.quality") == "160", f"quality: settings.ini has {setting(d, 'spotify.quality')}"
+    out, d = rig.play("quality2", ["wait 300", "spstate"], settings="spotify.quality=96\n")
+    assert spstates(out)[0]["quality"] == "96", f"quality: the saved pref is read at start\n{out}"
+    return "spquality saves spotify.quality; the pref is read at start"
+
+
+def check_signout(rig):
+    def setup(d):
+        (d / "spotify").mkdir()
+        (d / "spotify/credentials.json").write_text("{}")
+
+    out, d = rig.play("signout", [*PAGE, "spstate", "spsignout", "wait 700", "spstate"], setup=setup)
+    s = spstates(out)
+    assert s[0]["account"] == "signed_in" and s[-1]["account"] == "signed_out", f"signout: {s}\n{out}"
+    assert s[-1]["helper"] == "1", f"signout: the helper must keep running for the sign-in card {s[-1]}\n{out}"
+    assert not (d / "spotify/credentials.json").exists(), "signout: credentials.json is still there"
+    return "sign out: signed_out, credentials.json gone, the helper keeps running"
+
+
+def check_not_premium(rig):
+    """The account's Premium ended: the page says so and gives Retry and Sign out; the helper stays up throughout."""
+    def setup(d):
+        (d / "spotify").mkdir()
+        (d / "spotify/credentials.json").write_text("{}")
+
+    free = [*WIFI, "go spotify", "wait 600", "spfake not-premium", "wait 400"]
+    retry = "tapon Retry"
+    out, d = rig.play("premium", [*free, "spstate", "dump", retry, "wait 400", "spstate", "spfake premium", retry, "wait 400",
+                                  "spstate", *listed("liked"), "spfake not-premium", "spplay liked 0", "wait 600", "dump",
+                                  "playing", "spstate", "go streaming", "wait 400", "dump"], setup=setup, paced=True)
+    s, texts = spstates(out), dumps(out)
+    assert [x["account"] for x in s] == ["not_premium", "not_premium", "signed_in", "not_premium"], f"premium: {s}\n{out}"
+    assert s[0]["user"] == "tester" and all(x["helper"] == "1" for x in s), f"premium: {s}\n{out}"
+    assert {"Spotify needs Premium", "tester"} <= set(texts[0]) and "Liked Songs" not in texts[0], f"premium: the card {texts[0]}\n{out}"
+    assert "Spotify needs Premium" in texts[1] and playings(out) == [0], f"premium: a song played {texts[1]}\n{out}"
+    assert "Needs Premium" in texts[2], f"premium: Online {texts[2]}\n{out}"
+    assert (d / "spotify/credentials.json").exists(), "premium: the login must be kept for a retry"
+
+    signing_out = ["tapon Sign out", "wait 500", "sheettap Sign out", "wait 800", "spstate", "dump"]
+    signing_in = ["spfake phone-signin", "wait 600", "spstate"]
+    out, d = rig.play("premium_out", [*free, *signing_out, *signing_in, *signing_out, "spfake premium", *signing_in], setup=setup)
+    s = [x["account"] for x in spstates(out)]
+    assert s == ["signed_out", "not_premium", "signed_out", "signed_in"], f"premium: sign-out, sign-in {s}\n{out}"
+    assert all(INSTRUCTION in t for t in dumps(out)), f"premium: no sign-in card\n{out}"
+    assert not (d / "spotify/credentials.json").exists(), "premium: credentials.json is still there"
+    return "no Premium: the page, a song and Online say so; Retry looks again; Sign out leads to another account's sign-in"
+
+
+def check_stopped_signout(rig):
+    """A helper that keeps stopping does not hold the saved login."""
+    def setup(d):
+        (d / "spotify").mkdir()
+        (d / "spotify/credentials.json").write_text("{}")
+
+    stopped = [*WIFI, "go spotify", "wait 600", "spfake crash", "wait 500", "sppage 1", "wait 500", "spfake crash", "wait 500"]
+    out, d = rig.play("stopped_out", [*stopped, "spstate", "tapon Sign out", "wait 500", "sheettap Sign out", "wait 800", "spstate"], setup=setup)
+    s = spstates(out)
+    assert s[0]["account"] == "stopped" and s[1]["helper"] == "1", f"stopped: {s}\n{out}"
+    assert not (d / "spotify/credentials.json").exists(), "stopped: credentials.json is still there"
+    return "a stopped helper's login can be signed out, and the helper starts again without it"
+
+
+def where(rig, name, script, text, **kw):
+    """The centre of the label `text` the screen shows after the script, as a tap (the script is run once to
+    look; the real run repeats it)."""
+    out, _ = rig.play(name + "_look", [*script, "dumpg"], **kw)
+    found = [g for g in geos(out)[-1] if g[4] == text]
+    assert found, f"{name}: no label {text!r} after {script}\n{out}"
+    x, y, w, h, _ = found[0]
+    return f"tap {x + w // 2} {y + h // 2}"
+
+
+def sp_log(out):
+    return [m for m in re.findall(r"^spotify: (.*)$", out, re.M)]
+
+
+def cover_file(image_hex):
+    """The file of an image id's set: sp_cover_key's FNV-1a of the id, its low 60 bits, after a 0."""
+    h = 14695981039346656037
+    for c in image_hex.lower().encode():
+        h = ((h ^ c) * 1099511628211) & (2**64 - 1)
+    return f"0{h & (2**60 - 1):015x}.r1c"
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
+        rig = Rig(Path(tmp))
+        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_lists, check_play_album_gapless, check_shuffle_start,
+                 check_seek_spotify, check_refused,
+                 check_lost_source, check_helper_crash_twice, check_restore_offline,
+                 check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]
+        if sys.argv[1:]:  # run only the cases named (check_spotify.py check_lists ...)
+            cases = [c for c in cases if c.__name__ in sys.argv[1:]]
+        failed = 0
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [(case.__name__, pool.submit(case, rig)) for case in cases]
+            for name, f in futures:
+                try:
+                    print(f"ok: {f.result()}")
+                except AssertionError as e:
+                    failed += 1
+                    print(f"FAIL: {name}: {e}")
+        if failed:
+            print(f"check_spotify: {failed} failed")
+            return 1
+    print("ok: check_spotify")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
