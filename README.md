@@ -20,9 +20,9 @@ to it automatically if something goes wrong, and you can switch back to stock fi
 ## Before you start
 
 > [!WARNING]
-> - **R1 hardware:** koto is made for R1s that shipped with HiBy firmware **1.6 or older**. Newer
->   R1s that shipped with **2.0** can have a different processor and radio chip — koto has untested
->   support for it, so **don't install on a 2.0-shipped R1 yet**.
+> - **R1 hardware:** koto has only been tested on R1s that shipped with HiBy firmware **1.6 or
+>   older**. Support for newer units that shipped with **2.0** has not been tested on real hardware
+>   yet.
 > - **Back up your SD card** and charge the R1 first. Don't remove the card or power off during
 >   install.
 > - You install koto at your own risk. It is not made or supported by HiBy.
