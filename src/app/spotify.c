@@ -659,6 +659,16 @@ static void prepare_next(svc_t *sp) {
 	request1(sp, SP_PREPARE, next + strlen(sp_track_prefix(sp->d->id)), PK_OTHER, "PREPARE");
 }
 
+/* Online can show the last known name without starting a helper. Keep it separate
+ * from the live account so it never implies a session is available. */
+static const char *name_key(const svc_t *sp) {
+	return sp->d->id == SVC_TIDAL ? "tidal.display_name" : "spotify.display_name";
+}
+
+static void forget_name(const svc_t *sp) {
+	if (*prefs_get(name_key(sp), "")) prefs_set(name_key(sp), "");
+}
+
 static void account_event(svc_t *sp, const sp_frame_t *f) {
 	const char *s[4];
 	size_t sl[4];
@@ -686,8 +696,11 @@ static void account_event(svc_t *sp, const sp_frame_t *f) {
 		return;
 	}
 	LOG("account %s\n", state);
+	if ((sp->account == UI_SP_SIGNED_IN || sp->account == UI_SP_NOT_PREMIUM) && sp->user[0])
+		prefs_set(name_key(sp), sp->user);
 	likes_ask(sp);
 	if (sp->account == UI_SP_SIGNED_OUT) {
+		forget_name(sp);
 		lists_free(sp); /* they were the account's */
 		likes_free(sp);
 		if (was != UI_SP_SIGNED_OUT) release_engine(sp); /* a playing track pauses; its place is kept */
@@ -1276,10 +1289,22 @@ static void quality_key(const svc_t *sp, char *out, size_t cap) {
 	snprintf(out, cap, "%s.quality", sp->d->log);
 }
 
+/* The helper's saved login (both helpers name it so). */
+static void login_path(const svc_t *sp, char *out, size_t cap) {
+	snprintf(out, cap, "%s/credentials.json", sp->dir);
+}
+
+static bool login_saved(const svc_t *sp) {
+	char path[700];
+	login_path(sp, path, sizeof path);
+	return access(path, F_OK) == 0;
+}
+
 void spotify_start(loop_t *loop) {
 	EACH_SERVICE(sp) {
 		sp->loop = loop;
 		init_dir(sp);
+		if (!login_saved(sp)) forget_name(sp);
 		char key[32];
 		quality_key(sp, key, sizeof key);
 		int q = atoi(prefs_get(key, ""));
@@ -1639,17 +1664,6 @@ bool spotify_fake(const char *line) {
 
 /* ---- the UI's actions ---------------------------------------------------------------------- */
 
-/* The helper's saved login (both helpers name it so). */
-static void login_path(const svc_t *sp, char *out, size_t cap) {
-	snprintf(out, cap, "%s/credentials.json", sp->dir);
-}
-
-static bool login_saved(const svc_t *sp) {
-	char path[700];
-	login_path(sp, path, sizeof path);
-	return access(path, F_OK) == 0;
-}
-
 void spotify_ui_state(sp_service_t id, ui_sp_state_t *out) {
 	svc_t *sp = &svcs[id];
 	memset(out, 0, sizeof *out);
@@ -1659,7 +1673,9 @@ void spotify_ui_state(sp_service_t id, ui_sp_state_t *out) {
 	else if (w.conn != UI_WIFI_CONN_CONNECTED) out->state = UI_SP_NO_NETWORK;
 	else if (sp->pid <= 0) out->state = UI_SP_STOPPED;
 	else out->state = sp->account;
-	out->saved = (out->state == UI_SP_STOPPED || out->state == UI_SP_OFFLINE) && login_saved(sp);
+	const char *cached = prefs_get(name_key(sp), "");
+	copy_text(out->cached_user, sizeof out->cached_user, cached, strlen(cached));
+	out->saved = login_saved(sp);
 	if (out->state == UI_SP_SIGNED_IN || out->state == UI_SP_NOT_PREMIUM) snprintf(out->user, sizeof out->user, "%s", sp->user);
 	if (out->state == UI_SP_SIGNED_OUT) {
 		snprintf(out->code, sizeof out->code, "%s", sp->code);
@@ -1708,6 +1724,7 @@ void spotify_ui_signin(sp_service_t id, bool on) {
 
 void spotify_ui_sign_out(sp_service_t id) {
 	svc_t *sp = &svcs[id];
+	forget_name(sp);
 	if (sp->pid <= 0) { /* it stopped, maybe over this very login: forgotten here, and the helper starts without it */
 		char path[700];
 		login_path(sp, path, sizeof path);

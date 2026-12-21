@@ -77,14 +77,14 @@ static page_t pages[SVC_COUNT];
 /* ---- the services' family: the pages that keep the helpers -------------------------------- */
 
 bool sp_family_has(int id) {
-	return id == SCR_STREAMING || id == SCR_SPOTIFY || id == SCR_TIDAL || id == SCR_SP_PLAYLISTS || id == SCR_SP_ALBUMS || id == SCR_SP_LIST ||
+	return id == SCR_SPOTIFY || id == SCR_TIDAL || id == SCR_SP_PLAYLISTS || id == SCR_SP_ALBUMS || id == SCR_SP_LIST ||
 		id == SCR_SP_LIST2;
 }
 
 void sp_family_show(sp_service_t svc) {
 	const ui_actions_t *a = ui_actions();
 	if (!a || !a->sp_page) return;
-	for (int i = 0; i < SVC_COUNT; i++) a->sp_page((sp_service_t)i, svc == SVC_COUNT || svc == (sp_service_t)i);
+	for (int i = 0; i < SVC_COUNT; i++) a->sp_page((sp_service_t)i, svc == (sp_service_t)i);
 }
 
 void sp_family_hide(void) {

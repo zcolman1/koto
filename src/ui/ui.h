@@ -275,10 +275,11 @@ typedef enum {
 typedef struct {
 	ui_sp_account_t state;
 	char user[64];
+	char cached_user[64]; /* Last known name for Online, independent of connection state. */
 	int liked; /* -1 unknown */
 	int quality;
 	char code[16], url[48]; /* TIDAL, signed out: the code to enter on the phone and where; "" none yet */
-	bool saved;             /* stopped or offline: a login is saved, which sp_sign_out forgets */
+	bool saved;             /* a login is saved locally, even when Wi-Fi is off */
 	bool code_failed;       /* no code could be had, or the last ran out: sp_signin(true) asks again */
 } ui_sp_state_t;
 typedef struct {

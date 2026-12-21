@@ -3363,6 +3363,9 @@ msgstr ""
 msgid "Tap the bookmark on Now Playing to save your place."
 msgstr ""
 
+msgid "Tap to connect"
+msgstr ""
+
 msgid "Tap to count down"
 msgstr ""
 

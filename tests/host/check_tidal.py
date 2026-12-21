@@ -238,15 +238,17 @@ def check_signin(rig):
     """The card's code, the confirmed account's rows, the Online page's line, signing out."""
     server = Tidal()
     out, d = rig.play("signin", ["pageslide 1", *WIFI, "spservice tidal", "go streaming", "wait 900", "tapon TIDAL", "wait 900", "dump", "wait 2500", "spstate", "dump", "drag 230 610 230 235 450", "wait 800", "dump", "go streaming", "wait 600",
-                                 "dump", "spsignout", "wait 500", "spstate"], env=server.env())
+                                 "dump", "spservice spotify", "spstate", "spservice tidal", "spsignout", "wait 500", "spstate"], env=server.env())
     card, rows, account, online = dumps(out)
     assert "ABCDE" in card and any("link.tidal.com" in t for t in card), f"sign-in: the card {card}\n{out}"
     assert server.codes == 1, f"sign-in: {server.codes} codes asked for one visit\n{out}"
     s = spstates(out)
     assert s[0]["account"] == "signed_in" and s[0]["user"] == "Ada" and s[0]["quality"] == "1411", f"sign-in: {s}\n{out}"
     assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Tracks", "Artists"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in account, f"sign-in: the rows {rows}\n{out}"
-    assert "TIDAL" in online and "Ada" in online and "tester" in online, f"sign-in: Online {online}\n{out}"
+    assert len(s) == 3 and s[1]["helper"] == "0", f"sign-in: Spotify started unexpectedly {s}\n{out}"
+    assert "TIDAL" in online and "Ada" in online and "tester" not in online, f"sign-in: Online {online}\n{out}"
     assert s[-1]["account"] == "signed_out" and not (d / "tidal/credentials.json").exists(), f"sign-out: {s[-1]}\n{out}"
+    assert setting(d, "tidal.display_name") == ""
     assert "ABCDE" not in re.sub(r"^(dump|spcode): .*$", "", out, flags=re.M), f"sign-in: the code was logged\n{out}"
     assert not server.bad, server.bad
     return "the code and its address show, the confirmed account's rows follow, Sign out forgets it"

@@ -13,10 +13,8 @@ void spotify_page_create(void);
 /* ui_spotify_changed: the shown screen reads the account again. */
 void spotify_page_changed(void);
 
-/* The services' screens (Online, the services' pages, the lists) hold sp_page(true) while any of them shows: each
- * calls family_show with its service when it is shown (SVC_COUNT: Online, which names both accounts; the other
- * service's page is then released) and family_hide when it is left; the last is released only when the
- * screen now on top is none of them (a preview that is cancelled hides without leaving). */
+/* Service pages and lists keep their service active until navigation leaves them.
+ * A cancelled preview hides without leaving. Online only reads the current state. */
 void sp_family_show(sp_service_t svc);
 void sp_family_hide(void);
 /* Whether id is one of them. */

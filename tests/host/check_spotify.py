@@ -165,6 +165,38 @@ class Rig:
                 fifo.close()
 
 
+def check_online(rig):
+    both = ["spstate", "spservice tidal", "spstate", "spservice spotify"]
+    out, _ = rig.play("online", [*WIFI, HOME_STREAMING, "wait 800", *both,
+                                 STREAMING_SPOTIFY, "wait 900", *both, BACK, "wait 800", *both])
+    states = spstates(out)
+    assert [s["helper"] for s in states] == ["0", "0", "1", "0", "1", "0"], out
+    assert states[2]["user"] == "tester", out
+    return "Online starts neither helper and tapping Spotify starts only Spotify"
+
+
+def check_cached_names(rig):
+    def setup(d):
+        for service in ("spotify", "tidal"):
+            (d / service).mkdir()
+            (d / service / "credentials.json").write_text("{}")
+
+    _, d = rig.play("cache_login", PAGE, setup=setup)
+    assert setting(d, "spotify.display_name") == "tester"
+    settings = (d / "settings.ini").read_text() + "tidal.display_name=Ada\n"
+    online = ["go streaming", "wait 600", "dump", "spstate", "spservice tidal", "spstate"]
+    out, _ = rig.play("cache_offline", online, settings=settings, setup=setup)
+    assert {"tester", "Ada"} <= set(dumps(out)[0]), out
+    assert [s["helper"] for s in spstates(out)] == ["0", "0"], out
+    out, _ = rig.play("cache_missing", online, settings=settings)
+    assert not {"tester", "Ada"}.intersection(dumps(out)[0]), out
+    assert dumps(out)[0].count("Not signed in") == 2, out
+    out, _ = rig.play("cache_empty", online, setup=setup)
+    assert dumps(out)[0].count("Tap to connect") == 2, out
+    assert [s["helper"] for s in spstates(out)] == ["0", "0"], out
+    return "Offline rows distinguish cached names, saved logins without names and signed-out services"
+
+
 def check_wifi_states(rig):
     out, _ = rig.play("wifi_states", ["wait 300", "spstate", *PAGE, "spstate"])
     s = spstates(out)
@@ -794,6 +826,7 @@ def check_signout(rig):
     assert s[0]["account"] == "signed_in" and s[-1]["account"] == "signed_out", f"signout: {s}\n{out}"
     assert s[-1]["helper"] == "1", f"signout: the helper must keep running for the sign-in card {s[-1]}\n{out}"
     assert not (d / "spotify/credentials.json").exists(), "signout: credentials.json is still there"
+    assert setting(d, "spotify.display_name") == ""
     return "sign out: signed_out, credentials.json gone, the helper keeps running"
 
 
@@ -865,7 +898,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]
