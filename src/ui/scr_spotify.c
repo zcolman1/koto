@@ -51,7 +51,7 @@ static const struct {
 		{ROW_RECENT, ROW_MIXES, ROW_LIKED, ROW_PLAYLISTS, ROW_ALBUMS, ROW_ARTISTS, ROW_QUALITY, ROW_ACCOUNT}, true,
 		{{320, TR_MARK("Very high (320 kbps)")}, {160, TR_MARK("High (160 kbps)")}, {96, TR_MARK("Normal (96 kbps)")}}},
 	[SVC_TIDAL] = {"TIDAL", {&icons_r56, ICON_TIDAL_LOGO, ROLE_TEXT, 42}, SCR_TIDAL, "tidal:liked", ICON_MUSIC_NOTES, TR_MARK("Tracks"),
-		{ROW_MIXES, ROW_PLAYLISTS, ROW_ALBUMS, ROW_ARTISTS, ROW_LIKED, ROW_QUALITY, ROW_ACCOUNT}, false,
+		{ROW_MIXES, ROW_PLAYLISTS, ROW_ALBUMS, ROW_LIKED, ROW_ARTISTS, ROW_QUALITY, ROW_ACCOUNT}, false,
 		{{1411, TR_MARK("Lossless (FLAC)")}, {320, TR_MARK("High (320 kbps)")}, {96, TR_MARK("Normal (96 kbps)")}}},
 };
 

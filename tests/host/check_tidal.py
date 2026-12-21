@@ -244,7 +244,7 @@ def check_signin(rig):
     assert server.codes == 1, f"sign-in: {server.codes} codes asked for one visit\n{out}"
     s = spstates(out)
     assert s[0]["account"] == "signed_in" and s[0]["user"] == "Ada" and s[0]["quality"] == "1411", f"sign-in: {s}\n{out}"
-    assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Artists", "Tracks"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in account, f"sign-in: the rows {rows}\n{out}"
+    assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Tracks", "Artists"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in account, f"sign-in: the rows {rows}\n{out}"
     assert "TIDAL" in online and "Ada" in online and "tester" in online, f"sign-in: Online {online}\n{out}"
     assert s[-1]["account"] == "signed_out" and not (d / "tidal/credentials.json").exists(), f"sign-out: {s[-1]}\n{out}"
     assert "ABCDE" not in re.sub(r"^(dump|spcode): .*$", "", out, flags=re.M), f"sign-in: the code was logged\n{out}"
