@@ -11,7 +11,7 @@ import tempfile
 import time
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 CHANGE = ["night-set warmth 11", "night-set warmth 37", "key volup down", "key volup up"]
 
 
@@ -87,7 +87,7 @@ def main():
         r.run("a restart into the stock player", [*CHANGE, "boot-stock"],
               "power: would reboot")
         assert (r.state / "boot-stock").exists()
-        rig().run("a re-execute", [*CHANGE, "uevent remove block mmcblk0p1 DEVTYPE=partition"], "r1player: restart (")
+        rig().run("a re-execute", [*CHANGE, "uevent remove block mmcblk0p1 DEVTYPE=partition"], "koto: restart (")
         rig().kill_at("a standby", ["key power down", "key power up", "wait 100", *CHANGE[:2], "jack 1",
                                     "key volup down", "key volup up"],
                       "power: awake", 0, R1_PREFS_WAIT_MS="600000")

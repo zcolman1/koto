@@ -58,7 +58,7 @@ static void test_folder_lists_supported_sorted(void) {
 
 	/* A missing folder and an empty result are both zero files. */
 	paths = (char **)1;
-	CHECK(folder_list("/nonexistent/r1player", &paths) == 0);
+	CHECK(folder_list("/nonexistent/koto", &paths) == 0);
 	CHECK(paths == NULL);
 	folder_free(paths, 0);
 

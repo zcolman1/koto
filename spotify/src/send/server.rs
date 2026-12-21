@@ -562,7 +562,7 @@ mod tests {
         assert!(tree(&h.dir).is_empty(), "{:?}", tree(&h.dir));
     }
 
-    // Also the OK without a mode (as r1player sent it before the mode): Keep both.
+    // Also the OK without a mode (as koto sent it before the mode): Keep both.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn upload_merges_existing_folder() {
         let mut h = start().await;

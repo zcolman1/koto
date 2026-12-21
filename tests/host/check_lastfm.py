@@ -26,7 +26,7 @@ from paced_pcm import PacedFifo  # noqa: E402
 from podserver import PodServer  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 NET = REPO / "build/host/r1net"
 WIFI = ["wifi-fake net Home -50 psk saved"]
 RATE = 44100 * 4 * 16  # the FIFO: 44.1 kHz, 16-bit stereo, 16 times over

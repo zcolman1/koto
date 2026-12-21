@@ -373,7 +373,7 @@ static void test_btdbus_disconnect(void) {
 
 static void test_btdbus_open_fails(void) {
 	loop_t *l = loop_create();
-	CHECK(btdbus_open_address(l, "unix:path=/nonexistent/r1player-bus") == NULL);
+	CHECK(btdbus_open_address(l, "unix:path=/nonexistent/koto-bus") == NULL);
 	loop_destroy(l);
 }
 

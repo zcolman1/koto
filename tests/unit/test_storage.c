@@ -778,7 +778,7 @@ static void test_usbg_role(void) {
 	end();
 }
 
-/* Review Focus 1: r1player killed in the mode. The next start finds uac_sa linked and nothing
+/* Review Focus 1: koto killed in the mode. The next start finds uac_sa linked and nothing
  * in memory: adb_demo gets class 0 and stock S440adb's strings back. */
 static void test_usbg_dac_cleanup(void) {
 	begin();

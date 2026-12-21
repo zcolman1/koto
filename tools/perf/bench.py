@@ -24,7 +24,7 @@ What makes runs standardized:
      modifies /data/koto or the user's real settings/queue.
   2. Deterministic 60-album A-Z corpus cached at /data/mnt/sd_0/.koto-perf/
      (ignored by normal koto library scans; optional --library card).
-  3. Fresh r1player process per round/mode so every run starts from identical
+  3. Fresh koto process per round/mode so every run starts from identical
      cold cover/SQLite caches, with tmpfs per-run log (no flash-write jitter).
   4. Waits for the startup auto-scan to finish before sending any touches.
   5. Auto-detects touch driver rate (92 Hz patched vs 46 Hz stock) and pins
@@ -63,7 +63,7 @@ REMOTE_MARKS = "/tmp/koto-perf-marks.txt"
 REMOTE_SCENARIO = "/tmp/koto-perf-scenario.txt"
 REMOTE_PLAY = "/tmp/koto-perf-play.txt"
 REMOTE_PROF = "/tmp/koto-perf.prof"
-REMOTE_BIN = "/tmp/r1player"
+REMOTE_BIN = "/tmp/koto"
 REMOTE_TOUCH = "/tmp/r1touch"
 
 # Same 10-filter parametric EQ used in tools/bench/dsp_bench.c.
@@ -399,9 +399,9 @@ def _discover_card_queue() -> List[str]:
 
 
 def _sample_memory() -> dict:
-    """Reads live VmRSS/VmHWM of /tmp/r1player and system MemAvailable/MemFree on the R1."""
+    """Reads live VmRSS/VmHWM of /tmp/koto and system MemAvailable/MemFree on the R1."""
     out = _adb_shell(
-        "p=$(pidof r1player | awk '{print $1}'); "
+        "p=$(pidof koto | awk '{print $1}'); "
         "if [ -n \"$p\" ]; then grep -E '^(VmRSS|VmHWM):' /proc/$p/status 2>/dev/null; fi; "
         "grep -E '^(MemAvailable|MemFree):' /proc/meminfo 2>/dev/null || true",
         check=False,
@@ -424,7 +424,7 @@ def _sample_memory() -> dict:
 
 
 def _start_instance(env_vars: Dict[str, str], files: Dict[str, str], work_dir: Path):
-    """Starts a fresh isolated /tmp/r1player instance and waits for startup settle."""
+    """Starts a fresh isolated /tmp/koto instance and waits for startup settle."""
     _stop_players()
     _adb_shell(f"rm -rf {REMOTE_STATE} {REMOTE_LOG} {REMOTE_PROF} && mkdir -p {REMOTE_STATE}/eq")
 
@@ -437,12 +437,12 @@ def _start_instance(env_vars: Dict[str, str], files: Dict[str, str], work_dir: P
     env_prefix = " ".join(f"{k}={shlex.quote(v)}" for k, v in sorted(env_vars.items()))
     launch = (
         f"cd / && {{ {env_prefix} setsid nohup {REMOTE_BIN} > {REMOTE_LOG} 2>&1 < /dev/null & }}; "
-        f"sleep 1; pidof r1player >/dev/null && echo RUNNING || echo DEAD"
+        f"sleep 1; pidof koto >/dev/null && echo RUNNING || echo DEAD"
     )
     out = _adb_shell(launch).strip()
     if "RUNNING" not in out:
         log = _adb_shell(f"cat {REMOTE_LOG} 2>/dev/null || true")
-        raise RuntimeError(f"r1player failed to start:\n{log}")
+        raise RuntimeError(f"koto failed to start:\n{log}")
 
     wait_scan = env_vars.get("R1_NO_AUTOSCAN") != "1"
     deadline = time.monotonic() + 45.0
@@ -484,7 +484,7 @@ def _run_one(
     if profile_cpu:
         env["R1_PROFILE"] = REMOTE_PROF
 
-    print(f"  [{mode} r{round_idx}] starting fresh r1player ...", flush=True)
+    print(f"  [{mode} r{round_idx}] starting fresh koto ...", flush=True)
     _start_instance(env, files, out_dir)
 
     touch_env = f"R1_TOUCH_REPORT_US={touch_report_us} R1_TOUCH_SEED={seed}"
@@ -495,7 +495,7 @@ def _run_one(
     _adb_shell(f"{touch_env} {REMOTE_TOUCH} {REMOTE_SCENARIO} > {REMOTE_MARKS}", timeout=300)
 
     if profile_cpu:
-        _adb_shell("killall -USR2 r1player 2>/dev/null; sleep 1")
+        _adb_shell("killall -USR2 koto 2>/dev/null; sleep 1")
 
     # Wait >400 ms so fl_flush writes buffered framelog lines, sample live RAM, then SIGTERM.
     time.sleep(1.0)
@@ -523,8 +523,8 @@ def _run_one(
 def main():
     ap = argparse.ArgumentParser(description="Standardized on-device koto performance benchmark runner.")
     ap.add_argument("outdir", type=Path, help="output directory for logs, marks, meta.json, summary.json")
-    ap.add_argument("--binary", type=Path, default=REPO / "build/target/r1player", help="target r1player binary")
-    ap.add_argument("--host-binary", type=Path, default=REPO / "build/host/r1player", help="host r1player binary (for stress corpus)")
+    ap.add_argument("--binary", type=Path, default=REPO / "build/target/koto", help="target koto binary")
+    ap.add_argument("--host-binary", type=Path, default=REPO / "build/host/koto", help="host koto binary (for stress corpus)")
     ap.add_argument("--r1touch", type=Path, default=REPO / "build/target/r1touch", help="target r1touch binary")
     ap.add_argument("--scenario", default="session", help="scenario name (session, quick) or file path")
     ap.add_argument("--profile", choices=sorted(PROFILES), default="default", help="standardized settings profile")

@@ -280,7 +280,7 @@ fn track_id(ctx: &Ctx, f: &Frame) -> Option<String> {
 /// room, Some(Some(i)) to close stream i, None when the new one is a PREPARE (`open` false) and every stream is in
 /// use. The least recently used without handles goes first: a paused track's stream is not read, so its last use
 /// says nothing, and a PREPARE (a Quality pick, a shuffle) must never close it. An OPEN with both in use closes the
-/// least recently used; that stream's READs then answer offline (r1player pauses and opens it again).
+/// least recently used; that stream's READs then answer offline (koto pauses and opens it again).
 fn victim(streams: &[(u64, bool)], open: bool) -> Option<Option<usize>> {
     if streams.len() < MAX_STREAMS {
         return Some(None);
@@ -457,7 +457,7 @@ fn read(ctx: &Arc<Ctx>, f: Frame) {
             e.ready.borrow().clone().and_then(Result::ok)
         })
     };
-    // A handle we do not know (its stream closed under it by an OPEN): the source is lost, so r1player pauses and
+    // A handle we do not know (its stream closed under it by an OPEN): the source is lost, so koto pauses and
     // opens the track again at its place rather than skipping it.
     let Some(o) = o else {
         let _ = ctx.stream_out.send(proto::err(f.id, ErrCode::Offline.as_str(), "no such stream"));

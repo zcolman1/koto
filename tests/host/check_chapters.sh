@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Host check (needs `make host fixtures`): `r1player --chapters <file>` prints
+# Host check (needs `make host fixtures`): `koto --chapters <file>` prints
 # one "HH:MM:SS title" line per chapter and exits 0; a file without chapters
 # prints nothing and exits 0; a file that cannot be opened prints the decoder's
 # error on stderr and exits 1. Hermetic: reads build/fixtures only. Run from the
 # repo root.
 set -u
-bin=build/host/r1player
+bin=build/host/koto
 fix=build/fixtures
 tmp=$(mktemp -d /tmp/r1chapXXXXXX)
 trap 'rm -rf "$tmp"' EXIT

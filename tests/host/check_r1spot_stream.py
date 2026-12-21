@@ -119,7 +119,7 @@ check(time.monotonic() - t >= 0.19, "... after 200 ms")
 app(c.FAKE, "slow-read 0")
 
 check(stream(c.CLOSE, str(handle)) == (c.OK, b""), "CLOSE")
-# An unknown handle is a lost stream (r1player pauses and opens it again), not a bad request.
+# An unknown handle is a lost stream (koto pauses and opens it again), not a bad request.
 check(is_err(read(handle, 0, 10), b"offline"), "READ after CLOSE -> ERR offline")
 check(stream(c.CLOSE, str(handle)) == (c.OK, b""), "CLOSE again is OK")
 

@@ -615,7 +615,7 @@ static void save_book(bool stopped) {
 	b.played_at = now;
 	b.finished = app.book_ended || bookmark_finished(i, app.n, b.pos_ms, file_ms);
 	if (ep ? save_episode(ep, b.pos_ms, b.paused_at, now) : userdata_book_put(app.ud, app.book, &b)) ui_book_saved();
-	else fprintf(stderr, "r1player: cannot save the place in %s\n", app.book);
+	else fprintf(stderr, "koto: cannot save the place in %s\n", app.book);
 	if (app.book_ended) {
 		/* Finished: nothing to save until it plays again (from its start). */
 		app.book_ended = false;
@@ -740,7 +740,7 @@ static void save_state_file(bool wait) {
 		if (!place_only || !state_save_position(app.state_dir, s.index, s.paths[s.index], s.position_ms, s.volume)) {
 			bool saved = state_save(app.state_dir, &s);
 			app.saved_key = saved ? key : 0;
-			if (!saved) fprintf(stderr, "r1player: cannot save the state in %s\n", app.state_dir);
+			if (!saved) fprintf(stderr, "koto: cannot save the state in %s\n", app.state_dir);
 		}
 	}
 	if (compacted) state_queue_free(&live);
@@ -913,7 +913,7 @@ static void record_play(long index) {
 	if (!userdata_played(app.ud, rel, now, play_row(app.paths[index], now, &row) ? &row : NULL) &&
 		!app.play_log_failed) {
 		app.play_log_failed = true;
-		fprintf(stderr, "r1player: cannot record a play in user.db\n");
+		fprintf(stderr, "koto: cannot record a play in user.db\n");
 	}
 }
 
@@ -937,7 +937,7 @@ static void listen_flush(void) {
 	if (ok && ep && episode_row(ep, &row)) ok = userdata_episode_listened_add(app.ud, ep, ms);
 	if (!ok && !app.listen_log_failed) {
 		app.listen_log_failed = true;
-		fprintf(stderr, "r1player: cannot record listening time in user.db\n");
+		fprintf(stderr, "koto: cannot record listening time in user.db\n");
 	}
 }
 
@@ -1121,7 +1121,7 @@ static void handle_event(const engine_event_t *ev) {
 		int offset = volume_dsd_offset();
 		volume_set_dsd_offset(ev->dsd && !usbdac_on() && !btdac_on() ? app.dsd_gain : 0);
 		if (!app.on_bt && volume_dsd_offset() != offset && !volume_reapply())
-			printf("r1player: cannot set the hardware volume\n");
+			printf("koto: cannot set the hardware volume\n");
 		/* Authoritative for which track is current. */
 		app.track_index = ev->index;
 		app.track_ms = ev->duration_ms;
@@ -1268,7 +1268,7 @@ static void send_dsd_settings(void) {
 	if (dop && strcmp(dop, "0") == 0) {
 		engine_cmd_t c = {.type = CMD_SET_DOP, .value = 0};
 		if (engine_cmd(app.engine, &c)) printf("dsd: DoP off\n");
-		else fprintf(stderr, "r1player: dsd: cannot send R1_DOP\n");
+		else fprintf(stderr, "koto: dsd: cannot send R1_DOP\n");
 	}
 	const char *gain = getenv("R1_DSD_GAIN");
 	app.dsd_gain = 0;
@@ -1618,7 +1618,7 @@ static void act_sound_set(const ui_sound_t *in) {
 	if (now.dac_filter != was.dac_filter && jack) sound_output_jack();
 	if (now.high_gain != was.high_gain) {
 		apply_high_gain();
-		if (jack && !volume_reapply()) printf("r1player: cannot set the hardware volume\n");
+		if (jack && !volume_reapply()) printf("koto: cannot set the hardware volume\n");
 	}
 	if (now.max_volume < was.max_volume) cap_levels();
 	crossfade_sync();
@@ -2214,7 +2214,7 @@ static void act_book_mark(const char *key, bool finished) {
 		app.book_ended = false;
 	}
 	if (userdata_book_put(app.ud, key, &b)) ui_book_saved();
-	else fprintf(stderr, "r1player: cannot save the place in %s\n", key);
+	else fprintf(stderr, "koto: cannot save the place in %s\n", key);
 }
 
 /* An episode's hold sheet: Mark as played (played) or as unplayed, its place 0 either way. The episode loaded
@@ -2237,7 +2237,7 @@ static void act_episode_mark(int64_t id, bool played) {
 		if (app.ep.id == id) app.ep.played = played;
 	}
 	if (userdata_episode_set_played(app.ud, id, played, (int64_t)time(NULL))) ui_book_saved();
-	else fprintf(stderr, "r1player: cannot mark the episode %lld\n", (long long)id);
+	else fprintf(stderr, "koto: cannot mark the episode %lld\n", (long long)id);
 }
 
 /* ---- Now Playing and the Queue's actions ------------------------------------ */
@@ -2340,7 +2340,7 @@ static void act_cycle_repeat(void) {
 
 static void act_positions(bool fast) {
 	engine_cmd_t c = {.type = CMD_POSITION_EVENTS, .value = 1, .ms = fast ? POSITION_FAST_MS : POSITION_SLOW_MS};
-	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: cannot change the position events\n");
+	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot change the position events\n");
 }
 
 static size_t act_queue_count(void) {
@@ -2661,9 +2661,9 @@ static bool forget(const char *rel, bool library) {
 	size_t n = 0;
 	bool busy = !library;
 	bool ok = library && library_forget_prefix(app.lib, rel, &albums, &n, &busy);
-	if (!ok && !busy) fprintf(stderr, "r1player: the library could not forget %s (the next scan will)\n", rel);
+	if (!ok && !busy) fprintf(stderr, "koto: the library could not forget %s (the next scan will)\n", rel);
 	if (app.ud && !userdata_forget_prefix(app.ud, library_root(app.lib), rel, (const char *const *)albums, n))
-		fprintf(stderr, "r1player: user.db could not forget %s\n", rel);
+		fprintf(stderr, "koto: user.db could not forget %s\n", rel);
 	library_free_paths(albums, n);
 	return ok || !busy;
 }
@@ -2688,14 +2688,14 @@ void player_library_event(const lib_event_t *ev) {
 
 static void forget_later(const char *rel) {
 	if (fop.nforgets == FORGETS_MAX) { /* the oldest is left to the next scan */
-		fprintf(stderr, "r1player: the library could not forget %s (the next scan will)\n", fop.forgets[0]);
+		fprintf(stderr, "koto: the library could not forget %s (the next scan will)\n", fop.forgets[0]);
 		free(fop.forgets[0]);
 		memmove(fop.forgets, fop.forgets + 1, (FORGETS_MAX - 1) * sizeof *fop.forgets);
 		fop.nforgets--;
 	}
 	char *p = strdup(rel);
 	if (p) fop.forgets[fop.nforgets++] = p;
-	else fprintf(stderr, "r1player: the library could not forget %s (the next scan will)\n", rel);
+	else fprintf(stderr, "koto: the library could not forget %s (the next scan will)\n", rel);
 }
 
 /* A delete is done (what failed stays): the library and user.db forget what went, the queue drops it. r->path is
@@ -2771,7 +2771,7 @@ static bool card_path(const char *abs_path, char *out, size_t cap, const char *r
 	if (abs_path && app.lib && fileop_target(library_root(app.lib), abs_path, out, cap) &&
 		!fname_protected(library_root(app.lib), out))
 		return true;
-	fprintf(stderr, "r1player: refused %s: not a path under the library root, or under .koto\n",
+	fprintf(stderr, "koto: refused %s: not a path under the library root, or under .koto\n",
 			abs_path ? abs_path : "(null)");
 	ui_toast("%s", tr(refusal)); /* every caller passes a TR_MARK literal */
 	return false;
@@ -2828,7 +2828,7 @@ static bool repath_paths(char **paths, size_t n, const char *from, const char *t
 		if (len < fl || strncmp(paths[i], from, fl) != 0 || (paths[i][fl] != '\0' && paths[i][fl] != '/')) continue;
 		char *p = malloc(len - fl + tl + 1);
 		if (!p || !fs_repath(paths[i], from, to, p, len - fl + tl + 1)) {
-			fprintf(stderr, "r1player: out of memory to repath %s\n", paths[i]);
+			fprintf(stderr, "koto: out of memory to repath %s\n", paths[i]);
 			free(p);
 			continue;
 		}
@@ -2855,7 +2855,7 @@ static void queue_paths_moved(void *ctx, const char *from, const char *to) {
 		app.paths_gen++; /* strings were replaced: queue_key hashes again */
 		const char *prefixes[] = {from, to};
 		engine_cmd_t c = {.type = CMD_REPATH, .paths = prefixes, .n = 2};
-		if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: the engine's queue did not follow %s\n", to);
+		if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: the engine's queue did not follow %s\n", to);
 	}
 	if (any || book_moved) save_soon();
 }
@@ -3086,7 +3086,7 @@ static bool act_set_clock(const ui_clock_t *c) {
 	else clock_apply_tz(c->offset_min);
 	if (!clock_set_local(c->year, c->month, c->day, c->hour, c->minute)) {
 		clock_apply_saved(); /* nothing changed: Setup stays open */
-		fprintf(stderr, "r1player: cannot set the clock\n");
+		fprintf(stderr, "koto: cannot set the clock\n");
 		ui_toast(tr("Cannot set the clock"));
 		return false;
 	}
@@ -3095,7 +3095,7 @@ static bool act_set_clock(const ui_clock_t *c) {
 	prefs_set("clock.offset_min", v);
 	if (named) {
 		prefs_set("clock.zone", c->zone);
-		if (!clock_link_localtime(c->zone)) fprintf(stderr, "r1player: cannot link the localtime for %s\n", c->zone);
+		if (!clock_link_localtime(c->zone)) fprintf(stderr, "koto: cannot link the localtime for %s\n", c->zone);
 	} else {
 		prefs_set("clock.zone", ""); /* a fixed offset: no named zone */
 	}
@@ -3123,7 +3123,7 @@ static bool act_set_strip_articles(bool on) {
 	if (app.lib && library_scan_running(app.lib)) return false;
 	prefs_set("library.strip_articles", on ? "1" : "0");
 	lib_set_strip_articles(on);
-	if (app.lib && !library_scan_start(app.lib)) fprintf(stderr, "r1player: cannot start the library scan\n");
+	if (app.lib && !library_scan_start(app.lib)) fprintf(stderr, "koto: cannot start the library scan\n");
 	return true;
 }
 
@@ -3133,7 +3133,7 @@ static bool act_set_music_dir(const char *rel, bool rescan) {
 	char norm[LIB_DIR_MAX];
 	lib_music_dir(norm, sizeof norm);
 	prefs_set("library.music_dir", norm);
-	if (rescan && app.lib && !library_scan_start(app.lib)) fprintf(stderr, "r1player: cannot start the library scan\n");
+	if (rescan && app.lib && !library_scan_start(app.lib)) fprintf(stderr, "koto: cannot start the library scan\n");
 	return true;
 }
 
@@ -3143,7 +3143,7 @@ static bool act_set_books_dir(const char *rel, bool rescan) {
 	char norm[LIB_DIR_MAX];
 	lib_books_dir(norm, sizeof norm);
 	prefs_set("library.books_dir", norm);
-	if (rescan && app.lib && !library_scan_start(app.lib)) fprintf(stderr, "r1player: cannot start the library scan\n");
+	if (rescan && app.lib && !library_scan_start(app.lib)) fprintf(stderr, "koto: cannot start the library scan\n");
 	return true;
 }
 
@@ -3378,7 +3378,7 @@ bool player_release_wait(int timeout_ms) {
 	radio_paused(); /* nothing of a station runs through a suspend */
 	engine_cmd_t c = {.type = CMD_RELEASE};
 	if (!engine_cmd(app.engine, &c)) {
-		fprintf(stderr, "r1player: cannot release the output: the engine is busy\n");
+		fprintf(stderr, "koto: cannot release the output: the engine is busy\n");
 		return false;
 	}
 	uint64_t until = mono_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
@@ -3398,21 +3398,21 @@ bool player_release_wait(int timeout_ms) {
 		if (poll(&p, 1, (int)(until - now)) < 0 && errno != EINTR) break;
 	}
 	drain_events(); /* the rest of this drain, any save it asked for, and the report */
-	if (!answered) fprintf(stderr, "r1player: the engine did not answer the release in %d ms\n", timeout_ms);
+	if (!answered) fprintf(stderr, "koto: the engine did not answer the release in %d ms\n", timeout_ms);
 	return answered;
 }
 
 void player_release_for_dac(void) {
 	radio_paused();
 	engine_cmd_t c = {.type = CMD_RELEASE};
-	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: cannot release the output: the engine is busy\n");
+	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot release the output: the engine is busy\n");
 }
 
 /* Spotify's and the radio's: the helper went or stops, so the engine closes the track's stream (paused at the
  * place, playing or not); Play opens it again. */
 void player_release_source(void) {
 	engine_cmd_t c = {.type = CMD_RELEASE, .value = 1}; /* ambient plays on */
-	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: cannot release the track: the engine is busy\n");
+	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot release the track: the engine is busy\n");
 }
 
 const char *player_origin(void) {
@@ -3444,18 +3444,18 @@ void player_save_now(void) {
 	listen_flush();
 	save_state(true);
 	prefs_flush(); /* a failure is logged */
-	if (app.lib && !library_checkpoint(app.lib)) fprintf(stderr, "r1player: library.db: no checkpoint\n");
-	if (app.ud && !userdata_checkpoint(app.ud)) fprintf(stderr, "r1player: user.db: no checkpoint\n");
+	if (app.lib && !library_checkpoint(app.lib)) fprintf(stderr, "koto: library.db: no checkpoint\n");
+	if (app.ud && !userdata_checkpoint(app.ud)) fprintf(stderr, "koto: user.db: no checkpoint\n");
 }
 
 void player_pause(void) {
 	sb_play_t p = current_play();
 	bool station = radio_path(player_loaded_path());
 	if (app.start == UI_START_LOADING) {
-		if (!start_hold()) fprintf(stderr, "r1player: cannot pause: the engine is busy\n");
+		if (!start_hold()) fprintf(stderr, "koto: cannot pause: the engine is busy\n");
 	} else if (p == SB_PLAY_PLAYING || p == SB_PLAY_LOADING) {
 		engine_cmd_t c = {.type = CMD_PAUSE};
-		if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: cannot pause: the engine is busy\n");
+		if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot pause: the engine is busy\n");
 	}
 	if (station) radio_paused(); /* one connecting (the engine paused) stops too */
 }
@@ -3545,7 +3545,7 @@ void player_output(bool bt, const char *addr, uint32_t sink_rate) {
 	ambient_volume_changed(); /* the music's volume is now the other output's */
 	if (!bt && jack_free()) sound_output_jack();
 	engine_cmd_t c = {.type = CMD_REOPEN};
-	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "r1player: cannot move the output: the engine is busy\n");
+	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot move the output: the engine is busy\n");
 	show_now_playing(); /* bit-perfect does not apply on Bluetooth */
 }
 
@@ -3660,7 +3660,7 @@ bool player_pause_for_sleep(void) {
 		listen_take(&app.listen, wall_ms(), &kind);
 	}
 	if (sent) return true;
-	fprintf(stderr, "r1player: sleep: cannot pause: the engine is busy\n");
+	fprintf(stderr, "koto: sleep: cannot pause: the engine is busy\n");
 	return false;
 }
 
@@ -3701,7 +3701,7 @@ void player_load_state(const char *state_dir) {
 	app_state_t *saved = &app.loaded; /* kept for the whole run */
 	bool have_state = state_load(app.state_dir, saved);
 	app.saved_key = have_state ? state_queue_key(saved) : 0;
-	if (!state_writer_start()) printf("r1player: the place is saved on the UI thread\n");
+	if (!state_writer_start()) printf("koto: the place is saved on the UI thread\n");
 	app.volume = have_state ? saved->volume : START_VOLUME;
 	if (app.volume > sound_max_volume()) app.volume = sound_max_volume(); /* saved by player_restore */
 	if (have_state) {
@@ -3729,7 +3729,7 @@ void player_load_state(const char *state_dir) {
 		app.paths_gen++;
 		app.n = saved->n;
 	}
-	printf("r1player: queue %s (%zu files), pcm %s\n", app.folder, app.n, pcm);
+	printf("koto: queue %s (%zu files), pcm %s\n", app.folder, app.n, pcm);
 	fflush(stdout);
 }
 
@@ -3768,7 +3768,7 @@ bool player_start_engine(loop_t *loop) {
 	eqstore_set_hooks(&(eqstore_hooks_t){.save_failed = eq_save_failed});
 	eqstore_init(app.state_dir); /* the active setting is in the first send */
 	if (!app.loop || !app.engine) {
-		fprintf(stderr, "r1player: cannot start the engine\n");
+		fprintf(stderr, "koto: cannot start the engine\n");
 		return false;
 	}
 	sound_send_dsp(100); /* before the restore below, or any play; a book's speed follows (book_queued) */
@@ -3776,7 +3776,7 @@ bool player_start_engine(loop_t *loop) {
 	send_dsd_settings();
 	apply_high_gain(); /* the DAC modes start off: the jack's */
 	sound_output_jack();
-	if (!volume_set(app.volume)) printf("r1player: cannot set the hardware volume\n");
+	if (!volume_set(app.volume)) printf("koto: cannot set the hardware volume\n");
 	return true;
 }
 
@@ -3787,7 +3787,7 @@ void player_attach(library_t *lib, userdata_t *ud) {
 		/* No card means no queue (step 5b, decision 3): nothing is restored and the mini
 		 * player stays empty, while every save writes the loaded state back with the
 		 * volume of now (state_pick: this run never queues anything). */
-		printf("r1player: no card: the saved queue (%zu files) is kept, not restored\n", app.n);
+		printf("koto: no card: the saved queue (%zu files) is kept, not restored\n", app.n);
 		app.restore = false;
 		app.paths = NULL;
 		app.paths_gen++;
@@ -3857,7 +3857,7 @@ void player_restore(void) {
 			if (app.book[0]) book_queued();
 			crossfade_sync();
 		} else {
-			fprintf(stderr, "r1player: cannot restore the saved queue\n");
+			fprintf(stderr, "koto: cannot restore the saved queue\n");
 		}
 	}
 

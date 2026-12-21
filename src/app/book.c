@@ -224,13 +224,13 @@ static void build(void) {
 			files[i].fallback = fallback[i];
 			if (!b.episode) read_marks(paths[i], &files[i], &ms[i], &titles[i]);
 		}
-		if (!chapters_build(&b.ch, files, n)) fprintf(stderr, "r1player: book: no memory for the chapters\n");
+		if (!chapters_build(&b.ch, files, n)) fprintf(stderr, "koto: book: no memory for the chapters\n");
 		for (size_t i = 0; i < n; i++) {
 			free(ms[i]);
 			free(titles[i]);
 		}
 	} else {
-		fprintf(stderr, "r1player: book: no memory for the chapters\n");
+		fprintf(stderr, "koto: book: no memory for the chapters\n");
 	}
 	free(files);
 	free(fallback);
@@ -284,7 +284,7 @@ static void bookmark_row(void *ctx, const ud_bookmark_t *row) {
 	(void)ctx;
 	size_t file = bookmark_file(row->file);
 	if (file != SIZE_MAX && !bookmarks_append(row->id, file, row->pos_ms, row->added))
-		fprintf(stderr, "r1player: book: no memory for a bookmark\n");
+		fprintf(stderr, "koto: book: no memory for a bookmark\n");
 }
 
 /* Reads the queue's bookmarks (rows of files no longer in the book are skipped, and stay in user.db); an episode's
@@ -297,7 +297,7 @@ static void bookmarks_load(void) {
 	free(ep);
 	if (stranger) return;
 	if (ud && !userdata_bookmark_each(ud, b.key, bookmark_row, NULL))
-		fprintf(stderr, "r1player: cannot read the bookmarks\n");
+		fprintf(stderr, "koto: cannot read the bookmarks\n");
 	bookmarks_sort();
 }
 
@@ -598,7 +598,7 @@ void book_set_speed(int x100, bool save) {
 		userdata_t *ud = ui_userdata();
 		int64_t show = queued_show();
 		if (show && (!ud || !userdata_show_set_speed(ud, show, v)))
-			fprintf(stderr, "r1player: cannot save the show's speed\n");
+			fprintf(stderr, "koto: cannot save the show's speed\n");
 	} else if (save) {
 		char text[8];
 		snprintf(text, sizeof text, "%d", v);

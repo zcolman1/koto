@@ -91,7 +91,7 @@ int bts_battery(int bluez, int hfp, int aap);
 int bts_hfp_level(unsigned v);
 /* An AT command (no "\r") from headphones over HFP, as bluealsa hands it to
  * RFCOMM1.Open's fd: it hands on every command and answers only its own. The
- * answer r1player owes ("\r\nOK\r\n", "\r\nERROR\r\n" as bluealsa gives
+ * answer koto owes ("\r\nOK\r\n", "\r\nERROR\r\n" as bluealsa gives
  * with no handler), or NULL when bluealsa answers. AT+BIEV=2,<n> (an HF
  * indicator: the battery, 0-100) sets *battery. */
 const char *bts_at_answer(const char *cmd, int *battery);

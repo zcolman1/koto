@@ -55,7 +55,7 @@ static bool send(void) {
 	}
 	recapsnd_window(rs.duration_ms, &a.start_ms, &a.length_ms);
 	if (!engine_set_ambient(rs.engine, &a)) {
-		fprintf(stderr, "r1player: recap sound: the engine is busy\n");
+		fprintf(stderr, "koto: recap sound: the engine is busy\n");
 		return false;
 	}
 	printf("recap sound: %s from %u ms\n", rel, (unsigned)a.start_ms);
@@ -67,7 +67,7 @@ static bool send(void) {
 static void off(uint32_t fade_ms, bool at_once) {
 	engine_ambient_t a = {.kind = AMB_OFF, .at_once = at_once, .fade_ms = at_once ? 0 : fade_ms};
 	if (!rs.engine || !engine_set_ambient(rs.engine, &a)) {
-		if (rs.engine) fprintf(stderr, "r1player: recap sound: the engine is busy\n");
+		if (rs.engine) fprintf(stderr, "koto: recap sound: the engine is busy\n");
 		return;
 	}
 	printf("recap sound: off%s\n", at_once ? " at once" : "");

@@ -2660,7 +2660,7 @@ static bool stop_process(const char *name) {
 	return stop_process_within(name, STOP_GRACE_MS);
 }
 
-/* A daemon (child_detach): an r1player re-exec leaves it running, to be reused. */
+/* A daemon (child_detach): a koto re-exec leaves it running, to be reused. */
 static bool spawn_detached(const char *const argv[]) {
 	if (!child_detach(argv)) {
 		fprintf(stderr, "btstack: cannot start %s: %s\n", argv[0], strerror(errno));

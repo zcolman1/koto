@@ -1,6 +1,6 @@
 //! The upload session: the offer, tokens, per-file state, the idle timeout and cancel.
 //!
-//! One offer or session at a time (`Ctx`). An offer is an OFFER frame to r1player whose reply (OK with the folder
+//! One offer or session at a time (`Ctx`). An offer is an OFFER frame to koto whose reply (OK with the folder
 //! and what to do with a file that exists, or ERR) arrives through `Ctx::frame`; a sender that gives up while it
 //! waits gets LS_GONE. An accepted offer becomes a `Session`: a token per file (with Skip, none for a file whose
 //! name exists; none at all is a 204 and DONE at once), files written to `.<name>.part` and renamed when complete
@@ -114,7 +114,7 @@ impl Ctx {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A frame from r1player: HELLO, the reply to an OFFER, or CANCEL.
+    /// A frame from koto: HELLO, the reply to an OFFER, or CANCEL.
     pub fn frame(&self, f: Frame) {
         match f.ty {
             wire::LS_HELLO => self.send(wire::ok(f.id, proto::VERSION)),
@@ -138,7 +138,7 @@ impl Ctx {
         }
     }
 
-    /// r1player has gone (the channel closed): a running session ends as cancelled. Waits up to `limit` for its
+    /// koto has gone (the channel closed): a running session ends as cancelled. Waits up to `limit` for its
     /// uploads to delete their parts (blocking); whether they did.
     pub fn close(&self, limit: Duration) -> bool {
         let s = match &self.lock().state {
@@ -156,7 +156,7 @@ impl Ctx {
         true
     }
 
-    /// A peer was heard (it registered, or announced itself): r1player hears of a new one or a new alias only, and
+    /// A peer was heard (it registered, or announced itself): koto hears of a new one or a new alias only, and
     /// of only so many in a row (it logs them).
     pub fn peer(&self, fingerprint: &str, alias: &str) {
         let tell = self.peers.lock().unwrap_or_else(|e| e.into_inner()).tell(Instant::now(), fingerprint, alias);
@@ -196,7 +196,7 @@ impl Ctx {
         true
     }
 
-    /// `prepare-upload`: asks r1player and waits for the answer; the session and its tokens when accepted, None
+    /// `prepare-upload`: asks koto and waits for the answer; the session and its tokens when accepted, None
     /// when every file exists and is skipped (204: nothing to send; DONE has gone out).
     pub async fn prepare(&self, peer: IpAddr, mut p: PrepareUpload) -> Result<Option<PrepareResponse>, StatusCode> {
         if p.files.is_empty() {

@@ -124,7 +124,7 @@ static sleep_queue_t queue_now(void) {
 /* ---- the volume ------------------------------------------------------------- */
 
 static void fade_to(int permille) {
-	if (!player_set_fade(permille)) fprintf(stderr, "r1player: sleep: cannot set the hardware volume\n");
+	if (!player_set_fade(permille)) fprintf(stderr, "koto: sleep: cannot set the hardware volume\n");
 	s.fade_at = permille;
 }
 

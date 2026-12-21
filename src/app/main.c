@@ -1,11 +1,11 @@
-/* r1player: the library browser (Home, mini player), the hardware keys and the
+/* koto: the library browser (Home, mini player), the hardware keys and the
  * engine, driving ALSA. The queue, track, position, shuffle and volume are
  * saved and come back (paused) at the next start; each audiobook's place is
  * kept in user.db, beside the library database.
- *   r1player                     the saved queue, else none
- *   r1player --describe-output   print what the sound card accepts, then exit
- *   r1player --chapters <file>   print the file's chapters as "HH:MM:SS title", then exit
- *   r1player --scan              index the library once, print what changed and the counts, then exit
+ *   koto                     the saved queue, else none
+ *   koto --describe-output   print what the sound card accepts, then exit
+ *   koto --chapters <file>   print the file's chapters as "HH:MM:SS title", then exit
+ *   koto --scan              index the library once, print what changed and the counts, then exit
  * Library root: R1_LIBRARY_ROOT, database R1_LIBRARY_DB.
  * DSP settings: R1_DSP, in dsp_settings_parse's text form (neutral if unset); its speed is the
  * queue's (book.speed for a book, else 1).
@@ -173,7 +173,7 @@ static int print_chapters(const char *path) {
 	audio_format_t fmt;
 	decoder_t *d = decoder_open(path, &fmt, err, sizeof err);
 	if (!d) {
-		fprintf(stderr, "r1player: %s: %s\n", path, err[0] ? err : "cannot open");
+		fprintf(stderr, "koto: %s: %s\n", path, err[0] ? err : "cannot open");
 		return 1;
 	}
 	int rc = 0;
@@ -188,7 +188,7 @@ static int print_chapters(const char *path) {
 				printf("%02llu:%02llu:%02llu %s\n", s / 3600, s / 60 % 60, s % 60, title[i]);
 			}
 		} else {
-			fprintf(stderr, "r1player: out of memory\n");
+			fprintf(stderr, "koto: out of memory\n");
 			rc = 1;
 		}
 		free(start);
@@ -258,18 +258,18 @@ static int scan_library(void) {
 	char db_buf[1024];
 	library_paths(&root, db_buf, sizeof db_buf, &db);
 	if (!root_is_mounted(root)) {
-		fprintf(stderr, "r1player: %s is not a mount point, no card\n", root);
+		fprintf(stderr, "koto: %s is not a mount point, no card\n", root);
 		return 1;
 	}
 	card_folder_move(root);
 	char err[256] = "";
 	library_t *l = library_open(root, db, err, sizeof err);
 	if (!l) {
-		fprintf(stderr, "r1player: %s\n", err);
+		fprintf(stderr, "koto: %s\n", err);
 		return 1;
 	}
 	if (!library_scan_start(l)) {
-		fprintf(stderr, "r1player: cannot start the scan\n");
+		fprintf(stderr, "koto: cannot start the scan\n");
 		library_close(l);
 		return 1;
 	}
@@ -287,7 +287,7 @@ static int scan_library(void) {
 		printf("albums %zu artists %zu tracks %zu books %zu\n", c.albums, c.artists, c.tracks, c.books);
 		rc = 0;
 	} else {
-		fprintf(stderr, "r1player: scan failed: %s\n", ev.type == LIB_SCAN_FAILED ? ev.message : "no answer");
+		fprintf(stderr, "koto: scan failed: %s\n", ev.type == LIB_SCAN_FAILED ? ev.message : "no answer");
 	}
 	library_close(l);
 	return rc;
@@ -307,7 +307,7 @@ int main(int argc, char **argv) {
 	if (argc > 1 && strcmp(argv[1], "--scan") == 0) return scan_library();
 	if (argc > 1 && strcmp(argv[1], "--chapters") == 0) {
 		if (argc < 3) {
-			fprintf(stderr, "usage: r1player --chapters <file>\n");
+			fprintf(stderr, "usage: koto --chapters <file>\n");
 			return 1;
 		}
 		return print_chapters(argv[2]);
@@ -319,7 +319,7 @@ int main(int argc, char **argv) {
 		return n < 0 ? 1 : 0;
 	}
 	if (argc > 1) {
-		fprintf(stderr, "usage: r1player [--scan | --chapters <file> | --describe-output]\n");
+		fprintf(stderr, "usage: koto [--scan | --chapters <file> | --describe-output]\n");
 		return 1;
 	}
 	/* Charging back on first, before anything that can fail: a crash or a forced power off in the USB
@@ -343,7 +343,7 @@ int main(int argc, char **argv) {
 		struct stat st;
 		snprintf(flag, sizeof flag, "%s/crash-test", state_dir);
 		if (stat(flag, &st) == 0) {
-			fprintf(stderr, "r1player: crash-test flag, exiting\n");
+			fprintf(stderr, "koto: crash-test flag, exiting\n");
 			return 1;
 		}
 	}
@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
 	prof_start(); /* R1_PROFILE only */
 	lv_display_t *disp = display_create();
 	if (!disp) {
-		fprintf(stderr, "r1player: cannot create the display\n");
+		fprintf(stderr, "koto: cannot create the display\n");
 		return 1;
 	}
 	alive_start(disp);
@@ -400,7 +400,7 @@ int main(int argc, char **argv) {
 		printf("library: %s is not a mount point, no card\n", root);
 		system_card_failed(tr("Not a mount point"));
 	} else if ((card_folder_move(root), !(lib = library_open(root, db, err, sizeof err)))) {
-		fprintf(stderr, "r1player: library: %s\n", err);
+		fprintf(stderr, "koto: library: %s\n", err);
 		system_card_failed(err);
 	}
 	/* user.db beside the database, and only with a library: never on the
@@ -410,7 +410,7 @@ int main(int argc, char **argv) {
 	if (lib) {
 		char ud_dir[1024];
 		dir_of(db, ud_dir, sizeof ud_dir);
-		if (!(ud = userdata_open_how(ud_dir, &ud_how))) fprintf(stderr, "r1player: cannot open user.db in %s\n", ud_dir);
+		if (!(ud = userdata_open_how(ud_dir, &ud_how))) fprintf(stderr, "koto: cannot open user.db in %s\n", ud_dir);
 	}
 	player_attach(lib, ud);
 	ui_create(lib, ud, player_ui_actions());
@@ -444,7 +444,7 @@ int main(int argc, char **argv) {
 		lastfm_start(ud, lib);
 		radio_start(loop, ud, pdir); /* logos beside the podcasts' covers */
 	}
-	if (!duties_start(loop)) printf("r1player: the device duties run without their timer\n");
+	if (!duties_start(loop)) printf("koto: the device duties run without their timer\n");
 	system_start(loop); /* the card page, the USB cable now */
 	prefs_defer(state_writer_prefs); /* a tap's setting is written by the state's thread from here to the loop's end */
 

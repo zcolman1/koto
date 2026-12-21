@@ -5,7 +5,7 @@
 # rewritten in place at a fixed width. Run from the repo root.
 set -u
 export SDL_VIDEODRIVER=dummy
-bin=build/host/r1player
+bin=build/host/koto
 tmp=$(mktemp -d /tmp/r1aliveXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 fail=0

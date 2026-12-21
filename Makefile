@@ -1,6 +1,6 @@
-# r1player build.
-#   make host        SDL build for the PC:     build/host/{r1probe,r1player,evrate}
-#   make target      MIPS build for the R1:    build/target/{r1probe,r1player,evrate} (+ check-abi)
+# koto build.
+#   make host        SDL build for the PC:     build/host/{r1probe,koto,evrate}
+#   make target      MIPS build for the R1:    build/target/{r1probe,koto,evrate} (+ check-abi)
 #   make test        host unit tests with ASan/UBSan (generates the fixtures first) and the Rust helpers' cargo tests;
 #                    build/test/unit_tests <suite>... runs only the named suites (test_main.c)
 #   make check       everything make test runs + every tests/host check, in parallel (tools/check.sh): the
@@ -168,8 +168,8 @@ TEST_LVGL_OBJS := $(LVGL_SRCS:%.c=build/test/%.o)
 # The names koto's helper binary runs under (below).
 HELPERS := r1spot r1tidal r1send r1net
 .PHONY: pot host target test check check-abi check-sonic32 clean prune-cargo sysroot fixtures image
-host: build/host/r1probe build/host/r1player build/host/evrate $(HELPERS:%=build/host/%)
-target: build/target/r1probe build/target/r1player build/target/evrate $(HELPERS:%=build/target/%) check-abi
+host: build/host/r1probe build/host/koto build/host/evrate $(HELPERS:%=build/host/%)
+target: build/target/r1probe build/target/koto build/target/evrate $(HELPERS:%=build/target/%) check-abi
 test: build/test/unit_tests fixtures
 	./build/test/unit_tests
 	$(CARGO_HOST) test --manifest-path spotify/Cargo.toml --target-dir build/cargo-host
@@ -297,7 +297,7 @@ $(JPEG_SRCS:%.c=build/host/%.o): HOST_CFLAGS := $(filter-out $(NO_WARN),$(HOST_C
 $(PNG_SRCS:%.c=build/host/%.o): HOST_CFLAGS := $(filter-out $(NO_WARN),$(HOST_CFLAGS)) $(PNG_FLAGS) $(PNG_HOST_QUIET)
 $(ALAC_SRCS:%.c=build/host/%.o): HOST_CFLAGS := $(filter-out $(NO_WARN),$(HOST_CFLAGS)) $(ALAC_QUIET)
 
-build/host/r1player: $(HOST_APP_OBJS) build/host/liblvgl.a
+build/host/koto: $(HOST_APP_OBJS) build/host/liblvgl.a
 	$(HOST_CC) -o $@ $^ $(HOST_LDLIBS) $(HOST_ALSA_LDLIBS) $(HOST_FDK_LDLIBS) $(HOST_OPUS_LDLIBS) $(HOST_DBUS_LDLIBS)
 
 # --- target -----------------------------------------------------------------
@@ -333,7 +333,7 @@ build/target/r1probe: $(TARGET_PROBE_OBJS) build/target/liblvgl.a
 	$(TARGET_STRIP) $@
 
 # -z now: every library function is looked up at start, so never in a child_start child, which runs in koto's memory.
-build/target/r1player: $(TARGET_APP_OBJS) build/target/liblvgl.a
+build/target/koto: $(TARGET_APP_OBJS) build/target/liblvgl.a
 	$(TARGET_CC) $(TARGET_LDFLAGS) -Wl,-z,now -o $@ $^ $(TARGET_OPUS_LDLIBS) $(TARGET_ALSA_LDLIBS) $(TARGET_FDK_LDLIBS) $(TARGET_DBUS_LDLIBS)
 	$(TARGET_STRIP) $@
 
@@ -404,9 +404,9 @@ build/target/ueventlog: build/target/src/tools/ueventlog.o build/target/src/devi
 	$(TARGET_STRIP) $@
 	READELF=$(TARGET_READELF) tools/check_glibc.sh $@ $(DEVICE_GLIBC)
 
-check-abi: build/target/r1probe build/target/r1player build/target/evrate build/target/r1helper
+check-abi: build/target/r1probe build/target/koto build/target/evrate build/target/r1helper
 	READELF=$(TARGET_READELF) tools/check_glibc.sh build/target/r1probe $(DEVICE_GLIBC)
-	READELF=$(TARGET_READELF) tools/check_glibc.sh build/target/r1player $(DEVICE_GLIBC)
+	READELF=$(TARGET_READELF) tools/check_glibc.sh build/target/koto $(DEVICE_GLIBC)
 	READELF=$(TARGET_READELF) tools/check_glibc.sh build/target/evrate $(DEVICE_GLIBC)
 	READELF=$(TARGET_READELF) tools/check_glibc.sh build/target/r1helper $(DEVICE_GLIBC)
 
@@ -468,7 +468,7 @@ check-sonic32: build/sonic32/native build/sonic32/m32
 	cmp build/sonic32/native.raw build/sonic32/m32.raw
 	@echo "check-sonic32: ok ($$(wc -c <build/sonic32/native.raw) bytes identical)"
 
-# The firmware image: stock + koto (build/target/r1player as /usr/bin/koto). R1_STOCK_UPT is HiBy's r1.upt, version 2.0
+# The firmware image: stock + koto (build/target/koto as /usr/bin/koto). R1_STOCK_UPT is HiBy's r1.upt, version 2.0
 # (the touch driver and bluealsa patchers refuse any other).
 # The rebuilt libfdk-aac replaces the stock one, so first: it is the clz build
 # (make sysroot's stamp), it defines every symbol the stock one does under the
@@ -510,11 +510,11 @@ endif
 		{ echo "image: $(FDK_LIB) is not the clz build (run make sysroot)" >&2; exit 1; }
 	CROSS=$(CROSS) tools/check_fdk_abi.sh build/fdk-stock/libfdk-aac.so.2.0.1 $(FDK_LIB)
 	READELF=$(TARGET_READELF) tools/check_glibc.sh $(FDK_LIB) $(DEVICE_GLIBC)
-	python3 tools/packer/pack.py --stock $(R1_STOCK_UPT) --out build/r1player.upt \
+	python3 tools/packer/pack.py --stock $(R1_STOCK_UPT) --out build/koto.upt \
 		--overlay tools/packer/overlays/r1player \
 		--keep-stock etc/init.d/S80_bt_init:$(STOCK_BT_INIT) \
 		$(addprefix --drop ,$(STOCK_DROP)) \
-		--stage-binary build/target/r1player:usr/bin/koto \
+		--stage-binary build/target/koto:usr/bin/koto \
 		--stage-binary build/target/r1helper:usr/bin/r1helper \
 		--stage-binary $(FDK_LIB):usr/lib/libfdk-aac.so.2.0.1 \
 		--stage-binary $(TOUCH_KO):module_driver/cst8xx_touch.ko \

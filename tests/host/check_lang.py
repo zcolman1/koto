@@ -27,7 +27,7 @@ import sys
 import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 FIXTURES = REPO / "build/fixtures/lib"
 
 BRANDS = ("Wi-Fi Wi Fi Bluetooth Last.fm Spotify TIDAL LocalSend USB DAC EQ koto R1 ADB AAC LDAC SBC aptX FLAC MP3 ALAC "

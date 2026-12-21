@@ -196,9 +196,9 @@ void sound_send_dsp(int speed_x100) {
 	int n = dsp_settings_format(&s, NULL, 0);
 	char *text = n >= 0 ? malloc((size_t)n + 1) : NULL;
 	if (!text || dsp_settings_format(&s, text, (size_t)n + 1) != n) {
-		fprintf(stderr, "r1player: dsp: cannot format the settings; the engine keeps those it has\n");
+		fprintf(stderr, "koto: dsp: cannot format the settings; the engine keeps those it has\n");
 	} else if (!send(&s)) {
-		fprintf(stderr, "r1player: dsp: cannot send the settings; the engine keeps those it has\n");
+		fprintf(stderr, "koto: dsp: cannot send the settings; the engine keeps those it has\n");
 	} else {
 		printf("dsp: %s\n", text);
 	}

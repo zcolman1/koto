@@ -291,7 +291,7 @@ async fn do_cover(ctx: &Arc<Ctx>, id: &str) -> Result<Vec<u8>, Failure> {
         return Err((ErrCode::BadRequest, "image id".into()));
     }
     if let Some(dir) = &ctx.fake {
-        // Host checks count these (r1player logs only a COVER that fails).
+        // Host checks count these (koto logs only a COVER that fails).
         log::warn!("cover {id}");
         fake_account::check(ctx).map_err(|c| (c, String::new()))?;
         return std::fs::read(dir.join("covers/c600.jpg")).map_err(|e| (ErrCode::Server, e.to_string()));

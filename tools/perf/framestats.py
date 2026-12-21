@@ -2,7 +2,7 @@
 """Frame-log stats per scenario segment.
 
 CLI:
-    framestats.py <r1player.log> <marks.txt> [label] [--json <out.json>]
+    framestats.py <koto.log> <marks.txt> [label] [--json <out.json>]
 
 Parses all R1_FRAMELOG=1 telemetry lines:
   - F: frame interval, before-render, render, pan, press state
@@ -524,7 +524,7 @@ def aggregate_runs(runs: List[dict]) -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="Compute frame-log statistics per scenario segment.")
-    ap.add_argument("log", help="path to r1player log containing R1_FRAMELOG=1 output")
+    ap.add_argument("log", help="path to koto log containing R1_FRAMELOG=1 output")
     ap.add_argument("marks", help="path to r1touch marks output")
     ap.add_argument("label", nargs="?", default="", help="optional row prefix label")
     ap.add_argument("--json", dest="json_out", help="write full structured JSON stats to this file")

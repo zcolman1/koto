@@ -215,7 +215,7 @@ static bool tell_fade(bool at_once, uint32_t fade_ms) {
 		}
 		return true;
 	}
-	fprintf(stderr, "r1player: ambient: the engine is busy\n");
+	fprintf(stderr, "koto: ambient: the engine is busy\n");
 	return false;
 }
 

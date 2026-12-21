@@ -868,7 +868,7 @@ bool duties_start(loop_t *loop) {
 		if (d.ufd >= 0) close(d.ufd);
 		d.ufd = -1;
 	}
-	if (!keys_open(loop, on_key, NULL)) printf("r1player: no key devices opened\n");
+	if (!keys_open(loop, on_key, NULL)) printf("koto: no key devices opened\n");
 	d.started = true;
 
 #if defined(R1_TARGET)

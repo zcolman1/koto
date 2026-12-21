@@ -6,14 +6,14 @@ folder: on the card, no part left, a rescan started), skip (a file already on th
 Skip on the sheet: only the new file gets a token and the old one is untouched), decline (403), cancel mid-upload (parts gone), the sender gone
 before an answer (the sheet closes, a late Accept finds nothing), the sender gone just as Accept went out (a stub
 helper: the session ends as the sender's cancel), the helper lost mid-transfer (a stub: the result counts the files
-received, not those settled), the page's lines (a stub: "1 file", no name before the first PROGRESS), r1player
+received, not those settled), the page's lines (a stub: "1 file", no name before the first PROGRESS), koto
 quitting mid-upload (r1send deletes the part before it exits), and leaving the page mid-transfer and coming back
 (the same session, one helper, which stops once the page is hidden after the end), the screen off with the page
 open and idle (the helper stops, standby follows, the wake starts it again), the screen off with an offer
 unanswered (a stub: the helper stops, the offer goes) and the screen off mid-transfer (kept until the end, then
 stopped; the result shows at the wake). No pixel assertions.
 
-Run from the repo root after `make host` (build/host/r1player and build/host/r1send). Each case runs in a rig of
+Run from the repo root after `make host` (build/host/koto and build/host/r1send). Each case runs in a rig of
 its own (state directory, card, port), side by side; `check_localsend.py case_accept ...` runs only those named.
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +31,7 @@ import time
 import urllib.parse
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 HELPER = REPO / "build/host/r1send"
 API = "/api/localsend/v2"
 INFO = {"alias": "Pixel 8", "version": "2.1", "deviceModel": "Pixel", "deviceType": "mobile", "fingerprint": "x",
@@ -52,7 +52,7 @@ def parts(root):
 
 
 class Rig:
-    """One case's state directory, card and port, and the r1player run with a sender beside it."""
+    """One case's state directory, card and port, and the koto run with a sender beside it."""
 
     def __init__(self, base):
         self.base = base
@@ -124,7 +124,7 @@ class Rig:
             c.close()
 
     def run(self, script, sender):
-        """Runs r1player on the script while sender(rig) runs in a thread; (log, sender's result)."""
+        """Runs koto on the script while sender(rig) runs in a thread; (log, sender's result)."""
         path = self.state / "verify.txt"
         path.write_text("\n".join(["wait 400", *script, "quit"]) + "\n")
         result, error = {}, []
@@ -147,7 +147,7 @@ class Rig:
         return log, result.get("v")
 
     def run_streamed(self, script, sender):
-        """Like run, but r1player's output is read line by line as it comes; sender(rig, seen) gets seen(text, secs),
+        """Like run, but koto's output is read line by line as it comes; sender(rig, seen) gets seen(text, secs),
         which waits for a line containing text (AssertionError if it never shows up)."""
         path = self.state / "verify.txt"
         path.write_text("\n".join(["wait 400", *script, "quit"]) + "\n")
@@ -160,7 +160,7 @@ class Rig:
                 while not any(text in ln for ln in lines):
                     left = end - time.monotonic()
                     if left <= 0:
-                        raise AssertionError(f"never saw {text!r} in r1player's output")
+                        raise AssertionError(f"never saw {text!r} in koto's output")
                     cond.wait(left)
 
         p = subprocess.Popen([str(BIN)], env=dict(self.env, R1_VERIFY=str(path)), text=True, stdout=subprocess.PIPE,
@@ -312,11 +312,11 @@ def case_quit_mid_upload(rig):
     log, status = rig.run([*OPEN, "sheettap Accept", "lswait receiving 5000", "wait 1200"], sender)  # then quit
     assert seen, "no part while the upload ran"
     assert status != 200, status
-    assert not parts(rig.card), parts(rig.card)  # r1player waits for the helper to exit
+    assert not parts(rig.card), parts(rig.card)  # koto waits for the helper to exit
 
 
 # A helper that offers two files (once: a restarted one only waits) and answers the Accept as R1_STUB says: "gone"
-# is GONE, the order r1player sees when the sender goes just as the Accept is sent (r1send says GONE, then reads the
+# is GONE, the order koto sees when the sender goes just as the Accept is sent (r1send says GONE, then reads the
 # OK); "lost" is a PROGRESS of one file settled but none received, then the helper's exit; "quiet" offers one file
 # and says nothing more.
 STUB = r"""#!/usr/bin/env python3

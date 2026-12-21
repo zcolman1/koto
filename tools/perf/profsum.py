@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sum R1_PROFILE samples by function: profsum.py <unstripped r1player> <prof.txt> [top]
+"""Sum R1_PROFILE samples by function: profsum.py <unstripped koto> <prof.txt> [top]
 Phases (prof.h): 0 other UI work, 1 before render (input, anims, layout), 2 render, 3 pan."""
 import sys, bisect, subprocess, collections
 nm = sys.argv[3] if False else None

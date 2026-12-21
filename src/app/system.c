@@ -611,7 +611,7 @@ static void close_on_exec_all(void) {
  * the R1 reboots. False: it failed, and the reason is kept for the next start. */
 /* log is the English line for the log; shown the translated reason the next start toasts. */
 static void update_failed(const char *log, const char *shown) {
-	printf("r1player: %s\n", log);
+	printf("koto: %s\n", log);
 	char path[600];
 	snprintf(path, sizeof path, "%s/update-error", state_dir);
 	FILE *f = fopen(path, "w");
@@ -641,9 +641,9 @@ bool system_power(bool reboot) {
 	char path[600];
 	stopping_path(path, sizeof path);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0) fprintf(stderr, "r1player: cannot write %s: %s\n", path, strerror(errno));
+	if (fd < 0) fprintf(stderr, "koto: cannot write %s: %s\n", path, strerror(errno));
 	else close(fd);
-	printf("r1player: stopping for the %s\n", reboot ? "reboot" : "power off");
+	printf("koto: stopping for the %s\n", reboot ? "reboot" : "power off");
 	if (power_exec(reboot)) return true;
 	unlink(path); /* still running: an end from now on is the script's to count */
 	return false;
@@ -675,7 +675,7 @@ static bool update_step(void) {
 		update_failed(msg, shown);
 		return false;
 	}
-	printf("r1player: update: recovery set, rebooting\n");
+	printf("koto: update: recovery set, rebooting\n");
 	fflush(stdout);
 	if (system_power(true)) return true;
 	/* No reboot: a recovery left in mtd5 would install at any later reboot. No argument writes the normal kernel. */
@@ -734,15 +734,15 @@ int system_finish(char **argv) {
 		setenv(GONE_ENV, "1", 1);
 		printf("card: removed; the next start does not wait for it\n");
 	}
-	printf("r1player: restart (%s)\n", sys.why[0] ? sys.why : "asked");
+	printf("koto: restart (%s)\n", sys.why[0] ? sys.why : "asked");
 	fflush(stdout);
 	fflush(stderr);
 	const char *no = getenv("R1_NO_REEXEC");
 	if (no && strcmp(no, "1") == 0) return 0;
 	close_on_exec_all();
 	execv("/proc/self/exe", argv);
-	fprintf(stderr, "r1player: cannot re-execute: %s\n", strerror(errno));
-	return 1; /* the start script counts it and starts r1player again */
+	fprintf(stderr, "koto: cannot re-execute: %s\n", strerror(errno));
+	return 1; /* the start script counts it and starts koto again */
 }
 
 /* r1.upt (any case) at the root of the card, while it is online: its path (cap bytes) and its stat. */
@@ -1038,7 +1038,7 @@ void system_boot_stock(void) {
 	snprintf(path, sizeof path, "%s/boot-stock", state_dir);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0) {
-		fprintf(stderr, "r1player: cannot write %s\n", path);
+		fprintf(stderr, "koto: cannot write %s\n", path);
 		ui_toast(tr("Cannot restart into the stock player"));
 		return;
 	}

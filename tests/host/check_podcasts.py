@@ -29,7 +29,7 @@ from tlsserve import CA as TLS_CA  # noqa: E402
 from podserver import FIX, PodServer  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 NET = REPO / "build/host/r1net"
 MB = 1024 * 1024
 WIFI = ["wifi-fake net Home -50 psk saved"]

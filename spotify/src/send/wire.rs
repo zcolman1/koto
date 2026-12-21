@@ -1,4 +1,4 @@
-//! The channel to r1player: the LS_* frame types (src/core/lsproto.h) and their payloads.
+//! The channel to koto: the LS_* frame types (src/core/lsproto.h) and their payloads.
 use crate::send::proto::{join_fields, join_records, Frame};
 
 pub const LS_HELLO: u8 = 0x01;
@@ -44,7 +44,7 @@ pub fn parse_ok(payload: &[u8]) -> (String, Existing) {
     (folder, mode)
 }
 
-/// The frames waiting for r1player at most: past them (r1player not reading, a flood) new ones are dropped.
+/// The frames waiting for koto at most: past them (koto not reading, a flood) new ones are dropped.
 pub const OUT_CAP: usize = 256;
 
 /// Where the helper's frames go; main.rs writes them to fd 3. Bounded: a frame that does not fit is dropped (logged
@@ -55,7 +55,7 @@ pub struct Out {
     dropped: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
-/// r1player has gone: the channel's reader closed.
+/// koto has gone: the channel's reader closed.
 #[derive(Debug)]
 pub struct Closed;
 
@@ -72,7 +72,7 @@ impl Out {
             Err(TrySendError::Full(f)) => {
                 let n = self.dropped.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 if n.is_power_of_two() {
-                    eprintln!("r1send: the channel to r1player is full: frame {:#x} dropped ({n} so far)", f.ty);
+                    eprintln!("r1send: the channel to koto is full: frame {:#x} dropped ({n} so far)", f.ty);
                 }
                 Ok(())
             }
@@ -85,12 +85,12 @@ fn event(ty: u8, payload: Vec<u8>) -> Frame {
     Frame { ty, id: 0, payload }
 }
 
-/// LS_OK to a request of r1player's (HELLO).
+/// LS_OK to a request of koto's (HELLO).
 pub fn ok(id: u32, payload: &str) -> Frame {
     Frame { ty: LS_OK, id, payload: payload.as_bytes().to_vec() }
 }
 
-/// LS_ERR to a request of r1player's (HELLO when the port cannot be bound): the reason.
+/// LS_ERR to a request of koto's (HELLO when the port cannot be bound): the reason.
 pub fn err(id: u32, reason: &str) -> Frame {
     Frame { ty: LS_ERR, id, payload: reason.as_bytes().to_vec() }
 }
@@ -156,7 +156,7 @@ mod tests {
     fn out_bounded() {
         let (out, mut rx) = Out::new(4);
         for i in 0..100 {
-            assert!(out.send(gone(i)).is_ok()); // never waits, never fails while r1player is there
+            assert!(out.send(gone(i)).is_ok()); // never waits, never fails while koto is there
         }
         let mut got = Vec::new();
         while let Ok(f) = rx.try_recv() {

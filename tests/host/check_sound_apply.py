@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests/host"))
 from paced_pcm import PacedFifo  # noqa: E402
 
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 FIX = REPO / "build/fixtures"
 RATE_44K = 44100 * 4
 

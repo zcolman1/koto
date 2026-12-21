@@ -1943,7 +1943,7 @@ static void test_library_rebuild_marker(void) {
 
 static void test_library_open_fails_cleanly(void) {
 	char err[256] = "";
-	CHECK(library_open("/music", "/proc/r1player-nonexistent/library.db", err, sizeof err) == NULL);
+	CHECK(library_open("/music", "/proc/koto-nonexistent/library.db", err, sizeof err) == NULL);
 	CHECK(err[0] != '\0');
 }
 

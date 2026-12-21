@@ -3,21 +3,21 @@
 This is the guide for building and testing koto. For installing and using it, see the
 [README](../README.md).
 
-koto used to be called r1player. The build outputs (`build/*/r1player`,
-`build/r1player.upt`), log prefixes and some internal names still use the old name. Measured
-device facts are in `docs/device-notes.md`.
+koto used to be called r1player; some internal names (the D-Bus name, the overlay folder,
+the state file headers) still use the old name. Measured device facts are in
+`docs/device-notes.md`.
 
 ## What gets built
 
 | Output | What it is |
 |---|---|
-| `build/target/r1player` | koto itself (C + LVGL 9). The image installs it as `/usr/bin/koto`. |
+| `build/target/koto` | koto itself (C + LVGL 9). The image installs it as `/usr/bin/koto`. |
 | `build/target/r1helper` | The network helpers in one binary (Rust), which runs as the name it is started under: |
 | `build/target/r1spot` | - Spotify Connect (vendored librespot); a link to it, as the next three |
 | `build/target/r1tidal` | - TIDAL, over r1spot's protocol (`spotify/src/tidal/`) |
 | `build/target/r1send` | - LocalSend receiver |
 | `build/target/r1net` | - Fetcher for podcasts, radio search, covers and Last.fm |
-| `build/r1player.upt` | The firmware image: stock firmware + koto, ready for update from SD |
+| `build/koto.upt` | The firmware image: stock firmware + koto, ready for update from SD |
 
 `make host` builds the same programs for the PC (SDL window), for the host checks.
 
@@ -105,7 +105,7 @@ make host        # SDL build for the PC
 make target      # MIPS build for the R1 (also checks the glibc ABI)
 make test        # unit tests with ASan/UBSan, plus the Rust helpers' cargo tests
 make check       # make test + every tests/host check, in parallel
-make image       # build/r1player.upt (needs make sysroot and the stock r1.upt)
+make image       # build/koto.upt (needs make sysroot and the stock r1.upt)
 ```
 
 `make check` calls `tools/check.sh [-j N] [--host-only|--unit-only]`: logs go to
@@ -176,8 +176,8 @@ The device needs a koto image with ADB switched on (Settings > System > ADB; it 
 
 ```bash
 make target
-tools/deploy.sh build/target/r1player              # run in the foreground over ADB
-tools/deploy.sh --detach build/target/r1player     # survives the cable leaving; log in /data/koto/koto.log
+tools/deploy.sh build/target/koto              # run in the foreground over ADB
+tools/deploy.sh --detach build/target/koto     # survives the cable leaving; log in /data/koto/koto.log
 tools/deploy.sh --restore                          # reboot the R1
 ```
 
@@ -202,7 +202,9 @@ it rescans the card into a new, empty `.r1player`, and the two folders then go t
 ## Trademarks and credits
 
 Spotify is a trademark of Spotify AB. This project is not affiliated with, endorsed by or
-sponsored by Spotify. The Spotify glyph on the Spotify row and page is Phosphor's `spotify-logo` icon (MIT,
-see `third_party/fonts/Phosphor-LICENSE.txt`).
+sponsored by Spotify. The Spotify logo (on Online, the Spotify page and Now Playing) is Spotify's
+own icon from its design guidelines (https://developer.spotify.com/documentation/design), drawn
+into the icon font by `tools/fonts/own_icons.py`.
 TIDAL is a trademark of its owner. This project is not affiliated with, endorsed by or sponsored by
-TIDAL. The mark on the TIDAL row and page is drawn for koto (`tools/fonts/own_icons.py`).
+TIDAL. The TIDAL mark (on Online, the TIDAL page and Now Playing) is drawn for koto, also in
+`tools/fonts/own_icons.py`.

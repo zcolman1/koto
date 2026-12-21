@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BIN = ROOT / "build/host/r1player"
+BIN = ROOT / "build/host/koto"
 TRACK = ROOT / "build/fixtures/lib/The Beatles/Abbey Road/01.flac"
 
 

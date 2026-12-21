@@ -1,4 +1,4 @@
-//! r1send: the LocalSend helper. r1player starts it with the app channel on fd 3.
+//! r1send: the LocalSend helper. koto starts it with the app channel on fd 3.
 //!   r1send --port <n> --ip <addr> --alias <name> --id-file <path> [--no-multicast]
 //! It serves LocalSend v2 uploads over plain HTTP and announces itself by multicast. HELLO is answered once the
 //! port is bound: OK "1", or ERR with the reason ("port 53317 in use") and the helper exits 1. It exits when the
@@ -23,7 +23,7 @@ use std::time::Duration;
 
 /// The session's idle limit without upload data.
 const IDLE: Duration = Duration::from_secs(60);
-/// How long a running session's uploads have to delete their parts once the channel closed (r1player sends SIGTERM
+/// How long a running session's uploads have to delete their parts once the channel closed (koto sends SIGTERM
 /// 2 s after it closed it).
 const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 /// Retries of a bind to a port in use, 100 ms apart.
@@ -76,7 +76,7 @@ fn load_id(path: &Path) -> String {
     id
 }
 
-/// Reads r1player's frames until the channel closes or `on_frame` returns false.
+/// Reads koto's frames until the channel closes or `on_frame` returns false.
 fn read_channel(mut chan: UnixStream, mut on_frame: impl FnMut(proto::Frame) -> bool) {
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -102,7 +102,7 @@ fn read_channel(mut chan: UnixStream, mut on_frame: impl FnMut(proto::Frame) -> 
     }
 }
 
-/// The port could not be bound: HELLO gets ERR with the reason (r1player shows "Couldn't start LocalSend"), then
+/// The port could not be bound: HELLO gets ERR with the reason (koto shows "Couldn't start LocalSend"), then
 /// the helper exits.
 fn refuse(chan: UnixStream, reason: &str) -> ! {
     eprintln!("r1send: {reason}");
@@ -135,7 +135,7 @@ async fn bind(port: u16) -> std::io::Result<tokio::net::TcpListener> {
 }
 
 pub fn main() {
-    // Under memory pressure (a LAN host flooding it, say) the kernel takes r1send before r1player; refused on some
+    // Under memory pressure (a LAN host flooding it, say) the kernel takes r1send before koto; refused on some
     // hosts, which is fine.
     let _ = std::fs::write("/proc/self/oom_score_adj", "800");
     let args = parse_args(std::env::args().skip(1)).unwrap_or_else(|| usage());
@@ -151,7 +151,7 @@ pub fn main() {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    // SAFETY: r1player passes the channel as fd 3 and nothing else owns it.
+    // SAFETY: koto passes the channel as fd 3 and nothing else owns it.
     let chan = unsafe { UnixStream::from_raw_fd(3) };
     // The port is bound before HELLO is answered: OK means the R1 is reachable.
     let listener = match rt.block_on(bind(args.port)) {
@@ -164,7 +164,7 @@ pub fn main() {
         std::process::exit(1);
     });
     let (out, mut rx) = wire::Out::new(wire::OUT_CAP);
-    // A failed write means r1player has gone: the frames stop, and the exit is the channel's reader's (below).
+    // A failed write means koto has gone: the frames stop, and the exit is the channel's reader's (below).
     std::thread::spawn(move || {
         while let Some(f) = rx.blocking_recv() {
             if writer.write_all(&proto::encode(&f)).is_err() {

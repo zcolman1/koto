@@ -7,7 +7,7 @@ Takes /usr/bin/bluealsa (4.1.1) out of the stock image and changes one byte: the
 audio gateway's HFP features word (config.hfp.features_rfcomm_ag in .data, read by
 ba_adapter_get_hfp_features_ag) goes from 0xE0 to 0x4E0, adding bit 10, HF
 indicators. Headphones that report their battery only that way (the EarFun Air Pro 4)
-then send AT+BIND and AT+BIEV=2,<n>, which bluealsa hands to r1player through
+then send AT+BIND and AT+BIEV=2,<n>, which bluealsa hands to koto through
 RFCOMM1.Open (btstack.c's bts_at_answer). The byte is checked before it is changed,
 and the file's md5 before and after, so any other bluealsa is refused.
 """

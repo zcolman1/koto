@@ -291,7 +291,7 @@ def _adb(*args, check=True, timeout=180):
     return r
 
 
-def ensure_device_corpus(cache_dir: Path, r1player_bin: Path, force: bool = False):
+def ensure_device_corpus(cache_dir: Path, koto_bin: Path, force: bool = False):
     """Ensures the standardized benchmark corpus exists and is scanned on the R1."""
     manifest = build_local_corpus(cache_dir, force=force)
     want_hash = manifest["hash"]
@@ -319,13 +319,13 @@ def ensure_device_corpus(cache_dir: Path, r1player_bin: Path, force: bool = Fals
     _adb("push", tar_path, f"{REMOTE_BASE}/corpus.tar")
     _adb("shell", f"tar -xf {REMOTE_BASE}/corpus.tar -C {REMOTE_BASE} && rm -f {REMOTE_BASE}/corpus.tar")
 
-    # Pre-scan with the target r1player binary so library.db + packed covers are ready.
+    # Pre-scan with the target koto binary so library.db + packed covers are ready.
     print("corpus: scanning benchmark library on R1 ...", flush=True)
-    _adb("push", r1player_bin, "/tmp/r1player")
-    _adb("shell", "chmod +x /tmp/r1player")
+    _adb("push", koto_bin, "/tmp/koto")
+    _adb("shell", "chmod +x /tmp/koto")
     scan_out = _adb(
         "shell",
-        f"R1_LIBRARY_ROOT={REMOTE_MUSIC} R1_LIBRARY_DB={REMOTE_DB} /tmp/r1player --scan",
+        f"R1_LIBRARY_ROOT={REMOTE_MUSIC} R1_LIBRARY_DB={REMOTE_DB} /tmp/koto --scan",
         timeout=240,
     ).stdout
     if "scan:" not in scan_out:
@@ -661,7 +661,7 @@ def build_stress_corpus(cache_dir: Path, host_bin: Path, force: bool = False):
             pass
 
     if not host_bin.is_file():
-        raise RuntimeError(f"stress corpus builder needs host r1player at {host_bin} (run `make host`)")
+        raise RuntimeError(f"stress corpus builder needs host koto at {host_bin} (run `make host`)")
 
     stage = cache_dir / "stage"
     seed_root = cache_dir / "_seed_covers"
@@ -682,7 +682,7 @@ def build_stress_corpus(cache_dir: Path, host_bin: Path, force: bool = False):
         for f in futs:
             f.result()
 
-    # Scan the 260 seed covers with host r1player to produce authentic schema-v12 library.db + .r1c covers.
+    # Scan the 260 seed covers with host koto to produce authentic schema-v12 library.db + .r1c covers.
     db_path = stage / "library.db"
     env = {k: v for k, v in os.environ.items() if not k.startswith("R1_")}
     env.update(R1_LIBRARY_ROOT=str(seed_root), R1_LIBRARY_DB=str(db_path))
@@ -784,8 +784,8 @@ def main():
     ap.add_argument("--tier", choices=["default", "stress"], default="default")
     ap.add_argument("--cache", type=Path, default=None)
     ap.add_argument("--sync", action="store_true", help="push (and scan if default) onto the connected R1")
-    ap.add_argument("--binary", type=Path, default=repo / "build/target/r1player")
-    ap.add_argument("--host-binary", type=Path, default=repo / "build/host/r1player")
+    ap.add_argument("--binary", type=Path, default=repo / "build/target/koto")
+    ap.add_argument("--host-binary", type=Path, default=repo / "build/host/koto")
     ap.add_argument("--force", action="store_true", help="rebuild (and re-push if --sync) even if cached")
     args = ap.parse_args()
     cache = args.cache or (repo / ("build/perf-corpus-stress" if args.tier == "stress" else "build/perf-corpus"))

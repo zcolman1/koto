@@ -25,7 +25,7 @@ import bench  # noqa: E402
 import corpus  # noqa: E402
 import scenarios  # noqa: E402
 
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 KEYS = {"163": "next", "165": "prev", "114": "voldown", "115": "volup"}
 # One profile for each layout the walk adapts to; the others share one of these.
 LAYOUTS = ["default", "swipe", "stress", "stress-swipe"]

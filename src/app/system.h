@@ -6,7 +6,7 @@
  * library_open). Every later change (removed, inserted, Retry, mass storage and
  * its end) stores the step it needs and ends the run with duties_quit(3, why);
  * main closes everything and calls system_finish, which does that step and
- * re-executes r1player in place. One change does not: the card pulled out on the
+ * re-executes koto in place. One change does not: the card pulled out on the
  * "Card can't be read" page shows No card at once. Everything runs on the UI thread. */
 #ifndef R1_APP_SYSTEM_H
 #define R1_APP_SYSTEM_H
@@ -101,12 +101,12 @@ void system_dac_start(void);
 void system_dac_stop(void);
 /* After the main loop and every close, when duties_exit_action is 3: the pending unmount,
  * export or unexport, then execv of /proc/self/exe with argv. Prints
- * "r1player: restart (<why>)" first; with R1_NO_REEXEC=1 it returns 0 there. It returns 1
+ * "koto: restart (<why>)" first; with R1_NO_REEXEC=1 it returns 0 there. It returns 1
  * when the exec fails (main's exit status: the start script counts it and starts again). */
 int system_finish(char **argv);
 /* Power off or reboot (duties_exit_action 1 or 2, the update's reboot): writes the start
  * script's stopping file (R1_STOPPING, else the target's /tmp/koto-stopping or the host's
- * <state>/stopping), prints "r1player: stopping for the reboot|power off", then power_exec.
+ * <state>/stopping), prints "koto: stopping for the reboot|power off", then power_exec.
  * On the target it returns only when that failed, with the file removed again: false. */
 bool system_power(bool reboot);
 

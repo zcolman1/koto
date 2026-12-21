@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A screenshot tour of every r1player page on the host build, in either appearance.
+"""A screenshot tour of every koto page on the host build, in either appearance.
 
     make host fixtures && python3 tools/ui_tour.py [--appearance dark|light|both] [--out DIR] [--keep]
 
@@ -10,7 +10,7 @@ every shot exists.
 
 How it works: a small library (six albums with generated covers, an audiobook,
 a playlist) is built in a temporary directory and scanned. Each shot is a fresh
-host run of build/host/r1player driven by an R1_VERIFY script (the command set
+host run of build/host/koto driven by an R1_VERIFY script (the command set
 is at the top of src/app/verify.c). Taps are found by label text: a run that
 ends in `dumpg` prints every visible label with its box, and the next script
 taps the middle of the one it wants. A page the shot is not about the tap to is reached with the
@@ -35,7 +35,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tests/host"))
 from icons import glyph  # noqa: E402
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 FIXTURES = REPO / "build/fixtures"
 SRC = FIXTURES / "tone_long.mp3"
 BOOK = FIXTURES / "aac_22k_qtchap.m4b"
@@ -400,7 +400,7 @@ def git_short_hash():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Shoots every r1player page on the host build.")
+    ap = argparse.ArgumentParser(description="Shoots every koto page on the host build.")
     ap.add_argument("--appearance", choices=["dark", "light", "both"], default="both")
     ap.add_argument("--out", type=Path, help="where the shots go (default: build/tour/<git short hash>)")
     ap.add_argument("--keep", action="store_true", help="keep the temporary library and state directories")

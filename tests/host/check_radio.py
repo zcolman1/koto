@@ -26,7 +26,7 @@ from paced_pcm import PacedFifo  # noqa: E402
 from radioserver import RadioServer  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 NET = REPO / "build/host/r1net"
 FIX = REPO / "build/fixtures"
 WIFI = ["wifi-fake net Home -50 psk saved"]

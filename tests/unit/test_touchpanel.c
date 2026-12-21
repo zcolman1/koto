@@ -234,7 +234,7 @@ static void test_touchpanel_reports_across_batches(void) {
 	move(p[1], 20, 20);
 	CHECK(touchpanel_next(&t) && t.x == 10);
 	touchpanel_close(&t);
-	CHECK(!touchpanel_open(&t, "/nonexistent/r1player-touch") && !touchpanel_next(&t) && t.x == 10);
+	CHECK(!touchpanel_open(&t, "/nonexistent/koto-touch") && !touchpanel_next(&t) && t.x == 10);
 	close(p[1]);
 }
 
@@ -560,11 +560,11 @@ static int32_t stamped_flick(float speed, int64_t gap_us, int n, int64_t still_u
 static void test_touchpanel_period_starts_at_stock(void) {
 	touchpanel_t t;
 	memset(&t, 0, sizeof t);
-	touchpanel_open(&t, "/nonexistent/r1player-touch");
+	touchpanel_open(&t, "/nonexistent/koto-touch");
 	CHECK(t.period_us == 21700.0f);
 	t.period_us = 10900.0f;
 	touchpanel_close(&t);
-	touchpanel_open(&t, "/nonexistent/r1player-touch");
+	touchpanel_open(&t, "/nonexistent/koto-touch");
 	CHECK(t.period_us == 10900.0f);
 }
 

@@ -47,7 +47,7 @@ def test_shquote_escapes_single_quotes():
 
 
 def test_stock_script_is_killed_before_the_player(tmp_path):
-    r, calls = deploy(tmp_path, ["build/target/r1player"])
+    r, calls = deploy(tmp_path, ["build/target/koto"])
     assert r.returncode == 0, r.stderr
     shells = [c[1] for c in calls if c[0] == "shell"]
     assert "iby_player.sh" in shells[0]
@@ -55,7 +55,7 @@ def test_stock_script_is_killed_before_the_player(tmp_path):
 
 
 def test_start_script_is_stopped_too(tmp_path):
-    r, calls = deploy(tmp_path, ["build/target/r1player"])
+    r, calls = deploy(tmp_path, ["build/target/koto"])
     assert r.returncode == 0, r.stderr
     shells = [c[1] for c in calls if c[0] == "shell"]
     assert "oto.sh" in shells[0] and "1player.sh" in shells[0] and "iby_player.sh" in shells[0]  # bracketed so grep skips itself
@@ -63,17 +63,17 @@ def test_start_script_is_stopped_too(tmp_path):
 
 
 def test_running_copy_is_stopped_before_the_push(tmp_path):
-    r, calls = deploy(tmp_path, ["build/target/r1player"])
+    r, calls = deploy(tmp_path, ["build/target/koto"])
     assert r.returncode == 0, r.stderr
     verbs = [c[0] for c in calls]
-    kill = next(i for i, c in enumerate(calls) if c[0] == "shell" and "killall 'r1player'" in c[1])
+    kill = next(i for i, c in enumerate(calls) if c[0] == "shell" and "killall 'koto'" in c[1])
     assert kill < verbs.index("push")
-    assert "killall -9 'r1player'" in calls[kill][1]
+    assert "killall -9 'koto'" in calls[kill][1]
 
 
 def test_start_scripts_are_stopped_before_any_player_is_killed(tmp_path):
     # r1player.sh would count the killed player as a crash and respawn it.
-    r, calls = deploy(tmp_path, ["build/target/r1player"])
+    r, calls = deploy(tmp_path, ["build/target/koto"])
     assert r.returncode == 0, r.stderr
     shells = [c[1] for c in calls if c[0] == "shell"]
     script = next(i for i, c in enumerate(shells) if "1player.sh" in c and "iby_player.sh" in c)
@@ -84,7 +84,7 @@ def test_start_scripts_are_stopped_before_any_player_is_killed(tmp_path):
 def test_forwards_r1_variables_and_quotes_arguments(tmp_path):
     env = {"R1_PCM": "hw:1,0", "R1_KEYS": "/a b:/it's", "NOT_R1": "x"}
     args = ["/data/mnt/sd_0/Music/My Album", "it's", "", "$HOME;ls"]
-    r, calls = deploy(tmp_path, ["build/target/r1player", *args], env)
+    r, calls = deploy(tmp_path, ["build/target/koto", *args], env)
     assert r.returncode == 0, r.stderr
     cmd = remote_command_of(calls)
     assert "NOT_R1" not in cmd
@@ -92,10 +92,10 @@ def test_forwards_r1_variables_and_quotes_arguments(tmp_path):
     # must see exactly the original variables and arguments.
     fake = tmp_path / "tmp"
     fake.mkdir()
-    prog = fake / "r1player"
+    prog = fake / "koto"
     prog.write_text('#!/bin/sh\nprintf "%s\\0" "$R1_PCM" "$R1_KEYS" "$@"\n')
     prog.chmod(0o755)
-    local = cmd.replace("/tmp/r1player", str(prog)).replace("chmod +x", "true")
+    local = cmd.replace("/tmp/koto", str(prog)).replace("chmod +x", "true")
     out = subprocess.run(["sh", "-c", local], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
     assert out.returncode == 0, out.stderr
     assert out.stdout.split("\0")[:-1] == ["hw:1,0", "/a b:/it's", *args]
@@ -110,7 +110,7 @@ def test_restore_reboots_only(tmp_path):
 
 def test_detach_runs_in_the_background_with_the_log(tmp_path):
     env = {"R1_PCM": "hw:1,0", "R1_FAKE": "a b"}
-    r, calls = deploy(tmp_path, ["--detach", "build/target/r1player", "it's"], env)
+    r, calls = deploy(tmp_path, ["--detach", "build/target/koto", "it's"], env)
     assert r.returncode == 0, r.stderr
     assert "push" in [c[0] for c in calls]
     cmd = remote_command_of(calls)
@@ -119,25 +119,25 @@ def test_detach_runs_in_the_background_with_the_log(tmp_path):
     # The shell must start from / (not a directory that goes away), keep the
     # program's stdin off the shell, outlive the start by a moment, and check it.
     assert "cd /" in cmd and "< /dev/null &" in cmd
-    assert "sleep 2" in cmd and "pidof 'r1player'" in cmd
+    assert "sleep 2" in cmd and "pidof 'koto'" in cmd
     assert cmd.index("& }") < cmd.index("sleep 2") < cmd.index("pidof")
     # Run with a real shell against a stand-in binary: it gets the variables and
     # arguments, writes to the log, and the shell returns without waiting.
     fake = tmp_path / "tmp"
     fake.mkdir()
-    prog = fake / "r1player"
+    prog = fake / "koto"
     prog.write_text('#!/bin/sh\nsleep 1\nprintf "%s|" "$R1_PCM" "$R1_FAKE" "$@"\n')
     prog.chmod(0o755)
     logdir = tmp_path / "data"
-    local = (cmd.replace("/tmp/r1player", str(prog)).replace("/data/r1player", str(tmp_path / "old"))
+    local = (cmd.replace("/tmp/koto", str(prog)).replace("/data/r1player", str(tmp_path / "old"))
              .replace("/data/koto", str(logdir))
              .replace("chmod +x", "true").replace("sleep 2", "sleep 0.3")
-             .replace("pidof 'r1player'", "pgrep -x r1player"))  # a script's pid, not a binary's
+             .replace("pidof 'koto'", "pgrep -x koto"))  # a script's pid, not a binary's
     t0 = time.monotonic()
     out = subprocess.run(["sh", "-c", local], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
     assert out.returncode == 0, out.stderr
     assert time.monotonic() - t0 < 0.9, "the shell waited for the program"
-    assert "r1player running" in out.stdout, out.stdout
+    assert "koto running" in out.stdout, out.stdout
     log = logdir / "koto.log"
     for _ in range(50):
         if log.exists() and log.read_text().endswith("it's|"):
@@ -155,7 +155,7 @@ def test_detach_needs_a_binary(tmp_path):
 def test_detach_moves_the_old_folder_before_making_the_new(tmp_path):
     # The rename from r1player: a trial on an R1 not yet updated must find the saved state, so the
     # move comes before the mkdir that would otherwise stand in its way.
-    r, calls = deploy(tmp_path, ["--detach", "build/target/r1player"])
+    r, calls = deploy(tmp_path, ["--detach", "build/target/koto"])
     assert r.returncode == 0, r.stderr
     cmd = remote_command_of(calls)
     assert cmd.index("mv /data/r1player /data/koto") < cmd.index("mkdir -p /data/koto")

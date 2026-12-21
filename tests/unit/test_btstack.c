@@ -228,7 +228,7 @@ static void test_btstack_real_leftover(void) {
 	const char *had = getenv("DBUS_SYSTEM_BUS_ADDRESS");
 	char saved[256] = "";
 	if (had) snprintf(saved, sizeof saved, "%s", had);
-	setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/r1player-system-bus", 1);
+	setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/koto-system-bus", 1);
 	bts_leftover_check = leftover_found;
 	leftover_asked = false;
 	loop_t *l = loop_create();
@@ -250,7 +250,7 @@ static void test_btstack_real_no_bus(void) {
 	const char *had = getenv("DBUS_SYSTEM_BUS_ADDRESS");
 	char saved[256] = "";
 	if (had) snprintf(saved, sizeof saved, "%s", had);
-	setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/r1player-system-bus", 1);
+	setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/koto-system-bus", 1);
 	unsetenv("R1_BT_FAKE");
 	loop_t *l = loop_create();
 	CHECK(btstack_start(l));
@@ -379,7 +379,7 @@ static void test_bts_source_argv(void) {
 }
 
 /* AT commands from the headphones, as bluealsa hands them on (the Galaxy Buds FE's, read on the R1):
- * bluealsa answers its own, r1player the rest; AT+BIEV=2,n is the battery. */
+ * bluealsa answers its own, koto the rest; AT+BIEV=2,n is the battery. */
 static void test_bts_at_answer(void) {
 	int bat = -1;
 	CHECK(bts_at_answer("AT+CIND?", &bat) == NULL); /* bluealsa's */

@@ -13,7 +13,7 @@ typedef struct {
 	char cover[41], album_id[23], artist_id[23];
 } sp_meta_t;
 
-/* The frames r1player and its Spotify helper (r1spot) speak on both channels
+/* The frames koto and its Spotify helper (r1spot) speak on both channels
  * (the plan's protocol table). Pure: no I/O, callable from any thread.
  *
  *   u32 len      the bytes that follow (type + id + payload), at most

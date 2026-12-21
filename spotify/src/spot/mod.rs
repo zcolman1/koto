@@ -1,6 +1,6 @@
-//! r1spot: the Spotify helper. r1player starts it with the app channel on fd 3 and the stream channel on fd 4.
+//! r1spot: the Spotify helper. koto starts it with the app channel on fd 3 and the stream channel on fd 4.
 //!   r1spot [--fake <dir>] [--data <dir>] [--quality 320|160|96]
-//! --quality is the bitrate the first OPEN asks for (QUALITY changes it later); r1player passes its setting, since
+//! --quality is the bitrate the first OPEN asks for (QUALITY changes it later); koto passes its setting, since
 //! its first OPEN may come before its QUALITY (sent after HELLO's reply). Default 320.
 //! This file reads frames from both channels and hands them to app::handle / stream::handle; HELLO is answered here.
 //! r1tidal (src/tidal) is the same helper over another service: it runs `serve` with `Ctx::tidal` set, and the few
@@ -80,10 +80,10 @@ pub fn main() {
     serve("r1spot", fake, None, data, kbps);
 }
 
-/// Runs a helper on fds 3 and 4 until r1player closes them. `name` starts its log lines.
+/// Runs a helper on fds 3 and 4 until koto closes them. `name` starts its log lines.
 pub fn serve(name: &'static str, fake: Option<PathBuf>, tidal: Option<Tidal>, data: PathBuf, kbps: u32) {
     // Under memory pressure (a LAN host flooding the sign-in's zeroconf port, say) the kernel takes r1spot before
-    // r1player (r1net, at 1000, before both); refused on some hosts, which is fine.
+    // koto (r1net, at 1000, before both); refused on some hosts, which is fine.
     let _ = std::fs::write("/proc/self/oom_score_adj", "800");
     env_logger::Builder::new()
         .filter_level(log::LevelFilter::Warn)
@@ -97,12 +97,12 @@ pub fn serve(name: &'static str, fake: Option<PathBuf>, tidal: Option<Tidal>, da
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
     rt.block_on(run(fake, tidal.map(Arc::new), data, kbps));
     // Not a return: dropping the runtime would wait for its blocking tasks (a getaddrinfo can hang for long), and
-    // r1player waits for this process to exit. run() has flushed the replies.
+    // koto waits for this process to exit. run() has flushed the replies.
     std::process::exit(0);
 }
 
 fn channel(fd: i32) -> UnixStream {
-    // SAFETY: r1player passes the channels as fds 3 and 4 and nothing else owns them.
+    // SAFETY: koto passes the channels as fds 3 and 4 and nothing else owns them.
     let s = unsafe { StdUnixStream::from_raw_fd(fd) };
     s.set_nonblocking(true).expect("nonblocking");
     UnixStream::from_std(s).expect("channel")
@@ -203,7 +203,7 @@ async fn run(fake: Option<PathBuf>, tidal: Option<Arc<Tidal>>, data: PathBuf, kb
     while let Some(f) = read_frame(&mut r, &mut buf).await {
         if f.ty == Type::Hello as u8 {
             if hello(&app_out, &f) {
-                // The state r1player starts from, right after the OK; changes follow from signin::events.
+                // The state koto starts from, right after the OK; changes follow from signin::events.
                 let _ = app_out.send(session::account_frame(&ctx.sessions.account()));
                 continue;
             }
@@ -214,7 +214,7 @@ async fn run(fake: Option<PathBuf>, tidal: Option<Arc<Tidal>>, data: PathBuf, kb
         }
         app::handle(&ctx, f);
     }
-    // EOF on fd 3: r1player is gone. What is queued goes out (briefly: a peer that reads nothing is not waited for).
+    // EOF on fd 3: koto is gone. What is queued goes out (briefly: a peer that reads nothing is not waited for).
     let _ = (app_done.send(()), stream_done.send(()));
     let _ = tokio::time::timeout(Duration::from_secs(1), async { (app_writer.await, stream_writer.await) }).await;
 }

@@ -5,7 +5,7 @@
 # changes nothing else; one that loads nothing leaves the file as it was.
 set -u
 export SDL_VIDEODRIVER=dummy
-bin=build/host/r1player
+bin=build/host/koto
 fix=$PWD/build/fixtures
 tmp=$(mktemp -d /tmp/r1keepXXXXXX)
 trap 'rm -rf "$tmp"' EXIT

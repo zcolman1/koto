@@ -24,7 +24,7 @@ check(h.wait() == 0, "EOF on fd 3 -> exit 0")
 h.close()
 
 # EOF on fd 3 while a blocking task runs (as a getaddrinfo that hangs): the helper exits at once, not when the task
-# ends (r1player's suspend waits for it to exit).
+# ends (koto's suspend waits for it to exit).
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "build", "fixtures")
 h = c.Helper("--fake", FIX)
 check(h.app.request(c.HELLO, 1, "1") == (c.OK, 1, b"1"), "HELLO (fake)")

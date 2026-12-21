@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 FIX = REPO / "build/fixtures"
 UDC = "13500000.otg"
 START_BT = ["bt-fake device AA:BB:CC:DD:EE:11 Phone paired", "btdacact start", "wait 500"]

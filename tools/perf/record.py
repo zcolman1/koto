@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True, help="output scenario file path")
     ap.add_argument("--profile", default="default", help="settings profile for --live (default: default)")
     ap.add_argument("--library", choices=["corpus", "card"], default="corpus", help="library for --live")
-    ap.add_argument("--binary", type=Path, default=repo / "build/target/r1player")
+    ap.add_argument("--binary", type=Path, default=repo / "build/target/koto")
     ap.add_argument("--corpus-cache", type=Path, default=repo / "build/perf-corpus")
     args = ap.parse_args()
 

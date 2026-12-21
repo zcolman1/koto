@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the r1player cross toolchain (mipsel-r1-linux-gnu) with crosstool-ng in
+# Build the koto cross toolchain (mipsel-r1-linux-gnu) with crosstool-ng in
 # Docker. Installs into ~/x-tools/mipsel-r1-linux-gnu. Downloads and the build
 # directory are cached in ~/.cache/r1player-ctng so a failed build resumes
 # without re-downloading.

@@ -24,7 +24,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 say() { echo "deploy: $*"; }
 
 # The device-shell wait (up to 5 s) for every named program to exit after its SIGTERM, before a
-# kill -9: r1player in USB DAC mode tears its gadget down as it exits (adbd held stopped for part
+# kill -9: koto in USB DAC mode tears its gadget down as it exits (adbd held stopped for part
 # of it, slowed by the audio driver's interrupts), and a kill -9 there leaves ADB stopped.
 # usage: exit_wait <name>...  (names already quoted for the device shell)
 exit_wait() {

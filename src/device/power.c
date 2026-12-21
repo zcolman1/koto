@@ -68,7 +68,7 @@ bool power_exec(bool reboot) {
 	fflush(stderr);
 	/* Busybox's reboot and poweroff only signal init and exit: init then runs rcK and the
 	 * unmounts, and only after them kills what is left. The pid stays until then, so the
-	 * start script's wait does not return early (a crash counted, r1player started again). */
+	 * start script's wait does not return early (a crash counted, koto started again). */
 	const char *argv[] = {path, NULL};
 	char line[128];
 	int rc = child_run(argv, child_limit_ms(), line, sizeof line);

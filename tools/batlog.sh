@@ -1,5 +1,5 @@
 #!/bin/sh
-# Battery logger for the r1player / stock comparison. Runs on the device
+# Battery logger for the koto / stock comparison. Runs on the device
 # under busybox sh, started detached:  setsid nohup sh batlog.sh /data/bat.log &
 # Appends "<epoch> <capacity> <voltage_uV> <status> <usb_online> <ac_online>"
 # every BATLOG_PERIOD seconds (default 60). The wall clock runs on across a

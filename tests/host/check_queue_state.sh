@@ -3,7 +3,7 @@
 # (the `order=` line) survives a restart, and a state file from before the
 # line still loads. Run from the repo root.
 set -u
-bin=build/host/r1player
+bin=build/host/koto
 fix=$PWD/build/fixtures
 tmp=$(mktemp -d /tmp/r1qstateXXXXXX)
 trap 'rm -rf "$tmp"' EXIT

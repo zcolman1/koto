@@ -750,7 +750,7 @@ static void test_userdata_clean_not_after_damage(void) {
 
 static void test_userdata_open_fails_cleanly(void) {
 	bool renamed = true;
-	CHECK(userdata_open("/proc/r1player-nonexistent", &renamed) == NULL);
+	CHECK(userdata_open("/proc/koto-nonexistent", &renamed) == NULL);
 	CHECK(!renamed);
 	CHECK(userdata_open(NULL, NULL) == NULL);
 	userdata_close(NULL);

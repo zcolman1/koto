@@ -23,7 +23,7 @@ from icons import glyph  # noqa: E402
 from paced_pcm import PacedFifo  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-BIN = REPO / "build/host/r1player"
+BIN = REPO / "build/host/koto"
 HELPER = Path(os.environ.get("R1SPOT_BIN") or REPO / "build/host/r1spot")
 FIX = REPO / "build/fixtures"
 

@@ -1,4 +1,4 @@
-//! r1net: the podcasts' fetcher. r1player runs it for one job and reads its answer on stdout, a JSON object a line:
+//! r1net: the podcasts' fetcher. koto runs it for one job and reads its answer on stdout, a JSON object a line:
 //!   r1net search <words>      a line per show found ({"title","author","artwork","feed"})
 //!   r1net feed <url>          {"show":{..}}, then {"ep":{..}} per audio episode
 //!   r1net opml <path>         a line per outline with a feed address ({"feed","title"})
@@ -93,7 +93,7 @@ async fn job(args: &[String], w: &mut dyn Write) -> Result<Done, Error> {
 }
 
 pub fn main() {
-    // Under memory pressure the kernel takes r1net before anything else (r1player above all); refused on some
+    // Under memory pressure the kernel takes r1net before anything else (koto above all); refused on some
     // hosts, which is fine.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
     let args: Vec<String> = std::env::args().skip(1).collect();

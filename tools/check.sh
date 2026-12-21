@@ -35,7 +35,7 @@ fi
 
 missing=0
 need() { [ -e "$1" ] || { echo "check: missing $1" >&2; missing=1; }; }
-if [ "$want_host" = 1 ]; then need build/host/r1player; need build/fixtures/.stamp; fi
+if [ "$want_host" = 1 ]; then need build/host/koto; need build/fixtures/.stamp; fi
 if [ "$want_unit" = 1 ]; then need build/test/unit_tests; fi
 if [ "$missing" = 1 ]; then
 	echo "check: run 'make check' (it builds everything first)" >&2
