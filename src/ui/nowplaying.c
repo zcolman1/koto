@@ -3289,7 +3289,9 @@ static bool touch_override(bool pressed, int32_t x, int32_t y, uint32_t now) {
 		np.pull_page = !np.book ? &queue_sheet : x > CHAPTERS_RIGHT ? NULL : np.episode ? &queue_sheet : &chapters_sheet;
 		/* Anywhere above the Up next bar but the seek bar, with no sheet over the page. */
 		bool free = !sheet_is_open() && (y < SEEK_TOP || y >= SEEK_BOTTOM);
-		bool skip_ok = !np.on_bar && free && skipfx_pref(SKIPFX_PREF_SWIPE);
+		/* ... and not on the title and artist lines either: a sideways drag there is no skip. */
+		bool on_lines = y >= LINES_Y && y < LINES_Y + LINES_H;
+		bool skip_ok = !np.on_bar && free && !on_lines && skipfx_pref(SKIPFX_PREF_SWIPE);
 		bool back_ok = false;
 		if (nav_np_swipe()) { /* swipes in the cover's rows, from side to side of the screen, change the track; a swipe right from anywhere else goes back */
 			skip_ok = skip_ok && y >= COVER_Y && y < COVER_Y + COVER;
