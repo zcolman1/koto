@@ -298,7 +298,8 @@ P03 = "0000000000000000000p03"  # Shared: someone else's, which the account cann
 
 
 def check_playlist_edits(rig):
-    """A song's hold adds it to one of the account's playlists (the picker lists only those it can change), once;
+    """A song's hold adds it to one of the account's playlists (the picker lists only those it can change), again
+    when it is there already (saying so);
     in a playlist of the account's it takes the song out at once, and a removal that fails puts it back with a toast.
     Now Playing's heart, held, opens the same picker."""
     album = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800"]
@@ -315,7 +316,23 @@ def check_playlist_edits(rig):
     assert f"ADD to {P01}" in sp_log(out) and f"added to {P01}" in sp_log(out), f"pledit: not sent {sp_log(out)}\n{out}"
     road = splists(out)[1::2][0]
     assert road[1] == 4 and road[2][-1][0] == T(2), f"pledit: Road after the add {road}\n{out}"
-    assert "Already in Road" in again and sp_log(out).count(f"ADD to {P01}") == 1, f"pledit: added twice {again}\n{out}"
+    assert "Added to Road again" in again and sp_log(out).count(f"ADD to {P01}") == 2, f"pledit: the second add {again}\n{out}"
+
+    # Road never shown (its songs not held): an add made here is "again" the second time; an add that failed is not.
+    # Road then holds Album One twice and Album Three once.
+    three = held(where(rig, "pledit_twice", album, "Album Three", paced=True), str(rig.base / "pledit_twice3.png"))
+    add = ["wait 400", "sheettap Add to playlist", "wait 800", "tapon Road", "wait 400", "dump"]
+    out, _ = rig.play("pledit_twice", [*album, hold, *add, hold, *add, "spfake list-fail edit", "wait 100",
+                                       three, *add, "spfake list-ok", "wait 100", three, *add,
+                                       *listed(f"playlist:{P01}"), f"splist playlist:{P01}"], paced=True)
+    first, second, failed, retried = dumps(out)[:4]
+    assert "Added to Road" in first, f"pledit: the first add {first}\n{out}"
+    assert "Added to Road again" in second, f"pledit: the second add, Road not shown {second}\n{out}"
+    assert "Couldn't add to Road" in failed, f"pledit: the failing add {failed}\n{out}"
+    assert "Added to Road" in retried and "Added to Road again" not in retried, f"pledit: after a failed add {retried}\n{out}"
+    assert sp_log(out).count(f"ADD to {P01}") == 4, f"pledit: the adds sent {sp_log(out)}\n{out}"
+    road = [i for i, _, _ in splists(out)[-1][2]]
+    assert road.count(T(2)) == 2 and road.count(T(4)) == 1 and len(road) == 6, f"pledit: Road after the adds {road}\n{out}"
 
     # In Road (the account's): the hold takes Album Two out, at once; with the writes failing, Mono Song comes back.
     road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
@@ -350,7 +367,7 @@ def check_playlist_edits(rig):
     sheet, picker = dumps(out)[0], dumps(out)[-1]
     assert "Add to playlist" in sheet and "Remove from this playlist" not in sheet, f"pledit: Shared's sheet {sheet}\n{out}"
     assert "Add to playlist" in picker and "Road" in picker and "Shared" not in picker, f"pledit: the heart's picker {picker}\n{out}"
-    return "a song's hold adds it to the account's playlists (once) and takes it out of one; a failure puts it back"
+    return "a song's hold adds it to the account's playlists (\"again\" for a repeat) and takes it out of one; a failure puts it back"
 
 
 def kbd_tap(key):

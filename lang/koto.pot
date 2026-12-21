@@ -652,6 +652,11 @@ msgstr[1] ""
 msgid "Added to %s"
 msgstr ""
 
+#. TR: %s is a Spotify playlist's name; the song was in it already, and is in it twice now.
+#, c-format
+msgid "Added to %s again"
+msgstr ""
+
 msgid "Added to Favourites"
 msgstr ""
 
@@ -671,6 +676,9 @@ msgstr[0] ""
 msgstr[1] ""
 
 msgid "Added to the playlist"
+msgstr ""
+
+msgid "Added to the playlist again"
 msgstr ""
 
 #, c-format
@@ -723,9 +731,6 @@ msgstr ""
 #. TR: %s is the playlist's name (library data).
 #, c-format
 msgid "Already in %s"
-msgstr ""
-
-msgid "Already in the playlist"
 msgstr ""
 
 msgid "Already playing"

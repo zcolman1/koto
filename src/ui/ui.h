@@ -614,8 +614,8 @@ typedef struct {
 	ui_sp_like_t (*sp_liked)(const char *path);
 	bool (*sp_like)(const char *path, bool on);
 	/* sp_pl_edit adds a Spotify path's song to the end of the account's playlist (its id; one the playlists list has
-	 * as editable) or takes it out of it (every place). It toasts: "Added to <name>" when sent, "Already in <name>"
-	 * (nothing sent) when the playlist is held and has it; a removal takes the song out of the list held at once.
+	 * as editable) or takes it out of it (every place). It toasts: "Added to <name>" when sent, "Added to <name>
+	 * again" when the playlist (held, or added to here) has the song already (it is sent all the same); a removal takes the song out of the list held at once.
 	 * A failure toasts, and the playlist is asked for again. False when it could not be sent (toasted). */
 	bool (*sp_pl_edit)(const char *path, const char *playlist_id, bool add);
 	/* sp_pl_create makes a playlist named name on a streamed path's service (Spotify's goes first in the account's

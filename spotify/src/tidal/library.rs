@@ -285,7 +285,7 @@ pub async fn pl_edit(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(
         }
         let total = page["totalNumberOfItems"].as_u64().ok_or_else(invalid)? as usize;
         if add {
-            let body = format!("trackIds={id}&toIndex={total}&onDupes=SKIP");
+            let body = format!("trackIds={id}&toIndex={total}&onDupes=ADD"); // a song twice, as on Spotify
             t.api(sessions, &path, &[], Method::POST, &body, Some(&tag)).await?;
             break;
         }

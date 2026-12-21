@@ -38,6 +38,7 @@
 #define ITEM_BUDGET 1500     /* items cached across all lists (ui_sp_item_t is about 0.5 KB), LRU evicted */
 #define MAX_ITEMS 5000 /* a list longer than this is cut */
 #define MAX_PENDING 32
+#define ADDED_MAX 16 /* songs added here held, for "Added to <name> again" */
 #define COVERS_IN_FLIGHT 4 /* COVER requests out at once */
 #define MAX_REAP 4
 #define REFUSALS_STOP 3 /* refused songs in a row that stop playback */
@@ -66,7 +67,18 @@ typedef struct {
 	bool clock_wait;     /* failed "clock" with the clock still to be set: loading, asked again once it is */
 	bool refreshing;     /* asked again by the page's refresh while its items show: a failure keeps them */
 	uint64_t used;       /* for evicting */
+	uint64_t asked_seq;  /* svc_t.seq as its last LIST was sent */
 } list_t;
+
+/* A song added to a playlist here (Add to playlist, New playlist): its next add says "again" till the playlist is
+ * read again after the add, as the copy held (if any) is older. Both services keep a song added twice. */
+typedef struct {
+	char pl[40]; /* "": a free slot */
+	char song[ID_LEN + 1];
+	uint32_t req;     /* the PL_EDIT out */
+	uint64_t ok_seq;  /* svc_t.seq as the add was answered; 0: still out */
+	bool again;       /* the song was in already: a failure of this add leaves it in */
+} added_t;
 
 /* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_EDIT: a
  * PL_EDIT, its key "1<playlist id>" (added) or "0..."; PK_CREATE: a PL_CREATE, its key the song's id. */
@@ -122,6 +134,9 @@ typedef struct {
 	size_t nlikes;
 	bool likes_in, likes_asked;
 	uint64_t likes_ms, likes_retry_ms;
+	added_t added[ADDED_MAX]; /* gone with the account */
+	size_t added_next;
+	uint64_t seq; /* orders an add's answer and a list's ask */
 	sp_meta_t *meta; /* the queue's tracks (and the last list played) */
 	size_t nmeta;
 	char *saved_queue; /* the queue file as last written, to skip a write that would change nothing */
@@ -270,6 +285,41 @@ static void lists_free(svc_t *sp) {
 	for (size_t i = 0; i < MAX_LISTS; i++) list_clear(&sp->lists[i]);
 }
 
+/* ---- songs added to playlists here ---- */
+
+static added_t *added_find(svc_t *sp, const char *pl, const char *song) {
+	for (size_t i = 0; i < ADDED_MAX; i++)
+		if (sp->added[i].pl[0] && !strcmp(sp->added[i].pl, pl) && !strcmp(sp->added[i].song, song)) return &sp->added[i];
+	return NULL;
+}
+
+static void added_put(svc_t *sp, const char *pl, const char *song, uint32_t req, uint64_t ok_seq, bool again) {
+	if (strlen(pl) >= sizeof sp->added[0].pl || strlen(song) >= sizeof sp->added[0].song) return;
+	added_t *a = added_find(sp, pl, song);
+	if (!a) {
+		a = &sp->added[sp->added_next];
+		sp->added_next = (sp->added_next + 1) % ADDED_MAX; /* the oldest goes */
+	}
+	snprintf(a->pl, sizeof a->pl, "%s", pl);
+	snprintf(a->song, sizeof a->song, "%s", song);
+	a->req = req;
+	a->ok_seq = ok_seq;
+	a->again = again;
+}
+
+/* The playlist read again, asked at asked_seq: the adds answered before then are in what came. */
+static void added_read(svc_t *sp, const char *pl, uint64_t asked_seq) {
+	for (size_t i = 0; i < ADDED_MAX; i++)
+		if (sp->added[i].pl[0] && sp->added[i].ok_seq && sp->added[i].ok_seq < asked_seq && !strcmp(sp->added[i].pl, pl))
+			sp->added[i].pl[0] = '\0';
+}
+
+/* The helper gone: the adds still out may or may not have been made; the playlist, read again, says. */
+static void added_unanswered_drop(svc_t *sp) {
+	for (size_t i = 0; i < ADDED_MAX; i++)
+		if (!sp->added[i].ok_seq) sp->added[i].pl[0] = '\0';
+}
+
 /* ---- the liked songs' ids ---- */
 
 static int like_cmp(const void *a, const void *b) {
@@ -282,6 +332,7 @@ static void likes_free(svc_t *sp) {
 	sp->nlikes = 0;
 	sp->likes_in = sp->likes_asked = false;
 	sp->likes_ms = sp->likes_retry_ms = 0;
+	memset(sp->added, 0, sizeof sp->added); /* the account's too */
 }
 
 static bool likes_has(const svc_t *sp, const char *id) {
@@ -724,6 +775,7 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 		l->refreshing = false;
 		if (ok) {
 			list_fill(sp, l, f->payload, f->len);
+			if (!strncmp(l->key, "playlist:", 9)) added_read(sp, l->key + 9, l->asked_seq);
 			l->used = ++sp->list_use;
 			lists_trim(sp, l);
 			LOG("%s: %zu items\n", l->key, l->n);
@@ -784,6 +836,11 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 		snprintf(key, sizeof key, "playlist:%.36s", pl);
 		list_t *l = list_find(sp, key);
 		if (l) l->fetched_ms = 0; /* old: asked again when next shown (now, if it shows); a failed removal comes back */
+		added_t *a = NULL;
+		for (size_t i = 0; i < ADDED_MAX && add; i++)
+			if (sp->added[i].pl[0] && sp->added[i].req == f->id && !sp->added[i].ok_seq) a = &sp->added[i];
+		if (a && (ok || a->again)) a->ok_seq = ++sp->seq; /* in (a failed repeat: once, as before) */
+		else if (a) a->pl[0] = '\0'; /* not in */
 		if (ok) {
 			list_t *all = list_find(sp, "playlists");
 			if (all) all->fetched_ms = 0; /* its count */
@@ -802,6 +859,9 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 		char name[128] = "";
 		if (ok && sp_fields(f->payload, f->len, s, sl, 2) == 2) copy_text(name, sizeof name, s[1], sl[1]);
 		if (ok && name[0]) {
+			char pl[40];
+			copy_text(pl, sizeof pl, s[0], sl[0]);
+			added_put(sp, pl, r.key, 0, ++sp->seq, false); /* made with the song in it */
 			/* TR: %s is a Spotify playlist's name. */
 			ui_toast(tr("Added to %s"), name);
 			LOG("created %.*s\n", (int)sl[0], s[0]);
@@ -1013,6 +1073,7 @@ static void teardown(svc_t *sp) {
 	sp->rx_len = 0;
 	sp->hello_ok = false;
 	memset(sp->pend, 0, sizeof sp->pend);
+	added_unanswered_drop(sp);
 	sp->likes_asked = false; /* the ids stay: they are the account's, not the helper's */
 	lists_free(sp);
 	sp->account = UI_SP_CONNECTING;
@@ -1601,6 +1662,7 @@ static void list_ask(svc_t *sp, list_t *l) {
 		return;
 	}
 	l->asked = true;
+	l->asked_seq = ++sp->seq;
 	if (l->state != UI_SP_READY) l->state = UI_SP_LOADING;
 	if (!request1(sp, SP_LIST, l->key, PK_LIST, l->key) && l->key[0]) { /* not sent (a lost helper cleared the lists) */
 		l->asked = false;
@@ -1699,21 +1761,28 @@ bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
 	snprintf(key, sizeof key, "playlist:%s", pl);
 	list_t *l = list_find(sp, key);
 	if (l && l->state != UI_SP_READY) l = NULL;
-	if (add && l && list_has(l, id)) {
-		if (name[0]) ui_toast(tr("Already in %s"), name);
-		else ui_toast(tr("Already in the playlist"));
-		return true;
-	}
+	added_t *a = added_find(sp, pl, id);
+	bool again = add && (a || (l && list_has(l, id))); /* it goes anyway: a playlist may hold a song twice */
 	char pk[KEY_MAX];
 	snprintf(pk, sizeof pk, "%c%s", add ? '1' : '0', pl);
 	const char *f[3] = {pl, id, add ? "1" : "0"};
-	if (!helper_for_request(sp) || !request(sp, SP_PL_EDIT, f, 3, PK_EDIT, pk)) {
+	if (!helper_for_request(sp)) {
+		edit_failed(add, name);
+		return false;
+	}
+	uint32_t req = sp->next_id; /* the id request() gives it */
+	if (!request(sp, SP_PL_EDIT, f, 3, PK_EDIT, pk)) {
 		edit_failed(add, name);
 		return false;
 	}
 	LOG("%s %s\n", add ? "ADD to" : "REMOVE from", pl);
+	if (a && !add) a->pl[0] = '\0'; /* taken out here */
 	if (add) {
-		if (name[0]) ui_toast(tr("Added to %s"), name);
+		added_put(sp, pl, id, req, 0, again);
+		/* TR: %s is a Spotify playlist's name; the song was in it already, and is in it twice now. */
+		if (again && name[0]) ui_toast(tr("Added to %s again"), name);
+		else if (again) ui_toast(tr("Added to the playlist again"));
+		else if (name[0]) ui_toast(tr("Added to %s"), name);
 		else ui_toast(tr("Added to the playlist"));
 		return true;
 	}

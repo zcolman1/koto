@@ -50,8 +50,8 @@ They have been tested against a local server only.
   whether TIDAL sends it is unverified. Public visibility alone grants no edits.
 - GET `/playlists/{uuid}/items` supplies the ETag. Send it unchanged,
   including quotes, as `If-None-Match` on the write. POST to the same
-  path with `trackIds={id}&toIndex={totalNumberOfItems}&onDupes=SKIP`
-  to append. DELETE `/playlists/{uuid}/items/{positions}` removes
+  path with `trackIds={id}&toIndex={totalNumberOfItems}&onDupes=ADD`
+  to append (a song already there goes in again, as on Spotify). DELETE `/playlists/{uuid}/items/{positions}` removes
   comma-separated zero-based positions. Count videos when finding positions
   and remove every occurrence of the track. Abort if pages disagree on the ETag.
 - A saved read-only grant can still browse. An explicit scope without

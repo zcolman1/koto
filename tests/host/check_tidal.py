@@ -154,7 +154,7 @@ class Tidal:
             if r.headers.get("If-None-Match") != f'"{self.revision}"':
                 return 412, {}
             items = self.lists[road]
-            if r.command == "POST" and int(form["toIndex"]) == len(items) and form["onDupes"] == "SKIP":
+            if r.command == "POST" and int(form["toIndex"]) == len(items) and form["onDupes"] == "ADD":
                 items.append(song(int(form["trackIds"])))
             elif r.command == "DELETE":
                 for i in sorted(map(int, url.path.split("/")[-1].split(",")), reverse=True):
@@ -301,19 +301,22 @@ def check_playlist_edits(rig):
     key = f"tidal:playlist:{UUID % 2}"
     album = [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800"]
     hold = held(where(rig, "add", album, "Song 102", **kw), str(rig.base / "add.png"))
-    out, _ = rig.play("add", [*album, hold, "wait 400", "sheettap Add to playlist", "wait 800", "dump",
-                              "tapon Road", "wait 600", *listed(key), f"splist {key}"], **kw)
-    assert "Road" in dumps(out)[0] and "Shared" not in dumps(out)[0] and splists(out)[-1][2][-1][0] == "102", out
+    add = ["wait 400", "sheettap Add to playlist", "wait 800", "dump", "tapon Road", "wait 600", "dump"]
+    out, _ = rig.play("add", [*album, hold, *add, hold, *add, *listed(key), f"splist {key}"], **kw)
+    picker, added, _, again = dumps(out)[:4]
+    assert "Road" in picker and "Shared" not in picker, out
+    assert "Added to Road" in added and "Added to Road again" in again, out  # a song twice, as on Spotify
+    assert [i for i, _, _ in splists(out)[-1][2]][-2:] == ["102", "102"], out
     road = [*TIDAL_PAGE, "wait 800", f"splistopen {key} Road", "wait 800"]
     hold = held(where(rig, "remove", road, "Song 101", **kw), str(rig.base / "remove.png"))
     out, _ = rig.play("remove", [*road, hold, "wait 400", "sheettap Remove from this playlist", "wait 800",
                                  f"splist {key}"], **kw)
-    assert [i for i, _, _ in splists(out)[-1][2]] == ["104", "102"] and server.revision == 3 and not server.bad, out
+    assert [i for i, _, _ in splists(out)[-1][2]] == ["104", "102", "102"] and server.revision == 4 and not server.bad, out
     server.reject_edit = True
     out, _ = rig.play("rollback", [*road, hold, "wait 400", "sheettap Remove from this playlist", "wait 500",
                                    "dump", f"splist {key}"], **kw)
-    assert "Couldn't remove from Road" in dumps(out)[0] and splists(out)[-1][1] == 2, out
-    return "the picker filters playlists, appends and removes with the current revision"
+    assert "Couldn't remove from Road" in dumps(out)[0] and splists(out)[-1][1] == 3, out
+    return "the picker filters playlists, appends (a song twice too) and removes with the current revision"
 
 
 def check_playlist_create(rig):
