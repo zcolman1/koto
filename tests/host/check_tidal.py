@@ -17,7 +17,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_spotify import FIX, REPO, WIFI, Rig, dumps, held, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
+from check_spotify import FIX, REPO, WIFI, Rig, dumps, held, kbd_tap, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
 
 UUID = "0123abcd-0000-4000-8000-00000000000%d"
 CREDS = {"refresh_token": "r1", "user_id": 7, "country": "AU", "name": "Ada"}
@@ -61,6 +61,7 @@ class Tidal:
         self.revision = 1
         self.read_only = False
         self.reject_edit = False
+        self.made = 0
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -128,6 +129,21 @@ class Tidal:
             return 403, {"subStatus": 11004}
         fav = "/v1/users/7/favorites/tracks"
         road = f"/v1/playlists/{UUID % 2}/items"
+        made = "/v1/users/7/playlists"
+        if url.path == made and r.command == "POST":
+            # A new playlist: first in the account's list, empty, its items at revision 1 like any other.
+            uuid = UUID % (4 + self.made)
+            self.made += 1
+            self.lists["/v1/users/7/playlistsAndFavoritePlaylists"].insert(
+                0, {"playlist": {"uuid": uuid, "title": form["title"], "numberOfTracks": 0, "creator": {"id": 7}}})
+            self.lists[f"/v1/playlists/{uuid}/items"] = []
+            return 201, {"uuid": uuid, "title": form["title"], "creator": {"id": 7}}
+        if url.path.startswith("/v1/playlists/") and url.path.endswith("/items") and url.path != road:
+            if r.headers.get("If-None-Match") != f'"{self.revision}"' or r.command != "POST":
+                return 412, {}
+            self.lists[url.path].append(song(int(form["trackIds"])))
+            self.revision += 1
+            return 204, b""
         if url.path == fav and r.command == "POST":
             self.lists[fav].insert(0, song(int(form["trackId"])))
         elif url.path.startswith(fav + "/") and r.command == "DELETE":
@@ -300,11 +316,31 @@ def check_playlist_edits(rig):
     return "the picker filters playlists, appends and removes with the current revision"
 
 
+def check_playlist_create(rig):
+    """New playlist... makes a TIDAL playlist holding the song, named on the keyboard."""
+    server = Tidal()
+    kw = dict(paced=True, env=server.env(), setup=save_account)
+    album = [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800"]
+    hold = held(where(rig, "create", album, "Song 102", **kw), str(rig.base / "create.png"))
+    out, _ = rig.play("create", [*album, hold, "wait 400", "sheettap Add to playlist", "wait 800", "dump",
+                                 "tapon New playlist\u2026", "wait 600", *[kbd_tap(c) for c in "trip"],
+                                 kbd_tap("action"), "wait 800", "dump", *listed("tidal:playlists"),
+                                 "splist tidal:playlists", *listed(f"tidal:playlist:{UUID % 4}"),
+                                 f"splist tidal:playlist:{UUID % 4}"], **kw)
+    picker, back = dumps(out)[0], dumps(out)[1]
+    assert "New playlist\u2026" in picker and "Road" in picker, f"create: the picker {picker}\n{out}"
+    assert "Added to trip" in back and "Al" in back, f"create: not back with the word {back}\n{out}"
+    lists = splists(out)[1::2]
+    assert [t for _, t, _ in lists[0][2]][:2] == ["trip", "Road"], f"create: the playlists {lists[0]}\n{out}"
+    assert [i for i, _, _ in lists[1][2]] == ["102"] and not server.bad, f"create: its songs {lists[1]} {server.bad}\n{out}"
+    return "New playlist... makes a TIDAL playlist holding the song"
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
         rig = Rig(Path(tmp))
         failed = 0
-        for case in [check_likes, check_playlist_edits, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+        for case in [check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
             if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
                 continue
             try:

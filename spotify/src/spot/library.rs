@@ -167,10 +167,11 @@ pub fn pl_create(ctx: &Arc<Ctx>, f: Frame) {
     });
 }
 
-/// The fields of a PL_CREATE: the name (trimmed; not empty, at most NAME_MAX bytes) and the song's id.
-fn pl_create_fields(payload: &[u8]) -> Option<(String, String)> {
+/// The fields of a PL_CREATE: the name (trimmed; not empty, at most NAME_MAX bytes) and the song's id (one `valid`
+/// takes: the service's).
+fn pl_create_fields(payload: &[u8], valid: fn(&str) -> bool) -> Option<(String, String)> {
     match proto::fields(payload).as_slice() {
-        [name, id] if valid_id(id) => {
+        [name, id] if valid(id) => {
             let name = name.trim();
             (!name.is_empty() && name.len() <= NAME_MAX && !name.chars().any(char::is_control)).then(|| (name.to_string(), id.to_string()))
         }
@@ -179,9 +180,13 @@ fn pl_create_fields(payload: &[u8]) -> Option<(String, String)> {
 }
 
 async fn do_pl_create(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(String, String), Failure> {
-    let Some((name, id)) = pl_create_fields(payload).filter(|_| ctx.tidal.is_none()) else {
+    let valid = if ctx.tidal.is_some() { crate::tidal::valid_id } else { valid_id };
+    let Some((name, id)) = pl_create_fields(payload, valid) else {
         return Err((ErrCode::BadRequest, "bad request".into()));
     };
+    if let Some(t) = &ctx.tidal {
+        return Ok((crate::tidal::library::pl_create(t, &ctx.sessions, &name, &id).await?, name));
+    }
     if ctx.fake.is_some() {
         fake_account::check(ctx).map_err(|c| (c, String::new()))?;
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -915,10 +920,12 @@ mod tests {
     #[test]
     fn pl_create_frames() {
         let id = "0000000000000000000t01";
-        assert_eq!(pl_create_fields(format!("  Road trip \x1f{id}").as_bytes()), Some(("Road trip".into(), id.into())));
+        assert_eq!(pl_create_fields(format!("  Road trip \x1f{id}").as_bytes(), valid_id), Some(("Road trip".into(), id.into())));
+        assert_eq!(pl_create_fields(b"Trip\x1f101", crate::tidal::valid_id), Some(("Trip".into(), "101".into())));
+        assert_eq!(pl_create_fields(b"Trip\x1f101", valid_id), None);
         let long = "x".repeat(NAME_MAX + 1);
         for bad in [format!("\x1f{id}"), format!("   \x1f{id}"), format!("{long}\x1f{id}"), format!("a\nb\x1f{id}"), "Road\x1fshort".into(), format!("Road\x1f{id}\x1fx")] {
-            assert_eq!(pl_create_fields(bad.as_bytes()), None, "{bad:?}");
+            assert_eq!(pl_create_fields(bad.as_bytes(), valid_id), None, "{bad:?}");
         }
     }
 

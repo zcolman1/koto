@@ -305,7 +305,8 @@ impl Tidal {
             let (status, body, etag) = r.map_err(|e| (net_code(&e), e.detail()))?;
             if status.is_success() {
                 if method != hyper::Method::GET {
-                    return Ok((Value::Null, etag));
+                    // A write's answer: often nothing (204); a playlist made is its JSON.
+                    return Ok((serde_json::from_slice(&body).unwrap_or(Value::Null), etag));
                 }
                 return serde_json::from_slice(&body).map(|v| (v, etag)).map_err(|e| (ErrCode::Server, e.to_string()));
             }

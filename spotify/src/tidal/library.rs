@@ -250,6 +250,20 @@ pub async fn like(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), 
     Ok(())
 }
 
+/// PL_CREATE: a new playlist of the account's named `name` (checked by the caller), holding the song (`id`); its uuid.
+/// One made that could not be given the song is not undone.
+pub async fn pl_create(t: &Tidal, sessions: &Sessions, name: &str, id: &str) -> Result<String, Failure> {
+    if !valid_id(id) {
+        return Err((ErrCode::BadRequest, "bad track id".into()));
+    }
+    let g = t.grant(sessions).await.map_err(|c| (c, String::new()))?;
+    let body = super::form([("title", name), ("description", "")].iter());
+    let (v, _) = t.api(sessions, &format!("/users/{}/playlists", g.user_id), &[], Method::POST, &body, None).await?;
+    let pl = v["uuid"].as_str().filter(|u| valid_uuid(u)).ok_or((ErrCode::Server, "no playlist in the reply".to_string()))?.to_string();
+    pl_edit(t, sessions, &crate::proto::join_fields(&[pl.as_str(), id, "1"])).await?;
+    Ok(pl)
+}
+
 pub async fn pl_edit(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), Failure> {
     let (pl, id, add) = match crate::proto::fields(payload).as_slice() {
         [pl, id, add @ ("0" | "1")] if valid_uuid(pl) && valid_id(id) => (*pl, *id, *add == "1"),

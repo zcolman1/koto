@@ -2304,9 +2304,6 @@ msgstr ""
 msgid "No playlists yet. Tap + to make one."
 msgstr ""
 
-msgid "No playlists you can add to"
-msgstr ""
-
 msgid "No profiles saved"
 msgstr ""
 

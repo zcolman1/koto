@@ -1727,9 +1727,9 @@ bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
 
 bool spotify_ui_pl_create(const char *path, const char *name) {
 	svc_t *sp = svc_of(path);
-	if (!sp || sp->d->id != SVC_SPOTIFY || !name || !name[0]) return false;
+	if (!sp || !name || !name[0]) return false;
 	const char *id = path + strlen(sp_track_prefix(sp->d->id));
-	if (strlen(id) != ID_LEN) return false;
+	if (sp->d->id == SVC_SPOTIFY ? strlen(id) != ID_LEN : !id[0] || strlen(id) >= KEY_MAX) return false;
 	sp->last_use_ms = now_ms();
 	const char *f[2] = {name, id};
 	if (!helper_for_request(sp) || !request(sp, SP_PL_CREATE, f, 2, PK_CREATE, id)) {
