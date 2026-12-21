@@ -37,7 +37,8 @@
 
 /* No Spotify use for 5 min (R1_SPOTIFY_IDLE_MS on the host), no Spotify page showing and no Spotify track playing. */
 bool sp_idle_stop_due(uint64_t last_use_ms, uint64_t now_ms, bool page_shown, bool playing);
-/* A list fetched 10 min ago or more is asked for again. */
+/* A list fetched 10 min ago or more is asked for again, and one made old (fetched_ms 0) at once, however soon after
+ * the start (now_ms counts from boot). */
 bool sp_list_stale(uint64_t fetched_ms, uint64_t now_ms);
 /* The refusals in a row after this track: refused +1, else 0. */
 int sp_refusal_streak(int streak, bool refused);
@@ -114,5 +115,7 @@ void spotify_ui_play(const char *key, size_t start, int shuffle, const char *ori
 void spotify_ui_cover(const char *cover_key);
 bool spotify_ui_refresh(const char *key);
 bool spotify_ui_refreshing(const char *key);
+ui_sp_like_t spotify_ui_liked(const char *path);
+bool spotify_ui_like(const char *path, bool on);
 
 #endif

@@ -504,17 +504,32 @@ static void tl_tap(lv_event_t *e) {
 	if (read_list(t->key, &it, &n) == UI_SP_READY && i < n && it[i].playable) tl_play(t, i, 0); /* unplayable: nothing */
 }
 
-/* The song a row's hold sheet is about, kept from its opening: the list may change while it is up. */
+/* The song a row's hold sheet is about, kept from its opening: the list may change while it is up. like_row: the
+ * sheet has the Liked Songs row (first), for a song that is in them (liked) or not. */
 static struct {
 	char id[sizeof ((ui_sp_item_t *)0)->id], title[128];
+	bool like_row, liked;
 } held;
+
+static void held_path(char *out, size_t cap) {
+	snprintf(out, cap, "%s%s", sp_track_prefix(SVC_SPOTIFY), held.id);
+}
 
 static void tl_hold_chosen(void *ud, int choice) {
 	(void)ud;
+	if (held.like_row && choice-- == 0) {
+		const ui_actions_t *a = ui_actions();
+		char path[96];
+		held_path(path, sizeof path);
+		if (a && a->sp_like && a->sp_like(path, !held.liked)) /* else toasted */
+			ui_toast(held.liked ? tr("Removed from Liked Songs") : tr("Added to Liked Songs"));
+		return;
+	}
 	if (choice == 0) sp_radio_open(held.id, held.title, false);
 }
 
-/* A hold on a Spotify song: a sheet to its radio (TIDAL's songs have none here). */
+/* A hold on a Spotify song: a sheet to put it in Liked Songs or take it out (once they are in), and to its radio
+ * (TIDAL's songs have none here). */
 static void tl_hold(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
@@ -523,8 +538,17 @@ static void tl_hold(lv_event_t *e) {
 	if (t->v.svc != SVC_SPOTIFY || read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
 	snprintf(held.id, sizeof held.id, "%s", it[i].id);
 	snprintf(held.title, sizeof held.title, "%s", it[i].title);
-	const char *const options[] = {tr("Go to song radio")};
-	sheet_open(held.title, options, 1, tl_hold_chosen, NULL);
+	const ui_actions_t *a = ui_actions();
+	char path[96];
+	held_path(path, sizeof path);
+	ui_sp_like_t like = a && a->sp_liked ? a->sp_liked(path) : UI_SP_LIKE_NONE;
+	held.like_row = like != UI_SP_LIKE_NONE;
+	held.liked = like == UI_SP_LIKE_YES;
+	const char *options[2];
+	size_t k = 0;
+	if (held.like_row) options[k++] = held.liked ? tr("Remove from Liked Songs") : tr("Add to Liked Songs");
+	options[k++] = tr("Go to song radio");
+	sheet_open(held.title, options, k, tl_hold_chosen, NULL);
 }
 
 static lv_obj_t *tl_make_row(void *ud, lv_obj_t *parent) {

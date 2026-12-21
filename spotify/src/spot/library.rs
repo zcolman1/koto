@@ -1,5 +1,6 @@
-//! LIST and COVER from the app channel: the account's library over Spotify's internal spclient API.
-//! `list(ctx, f)` / `cover(ctx, f)` are called by app.rs on the main thread and answer from a spawned task.
+//! LIST, COVER and LIKE from the app channel: the account's library over Spotify's internal spclient API.
+//! `list(ctx, f)` / `cover(ctx, f)` / `like(ctx, f)` are called by app.rs on the main thread and answer from a spawned
+//! task.
 //! With `--fake` the canned account of fake.rs answers instead.
 mod recent;
 
@@ -11,7 +12,7 @@ use http_body_util::{BodyExt, Limited};
 use librespot_core::{error::ErrorKind, Error, Session, SpotifyId, SpotifyUri};
 use librespot_metadata::{Album, Metadata, Playlist};
 use librespot_protocol::{
-    collection2v2::{CollectionItem, PageRequest, PageResponse},
+    collection2v2::{CollectionItem, PageRequest, PageResponse, WriteRequest},
     extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery},
     extension_kind::ExtensionKind,
     metadata::{audio_file::Format, image::Size, AudioFile, Image, Track},
@@ -60,6 +61,44 @@ pub fn cover(ctx: &Arc<Ctx>, f: Frame) {
     });
 }
 
+/// LIKE `<track id> FS 1|0`: the song is added to Liked Songs (1) or taken out (0). OK with no payload.
+pub fn like(ctx: &Arc<Ctx>, f: Frame) {
+    let c = ctx.clone();
+    tokio::spawn(async move {
+        let reply = match do_like(&c, &f.payload).await {
+            Ok(()) => proto::ok(f.id, Vec::new()),
+            Err((code, msg)) => proto::err(f.id, code.as_str(), &msg),
+        };
+        let _ = c.app_out.send(reply);
+    });
+}
+
+/// The fields of a LIKE: the song's id and whether it is liked; None when they are not that.
+fn like_fields(payload: &[u8]) -> Option<(String, bool)> {
+    match proto::fields(payload).as_slice() {
+        [id, on @ ("1" | "0")] if valid_id(id) => Some((id.to_string(), *on == "1")),
+        _ => None,
+    }
+}
+
+async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
+    let Some((id, on)) = like_fields(payload).filter(|_| ctx.tidal.is_none()) else {
+        return Err((ErrCode::BadRequest, "bad request".into()));
+    };
+    if ctx.fake.is_some() {
+        fake_account::check(ctx).map_err(|c| (c, String::new()))?;
+        if ctx.fake_account.failing("like") {
+            return Err((ErrCode::Server, "like-fail".into()));
+        }
+        fake::track(&id).ok_or((ErrCode::BadRequest, "no such song".into()))?;
+        ctx.fake_account.set_liked(&id, on);
+        return Ok(());
+    }
+    ctx.sessions.recheck();
+    let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
+    write_like(&s, &id, on).await.map_err(|e| map_err(&e))
+}
+
 /// The records as a payload; the tail is dropped rather than exceed a frame.
 fn fit(recs: &[Vec<String>]) -> Vec<u8> {
     let mut n = recs.len();
@@ -76,10 +115,11 @@ fn fit(recs: &[Vec<String>]) -> Vec<u8> {
 }
 
 /// Whether `key` is a LIST key of the protocol: a fixed name, or `playlist:` / `album:` / `mix:` / `artist:` / `radio:`
-/// (a song's radio, by the song's id) with a 22-char base62 id.
+/// (a song's radio, by the song's id) with a 22-char base62 id. `likes` is the liked songs' ids alone (one field a
+/// record, newest first), for the hearts.
 fn valid_key(key: &str) -> bool {
     match key.split_once(':') {
-        None => matches!(key, "playlists" | "albums" | "liked" | "mixes" | "recent"),
+        None => matches!(key, "playlists" | "albums" | "liked" | "likes" | "mixes" | "recent"),
         Some((kind, id)) => matches!(kind, "playlist" | "album" | "mix" | "artist" | "radio") && valid_id(id),
     }
 }
@@ -100,7 +140,7 @@ async fn do_list(ctx: &Arc<Ctx>, key: &str) -> Result<Vec<Vec<String>>, Failure>
         if ctx.fake_account.failing(key) {
             return Err((ErrCode::Server, "list-fail".into()));
         }
-        return fake_list(key).ok_or((ErrCode::BadRequest, "unknown list".into()));
+        return fake_list(key, &ctx.fake_account.liked()).ok_or((ErrCode::BadRequest, "unknown list".into()));
     }
     ctx.sessions.recheck();
     let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
@@ -271,6 +311,10 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
             let (liked, _) = split_collection(&collection(s).await?);
             track_records(s, &liked).await
         }
+        "likes" => {
+            let (liked, _) = split_collection(&collection(s).await?);
+            Ok(liked.into_iter().map(|id| vec![id]).collect())
+        }
         "albums" => {
             let (_, albums) = split_collection(&collection(s).await?);
             album_records(s, &albums).await
@@ -351,18 +395,23 @@ async fn first_song_covers(s: &Session, records: &mut [Vec<String>]) {
     }
 }
 
+/// The headers of a collection-v2 request: its protobuf both ways.
+fn collection_headers() -> http::HeaderMap {
+    use http::{header, HeaderMap, HeaderValue};
+    const TYPE: &str = "application/vnd.collection-v2.spotify.proto";
+    let mut h = HeaderMap::new();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(TYPE));
+    h.insert(header::ACCEPT, HeaderValue::from_static(TYPE));
+    h
+}
+
 /// Every item of the user's `collection` set, page by page.
 async fn collection(s: &Session) -> Result<Vec<CollectionItem>, Error> {
-    use http::{header, HeaderMap, HeaderValue, Method};
-    const TYPE: &str = "application/vnd.collection-v2.spotify.proto";
     let mut all = Vec::new();
     let mut token = String::new();
     loop {
         let req = PageRequest { username: s.username(), set: "collection".into(), pagination_token: token.clone(), limit: PAGE, ..Default::default() };
-        let mut h = HeaderMap::new();
-        h.insert(header::CONTENT_TYPE, HeaderValue::from_static(TYPE));
-        h.insert(header::ACCEPT, HeaderValue::from_static(TYPE));
-        let body = s.spclient().request(&Method::POST, "/collection/v2/paging", Some(h), Some(&req.write_to_bytes()?)).await?;
+        let body = s.spclient().request(&http::Method::POST, "/collection/v2/paging", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
         let page = PageResponse::parse_from_bytes(&body)?;
         all.extend(page.items);
         if page.next_page_token.is_empty() {
@@ -370,6 +419,21 @@ async fn collection(s: &Session) -> Result<Vec<CollectionItem>, Error> {
         }
         token = page.next_page_token;
     }
+}
+
+/// The write that adds a song to the `collection` set (Liked Songs) or marks it removed, as Spotify's own apps do.
+fn like_request(user: String, id: &str, on: bool, now_s: i32, update_id: String) -> WriteRequest {
+    let item = CollectionItem { uri: format!("spotify:track:{id}"), added_at: if on { now_s } else { 0 }, is_removed: !on, ..Default::default() };
+    WriteRequest { username: user, set: "collection".into(), items: vec![item], client_update_id: update_id, ..Default::default() }
+}
+
+async fn write_like(s: &Session, id: &str, on: bool) -> Result<(), Error> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let mut nonce = [0u8; 8];
+    let _ = getrandom::getrandom(&mut nonce);
+    let req = like_request(s.username(), id, on, now.as_secs() as i32, hex(&nonce));
+    s.spclient().request(&http::Method::POST, "/collection/v2/write", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
+    Ok(())
 }
 
 /// Extended metadata of `uris` (`kind`: TRACK_V4 / ALBUM_V4), in requests of BATCH; the messages in no particular
@@ -515,8 +579,8 @@ fn fake_tracks(ids: &[&str]) -> Vec<Vec<String>> {
     ids.iter().filter_map(|i| fake::track(i)).map(fake_track_record).collect()
 }
 
-/// The canned LIST answers; None for a key that names nothing.
-fn fake_list(key: &str) -> Option<Vec<Vec<String>>> {
+/// The canned LIST answers (`liked`: the liked songs' ids now, newest first); None for a key that names nothing.
+fn fake_list(key: &str, liked: &[String]) -> Option<Vec<Vec<String>>> {
     match key {
         "recent" => Some(vec![
             vec![format!("album:{}", fake::ALBUMS[0].id), "Album Vorbis".into(), String::new(), fake::ALBUMS[0].cover.into()],
@@ -533,7 +597,8 @@ fn fake_list(key: &str) -> Option<Vec<Vec<String>>> {
                 .collect(),
         ),
         "albums" => Some(fake::ALBUMS.iter().map(|a| vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]).collect()),
-        "liked" => Some(fake_tracks(fake::LIKED)),
+        "liked" => Some(fake_tracks(&liked.iter().map(String::as_str).collect::<Vec<_>>())),
+        "likes" => Some(liked.iter().map(|id| vec![id.clone()]).collect()),
         _ => {
             if let Some(id) = key.strip_prefix("playlist:").or_else(|| key.strip_prefix("mix:")) {
                 fake::PLAYLISTS.iter().find(|p| p.id == id).map(|p| fake_tracks(p.tracks))
@@ -712,7 +777,7 @@ mod tests {
 
     #[test]
     fn list_keys_validated() {
-        for k in ["mixes", "mix:0000000000000000000p01", "playlists", "albums", "liked", "playlist:0000000000000000000p01", "album:37i9dQZF1DXcBWIGoYBM5M", "radio:0000000000000000000t01"] {
+        for k in ["mixes", "mix:0000000000000000000p01", "playlists", "albums", "liked", "likes", "playlist:0000000000000000000p01", "album:37i9dQZF1DXcBWIGoYBM5M", "radio:0000000000000000000t01"] {
             assert!(valid_key(k), "{k}");
         }
         for k in ["", "nope", "mix:short", "playlist:", "playlist:short", "album:37i9dQZF1DXcBWIGoYBM5!", "track:37i9dQZF1DXcBWIGoYBM5M", "liked:x", "radio:", "radio:short"] {
@@ -735,20 +800,53 @@ mod tests {
 
     #[test]
     fn fake_lists() {
-        let p = fake_list("playlists").unwrap();
+        let p = fake_list("playlists", &[]).unwrap();
         assert_eq!(p.len(), 1);
         assert_eq!(&p[0][..4], [crate::spot::fake::PLAYLISTS[0].id, "Road", "3", "tester"]);
-        let a = fake_list(&format!("album:{}", crate::spot::fake::ALBUMS[0].id)).unwrap();
+        let a = fake_list(&format!("album:{}", crate::spot::fake::ALBUMS[0].id), &[]).unwrap();
         assert_eq!(a.len(), 3);
         assert!(a.iter().all(|r| r[6] == "1"));
         assert_eq!(a[0][1], "Album One");
-        let l = fake_list("liked").unwrap();
+        let liked: Vec<String> = crate::spot::fake::LIKED.iter().map(|s| s.to_string()).collect();
+        let l = fake_list("liked", &liked).unwrap();
         assert_eq!(l.iter().map(|r| r[6].as_str()).collect::<Vec<_>>(), ["1", "1", "1", "0"]);
-        assert!(fake_list("playlist:nope").is_none());
-        let r = fake_list("radio:0000000000000000000t03").unwrap();
+        let ids = fake_list("likes", &liked[..2]).unwrap();
+        assert_eq!(ids, [vec![liked[0].clone()], vec![liked[1].clone()]]);
+        assert!(fake_list("playlist:nope", &[]).is_none());
+        let r = fake_list("radio:0000000000000000000t03", &[]).unwrap();
         assert_eq!(r.len(), crate::spot::fake::TRACKS.len());
         assert_eq!(r[0][1], "Album Two");
-        assert!(fake_list("radio:0000000000000000000t99").is_none());
+        assert!(fake_list("radio:0000000000000000000t99", &[]).is_none());
+    }
+
+    #[test]
+    fn like_frames() {
+        let id = "0000000000000000000t01";
+        assert_eq!(like_fields(format!("{id}\x1f1").as_bytes()), Some((id.to_string(), true)));
+        assert_eq!(like_fields(format!("{id}\x1f0").as_bytes()), Some((id.to_string(), false)));
+        for bad in [format!("{id}"), format!("{id}\x1f2"), format!("{id}\x1f1\x1fx"), "short\x1f1".to_string(), String::new()] {
+            assert_eq!(like_fields(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn like_writes() {
+        let w = like_request("ada".into(), "0000000000000000000t01", true, 1700000000, "ab".into());
+        assert_eq!((w.username.as_str(), w.set.as_str(), w.client_update_id.as_str()), ("ada", "collection", "ab"));
+        assert_eq!(w.items.len(), 1);
+        assert_eq!(w.items[0].uri, "spotify:track:0000000000000000000t01");
+        assert_eq!((w.items[0].added_at, w.items[0].is_removed), (1700000000, false));
+        let w = like_request("ada".into(), "0000000000000000000t01", false, 1700000000, "ab".into());
+        assert_eq!((w.items[0].added_at, w.items[0].is_removed), (0, true));
+    }
+
+    #[test]
+    fn fake_likes_follow() {
+        let st = crate::spot::fake_account::State::default();
+        assert_eq!(st.liked(), crate::spot::fake::LIKED);
+        st.set_liked("0000000000000000000t02", true);
+        st.set_liked("0000000000000000000t01", false);
+        assert_eq!(st.liked(), ["0000000000000000000t02", "0000000000000000000t03", "0000000000000000000t05", "0000000000000000000t06"]);
     }
 
     #[test]

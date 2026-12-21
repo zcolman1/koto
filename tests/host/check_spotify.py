@@ -251,6 +251,49 @@ def check_song_radio(rig):
     return "a song's hold, in a list or on Now Playing, goes to its radio, which plays from the song"
 
 
+HEART = "tap 424 513"  # Now Playing's heart
+
+
+def check_likes(rig):
+    """A song's hold puts it in Liked Songs or takes it out, Now Playing's heart does the same for the song playing,
+    and a write that fails puts the song back as it was, with a toast."""
+    album = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800"]
+    row = where(rig, "likes_row", album, "Album One", paced=True)
+    hold = held(row, str(rig.base / "likes_row.png"))
+    out, _ = rig.play("likes_row", [*album, hold, "wait 400", "dump", "sheettap Add to Liked Songs", "wait 300",
+                                    "dump", "wait 300", *listed("liked"), "splist liked",
+                                    hold, "wait 400", "dump", "sheettap Remove from Liked Songs", "wait 600",
+                                    *listed("liked"), "splist liked"], paced=True)
+    sheet, added, sheet_again = dumps(out)[:3]
+    assert "Add to Liked Songs" in sheet and "Go to song radio" in sheet, f"likes: the hold's sheet {sheet}\n{out}"
+    assert "Added to Liked Songs" in added, f"likes: no word of the add {added}\n{out}"
+    assert "LIKE" in sp_log(out) and "liked" in sp_log(out), f"likes: not sent {sp_log(out)}\n{out}"
+    # Each listed() reads twice: the first may be the old list (made old by the write, asked again), the second is new.
+    liked = splists(out)[1::2]
+    assert liked[0][1] == 5 and liked[0][2][0][0] == T(2), f"likes: Liked Songs after the add {liked[0]}\n{out}"
+    assert "Remove from Liked Songs" in sheet_again, f"likes: the sheet of a liked song {sheet_again}\n{out}"
+    assert liked[-1][1] == 4 and T(2) not in [i for i, _, _ in liked[-1][2]], f"likes: after the removal {liked[-1]}\n{out}"
+
+    # Now Playing: Forty-Four plays (liked; Road's first, the 20 s song); the heart unlikes it, then, with the writes
+    # failing, does not like it again: the heart goes back and a toast says so.
+    road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
+    playing = [*road, "tapon Play", "await playing 1 5000", "np", "wait 800"]
+    out, _ = rig.play("likes_np", [*playing, HEART, "wait 600", *listed("liked"), "splist liked",
+                                   "spfake list-fail like", HEART, "wait 300", "dump", "wait 300",
+                                   *listed("liked"), "splist liked", "mini",
+                                   "spfake list-ok", HEART, "wait 600", *listed("liked"), "splist liked"], paced=True)
+    liked = splists(out)[1::2]
+    assert "mini: Forty-Four" in out, f"likes: Forty-Four is not playing\n{out}"
+    assert liked[0][1] == 3 and T(1) not in [i for i, _, _ in liked[0][2]], f"likes: the heart did not unlike {liked}\n{out}"
+    assert "like failed: server" in sp_log(out), f"likes: the failed like {sp_log(out)}\n{out}"
+    assert "Couldn't add to Liked Songs" in dumps(out)[-1], f"likes: no toast for the failure {dumps(out)[-1]}\n{out}"
+    assert liked[1][1] == 3, f"likes: the failed like changed Liked Songs {liked[1]}\n{out}"
+    # The heart went back off: the next tap likes it (again), and it is in.
+    assert sp_log(out).count("LIKE") == 2 and sp_log(out).count("UNLIKE") == 1, f"likes: after the failure {sp_log(out)}\n{out}"
+    assert liked[2][1] == 4 and liked[2][2][0][0] == T(1), f"likes: liked again {liked[2]}\n{out}"
+    return "a song's hold and Now Playing's heart put it in Liked Songs and take it out; a failure puts it back"
+
+
 def check_lists(rig):
     out, _ = rig.play("lists", [*PAGE, *listed("playlists"), "splist playlists", *listed("albums"), "splist albums",
                                 *listed(f"album:{A01}"), "splist " + f"album:{A01}", *listed("liked"), "splist liked",
@@ -535,7 +578,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

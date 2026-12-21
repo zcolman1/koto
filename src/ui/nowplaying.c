@@ -554,11 +554,22 @@ static void paint_heart(void) {
 	lv_obj_center(np.fav_icon);
 }
 
+/* A tap: a library track's favourite, or a Spotify song in or out of Liked Songs (sent; a failure puts the heart back:
+ * nowplaying_spotify_changed). */
 static void on_heart(lv_event_t *e) {
 	(void)e;
-	userdata_t *u = ui_userdata();
-	if (!u || !np.fav_known) return;
+	if (!np.fav_known) return;
 	bool on = !np.fav_on;
+	if (ui_is_stream(np.path)) {
+		const ui_actions_t *a = ui_actions();
+		if (!a || !a->sp_like || !a->sp_like(np.path, on)) return; /* toasted */
+		np.fav_on = on;
+		paint_heart();
+		if (on) pop_heart();
+		return;
+	}
+	userdata_t *u = ui_userdata();
+	if (!u) return;
 	if (!userdata_set_favourite(u, np.fav_rel, on, (int64_t)time(NULL))) {
 		ui_toast(tr("Could not save the favourite"));
 		return;
@@ -1556,7 +1567,8 @@ void nowplaying_background_changed(void) {
 	if (minibar_style_parse(prefs_get("ui.mini", NULL)) == MINIBAR_SAME) minibar_style_changed();
 }
 
-/* Reads the favourite state for the loaded path. A book or an episode hides the heart (its bookmark
+/* Reads the favourite state for the loaded path: a Spotify song's is its place in Liked Songs (no heart until the
+ * liked songs are in; none for TIDAL's). A book or an episode hides the heart (its bookmark
  * button takes the spot); the state is still read, but nothing can fire on a hidden target. */
 static void bind_heart(bool moved) {
 	userdata_t *u = ui_userdata();
@@ -1566,14 +1578,29 @@ static void bind_heart(bool moved) {
 	np.fav_choices = sheet_choices();
 	np.fav_lib = lib;
 	np.fav_ud = u;
-	np.fav_known = u && lib && library_rel(lib, np.path, np.fav_rel, sizeof np.fav_rel);
-	np.fav_on = np.fav_known && userdata_is_favourite(u, np.fav_rel);
+	if (ui_is_stream(np.path)) {
+		const ui_actions_t *a = ui_actions();
+		ui_sp_like_t like = a && a->sp_liked ? a->sp_liked(np.path) : UI_SP_LIKE_NONE;
+		np.fav_known = like != UI_SP_LIKE_NONE;
+		np.fav_on = like == UI_SP_LIKE_YES;
+	} else {
+		np.fav_known = u && lib && library_rel(lib, np.path, np.fav_rel, sizeof np.fav_rel);
+		np.fav_on = np.fav_known && userdata_is_favourite(u, np.fav_rel);
+	}
 	if (np.fav_known && !np.book) lv_obj_remove_flag(np.heart, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(np.heart, LV_OBJ_FLAG_HIDDEN);
 }
 
 void nowplaying_favourites_changed(void) {
 	np.fav_read = false;
+}
+
+void nowplaying_spotify_changed(void) {
+	if (!np.ready || !np.bound || !ui_is_stream(np.bound_path)) return;
+	np.fav_read = false;
+	if (!layer_shown()) return; /* show_layer's bind reads it */
+	bind_heart(false);
+	paint_heart();
 }
 
 /* A book shows its own top line, chapter line, rings, bottom row and bookmark button (npbook) in place of the

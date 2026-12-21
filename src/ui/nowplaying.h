@@ -76,6 +76,8 @@ void nowplaying_radio_changed(void);
 void nowplaying_queue_changed(void);
 /* ui_favourites_changed: the heart's state is read again at the next bind. */
 void nowplaying_favourites_changed(void);
+/* ui_spotify_changed: a Spotify song playing reads its place in Liked Songs again (the heart now, when shown). */
+void nowplaying_spotify_changed(void);
 /* The screen went off or on: the lyrics' clock stops in the dark, and the line is right at once at the wake. */
 void nowplaying_screen(bool on);
 /* ui_play_starting changed: the play buttons. */

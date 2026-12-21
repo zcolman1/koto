@@ -46,6 +46,8 @@
 #define REAP_TICK_MS 200
 #define IDLE_TICK_MS 30000
 #define WRITE_TRIES 4
+#define ID_LEN 22 /* a Spotify id's base62 */
+#define LIKES_RETRY_MS 60000 /* liked songs that failed to come are not asked for again before this */
 #define RIDE_MS 60000 /* a connection gone while a track plays: the helper is kept this long, and as long again once it is back */
 #define RIDE_RETRY_MS 1000
 #define RIDE_TRIES 3 /* a track lost again with the connection back: so many resumes, then "No connection" */
@@ -66,7 +68,8 @@ typedef struct {
 	uint64_t used;       /* for evicting */
 } list_t;
 
-typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_OTHER } pend_kind_t;
+/* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>". */
+typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_OTHER } pend_kind_t;
 typedef struct {
 	uint32_t id;
 	pend_kind_t kind;
@@ -112,6 +115,12 @@ typedef struct {
 	char user[64];
 	list_t lists[MAX_LISTS];
 	uint64_t list_use;
+	/* Spotify's liked songs' ids (sorted), for the hearts: in (likes_in) since likes_ms, kept while the helper stops
+	 * and starts, gone with the account. */
+	char (*likes)[ID_LEN + 1];
+	size_t nlikes;
+	bool likes_in, likes_asked;
+	uint64_t likes_ms, likes_retry_ms;
 	sp_meta_t *meta; /* the queue's tracks (and the last list played) */
 	size_t nmeta;
 	char *saved_queue; /* the queue file as last written, to skip a write that would change nothing */
@@ -258,6 +267,75 @@ static void list_clear(list_t *l) {
 
 static void lists_free(svc_t *sp) {
 	for (size_t i = 0; i < MAX_LISTS; i++) list_clear(&sp->lists[i]);
+}
+
+/* ---- the liked songs' ids ---- */
+
+static int like_cmp(const void *a, const void *b) {
+	return strcmp(a, b);
+}
+
+static void likes_free(svc_t *sp) {
+	free(sp->likes);
+	sp->likes = NULL;
+	sp->nlikes = 0;
+	sp->likes_in = sp->likes_asked = false;
+	sp->likes_ms = sp->likes_retry_ms = 0;
+}
+
+static bool likes_has(const svc_t *sp, const char *id) {
+	return sp->nlikes && bsearch(id, sp->likes, sp->nlikes, sizeof *sp->likes, like_cmp);
+}
+
+/* id put in (on) or taken out, the order kept. */
+static void likes_set(svc_t *sp, const char *id, bool on) {
+	if (!sp->likes_in || strlen(id) != ID_LEN) return;
+	size_t lo = 0, hi = sp->nlikes;
+	while (lo < hi) {
+		size_t mid = lo + (hi - lo) / 2;
+		if (strcmp(sp->likes[mid], id) < 0) lo = mid + 1;
+		else hi = mid;
+	}
+	bool has = lo < sp->nlikes && strcmp(sp->likes[lo], id) == 0;
+	if (on == has) return;
+	if (!on) {
+		memmove(&sp->likes[lo], &sp->likes[lo + 1], (sp->nlikes - lo - 1) * sizeof *sp->likes);
+		sp->nlikes--;
+		return;
+	}
+	char(*m)[ID_LEN + 1] = realloc(sp->likes, (sp->nlikes + 1) * sizeof *m);
+	if (!m) return;
+	sp->likes = m;
+	memmove(&m[lo + 1], &m[lo], (sp->nlikes - lo) * sizeof *m);
+	memcpy(m[lo], id, ID_LEN + 1);
+	sp->nlikes++;
+}
+
+/* The LIST likes reply: one id a record. The LIKEs still out are applied over it (it may have left before them). */
+static void likes_fill(svc_t *sp, const uint8_t *p, size_t len) {
+	size_t cap = 0;
+	const uint8_t *q = p, *rec;
+	size_t ql = len, rl;
+	while (sp_next_record(&q, &ql, &rec, &rl)) cap++;
+	char(*m)[ID_LEN + 1] = malloc((cap ? cap : 1) * sizeof *m);
+	if (!m) {
+		LOG("likes: no memory for %zu\n", cap);
+		return;
+	}
+	size_t n = 0;
+	while (sp_next_record(&p, &len, &rec, &rl))
+		if (rl == ID_LEN && !memchr(rec, SP_FIELD_SEP, rl)) {
+			memcpy(m[n], rec, ID_LEN);
+			m[n++][ID_LEN] = '\0';
+		}
+	qsort(m, n, sizeof *m, like_cmp);
+	free(sp->likes);
+	sp->likes = m;
+	sp->nlikes = n;
+	sp->likes_in = true;
+	sp->likes_ms = now_ms();
+	for (size_t i = 0; i < MAX_PENDING; i++)
+		if (sp->pend[i].kind == PK_LIKE) likes_set(sp, sp->pend[i].key + 1, sp->pend[i].key[0] == '1');
 }
 
 static list_t *list_find(svc_t *sp, const char *key) {
@@ -482,6 +560,15 @@ static void send_quality(svc_t *sp) {
 	request1(sp, SP_QUALITY, q, PK_OTHER, "QUALITY");
 }
 
+/* Spotify's liked songs' ids are asked for (with the account signed in and the helper running) when there are none
+ * yet (not again within LIKES_RETRY_MS of a failure), or they are 10 minutes old. TIDAL keeps none. */
+static void likes_ask(svc_t *sp) {
+	if (sp->d->id != SVC_SPOTIFY || sp->likes_asked || sp->app_fd < 0 || sp->account != UI_SP_SIGNED_IN) return;
+	uint64_t now = now_ms();
+	if (sp->likes_in ? !sp_list_stale(sp->likes_ms, now) : now < sp->likes_retry_ms) return;
+	sp->likes_asked = request1(sp, SP_LIST, "likes", PK_LIKES, "likes");
+}
+
 static void prepare_next(svc_t *sp) {
 	if (sp->app_fd < 0) return;
 	const char *next = player_next_path();
@@ -516,8 +603,10 @@ static void account_event(svc_t *sp, const sp_frame_t *f) {
 		return;
 	}
 	LOG("account %s\n", state);
+	likes_ask(sp);
 	if (sp->account == UI_SP_SIGNED_OUT) {
 		lists_free(sp); /* they were the account's */
+		likes_free(sp);
 		if (was != UI_SP_SIGNED_OUT) release_engine(sp); /* a playing track pauses; its place is kept */
 	}
 	notify();
@@ -541,6 +630,10 @@ static void list_clock_retry(svc_t *sp, list_t *l) {
 	l->clock_wait = false;
 	if (wifi_clock_sets() > 0) list_ask(sp, l);
 	else l->state = UI_SP_FAILED;
+}
+
+static void like_failed(bool on) {
+	ui_toast(on ? tr("Couldn't add to Liked Songs") : tr("Couldn't remove from Liked Songs"));
 }
 
 static void on_reply(svc_t *sp, const sp_frame_t *f) {
@@ -609,6 +702,29 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 			spcovers_fail(r.key);
 			notify(); /* the screens ask for the covers the four out kept them from */
 		}
+	} else if (r.kind == PK_LIKES) {
+		sp->likes_asked = false;
+		if (ok) {
+			likes_fill(sp, f->payload, f->len);
+			LOG("likes: %zu\n", sp->nlikes);
+			notify();
+		} else {
+			sp->likes_retry_ms = now_ms() + LIKES_RETRY_MS;
+			if (sp->likes_in) sp->likes_ms = now_ms(); /* the old ones stay, for another 10 minutes */
+			LOG("likes failed: %s\n", code);
+		}
+	} else if (r.kind == PK_LIKE) {
+		bool on = r.key[0] == '1';
+		if (ok) {
+			list_t *l = list_find(sp, "liked");
+			if (l) l->fetched_ms = 0; /* old: asked again when next shown (now, if it shows) */
+			LOG("%s\n", on ? "liked" : "unliked");
+		} else {
+			likes_set(sp, r.key + 1, !on);
+			like_failed(on);
+			LOG("%s failed: %s\n", on ? "like" : "unlike", code);
+		}
+		notify();
 	} else if (!ok) {
 		LOG("%s failed: %s\n", r.key, code);
 	}
@@ -812,6 +928,7 @@ static void teardown(svc_t *sp) {
 	sp->rx_len = 0;
 	sp->hello_ok = false;
 	memset(sp->pend, 0, sizeof sp->pend);
+	sp->likes_asked = false; /* the ids stay: they are the account's, not the helper's */
 	lists_free(sp);
 	sp->account = UI_SP_CONNECTING;
 	sp->user[0] = sp->code[0] = '\0';
@@ -1370,6 +1487,7 @@ void spotify_ui_sign_out(sp_service_t id) {
 	}
 	LOG("signing out\n");
 	lists_free(sp);
+	likes_free(sp);
 	request(sp, SP_SIGN_OUT, NULL, 0, PK_OTHER, "SIGN_OUT");
 	notify();
 }
@@ -1454,6 +1572,33 @@ bool spotify_ui_refresh(const char *key) {
 		list_ask(sp, l);
 		LOG("%s: refresh\n", l->key);
 	}
+	notify();
+	return true;
+}
+
+ui_sp_like_t spotify_ui_liked(const char *path) {
+	svc_t *sp = svc_of(path);
+	if (!sp || sp->d->id != SVC_SPOTIFY) return UI_SP_LIKE_NONE;
+	likes_ask(sp); /* none yet, or 10 minutes old (they answer meanwhile) */
+	if (!sp->likes_in) return UI_SP_LIKE_NONE;
+	return likes_has(sp, path + strlen(sp_track_prefix(sp->d->id))) ? UI_SP_LIKE_YES : UI_SP_LIKE_NO;
+}
+
+bool spotify_ui_like(const char *path, bool on) {
+	svc_t *sp = svc_of(path);
+	if (!sp || sp->d->id != SVC_SPOTIFY || !sp->likes_in) return false;
+	const char *id = path + strlen(sp_track_prefix(sp->d->id));
+	if (strlen(id) != ID_LEN) return false;
+	sp->last_use_ms = now_ms();
+	char key[KEY_MAX];
+	snprintf(key, sizeof key, "%c%s", on ? '1' : '0', id);
+	const char *f[2] = {id, on ? "1" : "0"};
+	if (!helper_for_request(sp) || !request(sp, SP_LIKE, f, 2, PK_LIKE, key)) {
+		like_failed(on);
+		return false;
+	}
+	LOG("%s\n", on ? "LIKE" : "UNLIKE");
+	likes_set(sp, id, on);
 	notify();
 	return true;
 }

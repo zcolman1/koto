@@ -39,7 +39,7 @@ bool sp_idle_stop_due(uint64_t last_use_ms, uint64_t now_ms, bool page_shown, bo
 }
 
 bool sp_list_stale(uint64_t fetched_ms, uint64_t now_ms) {
-	return now_ms >= fetched_ms && now_ms - fetched_ms >= STALE_MS;
+	return fetched_ms == 0 || (now_ms >= fetched_ms && now_ms - fetched_ms >= STALE_MS);
 }
 
 int sp_refusal_streak(int streak, bool refused) {

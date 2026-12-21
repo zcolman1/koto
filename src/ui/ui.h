@@ -289,6 +289,9 @@ typedef struct {
 	bool playable;
 } ui_sp_item_t;
 typedef enum { UI_SP_LOADING, UI_SP_READY, UI_SP_FAILED } ui_sp_list_t;
+/* A song's place in Liked Songs (sp_liked): NONE when it cannot be said or changed (not Spotify's, or the liked songs
+ * not in yet). */
+typedef enum { UI_SP_LIKE_NONE, UI_SP_LIKE_NO, UI_SP_LIKE_YES } ui_sp_like_t;
 
 /* Internet radio (Part 5b). ui_station_t: a saved station or a search result: its uuid, name, the row's line
  * ("Netherlands · MP3 128 kbps", the parts known), its logo's thumbnail key ("" none: the radio icon) and whether it is
@@ -603,6 +606,12 @@ typedef struct {
 	 * again while its items show. */
 	bool (*sp_refresh)(const char *key);
 	bool (*sp_refreshing)(const char *key);
+	/* sp_liked: whether a Spotify path's song is in Liked Songs, from the liked songs' ids the app keeps (asked for
+	 * when the account signs in, and again when 10 minutes old; ui_spotify_changed when they come). sp_like adds it
+	 * (on) or takes it out: the change shows at once and is sent; a failure puts it back with a toast (and
+	 * ui_spotify_changed). False when it could not be sent (toasted). */
+	ui_sp_like_t (*sp_liked)(const char *path);
+	bool (*sp_like)(const char *path, bool on);
 	bool (*track_meta)(const char *path, lib_track_t *out);
 
 	/* LocalSend. ls_page: the page shows or hides (to_wifi: hidden by its Choose network, so Wi-Fi stays as it is).

@@ -1425,6 +1425,7 @@ void ui_spotify_changed(void) {
 	/* A Spotify cover may have come in for the track playing (its key is set before its file is there). */
 	minibar_art_ready();
 	nowplaying_art_ready();
+	nowplaying_spotify_changed(); /* a song liked or not, or the liked songs come */
 	cpanel_art_ready();
 	lockscreen_refresh(); /* and the lock's cover and backdrop (backdrop_get asks for the thumb again) */
 }

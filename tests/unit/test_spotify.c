@@ -21,6 +21,7 @@ static void test_sp_list_stale(void) {
 	CHECK(!sp_list_stale(5000, 5000 + 10 * MIN - 1000)); /* 9:59 */
 	CHECK(sp_list_stale(5000, 5000 + 10 * MIN));		  /* 10:00 */
 	CHECK(sp_list_stale(5000, 5000 + 30 * MIN));
+	CHECK(sp_list_stale(0, 2 * MIN)); /* made old (a refresh, a like) in the R1's first 10 minutes */
 }
 
 static void test_sp_refusal_streak(void) {

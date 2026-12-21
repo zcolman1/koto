@@ -1,5 +1,6 @@
 //! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, list-fail, list-ok,
-//! offline, online, not-premium, premium). `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
+//! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too. The liked songs start as fake::LIKED
+//! and follow the LIKEs. `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
 //! library.rs. `check` is the fake's `Sessions::session()`: what a LIST, COVER or OPEN finds the account in.
 use std::{
     collections::HashSet,
@@ -20,6 +21,8 @@ pub struct State {
     net_down: AtomicBool,
     /// `not-premium` until `premium`: the account, and any the "phone" signs in, has no Premium.
     free: AtomicBool,
+    /// The liked songs' ids, newest first, once a LIKE has changed them (None: fake::LIKED).
+    liked: Mutex<Option<Vec<String>>>,
 }
 
 /// The account as a request finds it, like `Sessions::session()`: an Offline account is reconnected first (signed in
@@ -49,6 +52,21 @@ fn signed_in(ctx: &Ctx) -> Account {
 impl State {
     pub fn failing(&self, key: &str) -> bool {
         self.fail.lock().unwrap().contains(key)
+    }
+
+    pub fn liked(&self) -> Vec<String> {
+        let l = self.liked.lock().unwrap();
+        l.clone().unwrap_or_else(|| fake::LIKED.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// A song liked goes first (newest), as a real account's; one unliked leaves.
+    pub fn set_liked(&self, id: &str, on: bool) {
+        let mut l = self.liked();
+        l.retain(|x| x != id);
+        if on {
+            l.insert(0, id.to_string());
+        }
+        *self.liked.lock().unwrap() = Some(l);
     }
 }
 

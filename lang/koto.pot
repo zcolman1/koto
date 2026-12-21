@@ -624,6 +624,9 @@ msgstr ""
 msgid "Add to Favourites"
 msgstr ""
 
+msgid "Add to Liked Songs"
+msgstr ""
+
 msgid "Add to playlist"
 msgstr ""
 
@@ -646,6 +649,9 @@ msgid "Added to %s"
 msgstr ""
 
 msgid "Added to Favourites"
+msgstr ""
+
+msgid "Added to Liked Songs"
 msgstr ""
 
 msgid "Added to queue"
@@ -1185,6 +1191,9 @@ msgstr ""
 msgid "Could not save the profile"
 msgstr ""
 
+msgid "Couldn't add to Liked Songs"
+msgstr ""
+
 msgid "Couldn't connect"
 msgstr ""
 
@@ -1234,6 +1243,9 @@ msgid "Couldn't reach Last.fm"
 msgstr ""
 
 msgid "Couldn't refresh"
+msgstr ""
+
+msgid "Couldn't remove from Liked Songs"
 msgstr ""
 
 msgid "Couldn't rename it"
@@ -2731,6 +2743,9 @@ msgstr ""
 msgid "Remove from Favourites"
 msgstr ""
 
+msgid "Remove from Liked Songs"
+msgstr ""
+
 msgid "Remove from Radio"
 msgstr ""
 
@@ -2738,6 +2753,9 @@ msgid "Remove from playlist"
 msgstr ""
 
 msgid "Removed from Favourites"
+msgstr ""
+
+msgid "Removed from Liked Songs"
 msgstr ""
 
 msgid "Rename"
