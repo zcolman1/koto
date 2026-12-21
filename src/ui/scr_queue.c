@@ -138,11 +138,10 @@ static size_t current(void) {
 	return a && a->queue_current ? a->queue_current() : NONE;
 }
 
-/* A title's colour at pos: the playing one accent, those before it dim (as the Chapters page's). Stations are a
- * list to choose from, none of them played through, so none is dim. */
+/* A title's colour at pos: the playing one accent, every other one text. Played tracks are not dimmed: the accent is
+ * no brighter than text_dim's grey in dark, so dim rows before it made the playing one look like one of them. */
 static role_t title_role(size_t pos, size_t cur) {
-	if (pos == cur) return ROLE_ACCENT;
-	return cur < count() && pos < cur && !ui_is_station(path_at(cur)) ? ROLE_TEXT_DIM : ROLE_TEXT;
+	return pos == cur ? ROLE_ACCENT : ROLE_TEXT;
 }
 
 static void ink_row(q_row_t *qr, role_t r) {
