@@ -18,7 +18,7 @@ use crate::{
 
 /// The right to read the account (its lists); nothing is written to it. By this name: TIDAL's own READ_USR_DATA is
 /// taken too, but gives a token without any.
-pub const SCOPE: &str = "r_usr";
+pub const SCOPE: &str = "r_usr w_usr";
 const GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// The codes shown one after another before the card gives up (5 min each): a page left open is not asked for all day.
 const CODES: usize = 3;

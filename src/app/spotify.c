@@ -69,7 +69,7 @@ typedef struct {
 } list_t;
 
 /* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_EDIT: a
- * PL_EDIT, its key "1<playlist id><track id>" (added) or "0..."; PK_CREATE: a PL_CREATE, its key the song's id. */
+ * PL_EDIT, its key "1<playlist id>" (added) or "0..."; PK_CREATE: a PL_CREATE, its key the song's id. */
 typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_EDIT, PK_CREATE, PK_OTHER } pend_kind_t;
 typedef struct {
 	uint32_t id;
@@ -288,9 +288,17 @@ static bool likes_has(const svc_t *sp, const char *id) {
 	return sp->nlikes && bsearch(id, sp->likes, sp->nlikes, sizeof *sp->likes, like_cmp);
 }
 
+static bool track_id_valid(const svc_t *sp, const char *id, size_t len) {
+	if (sp->d->id == SVC_SPOTIFY) return len == ID_LEN;
+	if (!len || len > 20) return false;
+	for (size_t i = 0; i < len; i++)
+		if (id[i] < '0' || id[i] > '9') return false;
+	return true;
+}
+
 /* id put in (on) or taken out, the order kept. */
 static void likes_set(svc_t *sp, const char *id, bool on) {
-	if (!sp->likes_in || strlen(id) != ID_LEN) return;
+	if (!sp->likes_in || !track_id_valid(sp, id, strlen(id))) return;
 	size_t lo = 0, hi = sp->nlikes;
 	while (lo < hi) {
 		size_t mid = lo + (hi - lo) / 2;
@@ -308,7 +316,7 @@ static void likes_set(svc_t *sp, const char *id, bool on) {
 	if (!m) return;
 	sp->likes = m;
 	memmove(&m[lo + 1], &m[lo], (sp->nlikes - lo) * sizeof *m);
-	memcpy(m[lo], id, ID_LEN + 1);
+	strcpy(m[lo], id);
 	sp->nlikes++;
 }
 
@@ -325,9 +333,9 @@ static void likes_fill(svc_t *sp, const uint8_t *p, size_t len) {
 	}
 	size_t n = 0;
 	while (sp_next_record(&p, &len, &rec, &rl))
-		if (rl == ID_LEN && !memchr(rec, SP_FIELD_SEP, rl)) {
-			memcpy(m[n], rec, ID_LEN);
-			m[n++][ID_LEN] = '\0';
+		if (track_id_valid(sp, (const char *)rec, rl) && !memchr(rec, SP_FIELD_SEP, rl)) {
+			memcpy(m[n], rec, rl);
+			m[n++][rl] = '\0';
 		}
 	qsort(m, n, sizeof *m, like_cmp);
 	free(sp->likes);
@@ -565,7 +573,7 @@ static void send_quality(svc_t *sp) {
 /* Spotify's liked songs' ids are asked for (with the account signed in and the helper running) when there are none
  * yet (not again within LIKES_RETRY_MS of a failure), or they are 10 minutes old. TIDAL keeps none. */
 static void likes_ask(svc_t *sp) {
-	if (sp->d->id != SVC_SPOTIFY || sp->likes_asked || sp->app_fd < 0 || sp->account != UI_SP_SIGNED_IN) return;
+	if (sp->likes_asked || sp->app_fd < 0 || sp->account != UI_SP_SIGNED_IN) return;
 	uint64_t now = now_ms();
 	if (sp->likes_in ? !sp_list_stale(sp->likes_ms, now) : now < sp->likes_retry_ms) return;
 	sp->likes_asked = request1(sp, SP_LIST, "likes", PK_LIKES, "likes");
@@ -634,7 +642,11 @@ static void list_clock_retry(svc_t *sp, list_t *l) {
 	else l->state = UI_SP_FAILED;
 }
 
-static void like_failed(bool on) {
+static void like_failed(svc_t *sp, bool on) {
+	if (sp->d->id == SVC_TIDAL) {
+		ui_toast(on ? tr("Couldn't add to Tracks") : tr("Couldn't remove from Tracks"));
+		return;
+	}
 	ui_toast(on ? tr("Couldn't add to Liked Songs") : tr("Couldn't remove from Liked Songs"));
 }
 
@@ -760,15 +772,16 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 			LOG("%s\n", on ? "liked" : "unliked");
 		} else {
 			likes_set(sp, r.key + 1, !on);
-			like_failed(on);
+			if (sp->d->id == SVC_TIDAL && !strcmp(msg, "write_scope")) ui_toast(tr("Sign in to TIDAL again to make changes"));
+			else like_failed(sp, on);
 			LOG("%s failed: %s\n", on ? "like" : "unlike", code);
 		}
 		notify();
 	} else if (r.kind == PK_EDIT) {
 		bool add = r.key[0] == '1';
-		char pl[ID_LEN + 1], key[KEY_MAX];
-		snprintf(pl, sizeof pl, "%.*s", ID_LEN, r.key + 1);
-		snprintf(key, sizeof key, "playlist:%s", pl);
+		const char *pl = r.key + 1;
+		char key[KEY_MAX];
+		snprintf(key, sizeof key, "playlist:%.36s", pl);
 		list_t *l = list_find(sp, key);
 		if (l) l->fetched_ms = 0; /* old: asked again when next shown (now, if it shows); a failed removal comes back */
 		if (ok) {
@@ -776,7 +789,8 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 			if (all) all->fetched_ms = 0; /* its count */
 			LOG("%s %s\n", add ? "added to" : "removed from", pl);
 		} else {
-			edit_failed(add, playlist_name(sp, pl));
+			if (sp->d->id == SVC_TIDAL && !strcmp(msg, "write_scope")) ui_toast(tr("Sign in to TIDAL again to make changes"));
+			else edit_failed(add, playlist_name(sp, pl));
 			LOG("%s %s failed: %s\n", add ? "add to" : "remove from", pl, code);
 		}
 		notify();
@@ -1649,7 +1663,7 @@ bool spotify_ui_refresh(const char *key) {
 
 ui_sp_like_t spotify_ui_liked(const char *path) {
 	svc_t *sp = svc_of(path);
-	if (!sp || sp->d->id != SVC_SPOTIFY) return UI_SP_LIKE_NONE;
+	if (!sp) return UI_SP_LIKE_NONE;
 	likes_ask(sp); /* none yet, or 10 minutes old (they answer meanwhile) */
 	if (!sp->likes_in) return UI_SP_LIKE_NONE;
 	return likes_has(sp, path + strlen(sp_track_prefix(sp->d->id))) ? UI_SP_LIKE_YES : UI_SP_LIKE_NO;
@@ -1657,15 +1671,15 @@ ui_sp_like_t spotify_ui_liked(const char *path) {
 
 bool spotify_ui_like(const char *path, bool on) {
 	svc_t *sp = svc_of(path);
-	if (!sp || sp->d->id != SVC_SPOTIFY || !sp->likes_in) return false;
+	if (!sp || !sp->likes_in) return false;
 	const char *id = path + strlen(sp_track_prefix(sp->d->id));
-	if (strlen(id) != ID_LEN) return false;
+	if (!track_id_valid(sp, id, strlen(id))) return false;
 	sp->last_use_ms = now_ms();
 	char key[KEY_MAX];
 	snprintf(key, sizeof key, "%c%s", on ? '1' : '0', id);
 	const char *f[2] = {id, on ? "1" : "0"};
 	if (!helper_for_request(sp) || !request(sp, SP_LIKE, f, 2, PK_LIKE, key)) {
-		like_failed(on);
+		like_failed(sp, on);
 		return false;
 	}
 	LOG("%s\n", on ? "LIKE" : "UNLIKE");
@@ -1676,9 +1690,9 @@ bool spotify_ui_like(const char *path, bool on) {
 
 bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
 	svc_t *sp = svc_of(path);
-	if (!sp || sp->d->id != SVC_SPOTIFY || !pl) return false;
+	if (!sp || !pl) return false;
 	const char *id = path + strlen(sp_track_prefix(sp->d->id));
-	if (strlen(id) != ID_LEN || strlen(pl) != ID_LEN) return false;
+	if (!track_id_valid(sp, id, strlen(id)) || strlen(pl) != (sp->d->id == SVC_TIDAL ? 36 : ID_LEN)) return false;
 	sp->last_use_ms = now_ms();
 	const char *name = playlist_name(sp, pl);
 	char key[KEY_MAX];
@@ -1691,7 +1705,7 @@ bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
 		return true;
 	}
 	char pk[KEY_MAX];
-	snprintf(pk, sizeof pk, "%c%s%s", add ? '1' : '0', pl, id);
+	snprintf(pk, sizeof pk, "%c%s", add ? '1' : '0', pl);
 	const char *f[3] = {pl, id, add ? "1" : "0"};
 	if (!helper_for_request(sp) || !request(sp, SP_PL_EDIT, f, 3, PK_EDIT, pk)) {
 		edit_failed(add, name);

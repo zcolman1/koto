@@ -85,7 +85,10 @@ fn like_fields(payload: &[u8]) -> Option<(String, bool)> {
 }
 
 async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
-    let Some((id, on)) = like_fields(payload).filter(|_| ctx.tidal.is_none()) else {
+    if let Some(t) = &ctx.tidal {
+        return crate::tidal::library::like(t, &ctx.sessions, payload).await;
+    }
+    let Some((id, on)) = like_fields(payload) else {
         return Err((ErrCode::BadRequest, "bad request".into()));
     };
     if ctx.fake.is_some() {
@@ -124,7 +127,10 @@ fn pl_edit_fields(payload: &[u8]) -> Option<(String, String, bool)> {
 }
 
 async fn do_pl_edit(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
-    let Some((pl, id, add)) = pl_edit_fields(payload).filter(|_| ctx.tidal.is_none()) else {
+    if let Some(t) = &ctx.tidal {
+        return crate::tidal::library::pl_edit(t, &ctx.sessions, payload).await;
+    }
+    let Some((pl, id, add)) = pl_edit_fields(payload) else {
         return Err((ErrCode::BadRequest, "bad request".into()));
     };
     if ctx.fake.is_some() {

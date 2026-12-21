@@ -107,6 +107,7 @@ struct Creds {
 
 struct Token {
     access: String,
+    read_only: bool,
     until: Instant,
 }
 
@@ -114,6 +115,7 @@ struct Token {
 #[derive(Clone)]
 pub struct Grant {
     access: String,
+    read_only: bool,
     pub user_id: u64,
     pub country: String,
     pub name: String,
@@ -245,9 +247,9 @@ impl Tidal {
         let Some(c) = self.saved() else {
             return Err(if sessions.account() == Account::Rejected { ErrCode::Rejected } else { ErrCode::SignedOut });
         };
-        let grant = |access: &str| Grant { access: access.to_string(), user_id: c.user_id, country: c.country.clone(), name: c.name.clone() };
+        let grant = |t: &Token| Grant { access: t.access.clone(), read_only: t.read_only, user_id: c.user_id, country: c.country.clone(), name: c.name.clone() };
         if let Some(t) = token.as_ref().filter(|t| Instant::now() < t.until) {
-            return Ok(grant(&t.access));
+            return Ok(grant(t));
         }
         match self.token_request(&[("grant_type", "refresh_token"), ("refresh_token", &c.refresh_token)]).await {
             Ok(v) => {
@@ -258,7 +260,7 @@ impl Tidal {
                     return Err(ErrCode::Rejected);
                 }
                 let t = token_of(&v).ok_or(ErrCode::Server)?;
-                let g = grant(&t.access);
+                let g = grant(&t);
                 *token = Some(t);
                 if let Some(r) = v["refresh_token"].as_str().filter(|r| *r != c.refresh_token) {
                     self.keep(Creds { refresh_token: r.to_string(), ..c.clone() });
@@ -287,21 +289,34 @@ impl Tidal {
     /// `path` of the API (v1, or a whole `/v2/...`) as JSON, with `query` and the account's country. A token the server no longer takes is
     /// fetched again once.
     pub async fn get(&self, sessions: &Sessions, path: &str, query: &[(&str, &str)]) -> Result<Value, Failure> {
+        self.api(sessions, path, query, hyper::Method::GET, "", None).await.map(|(v, _)| v)
+    }
+
+    async fn api(&self, sessions: &Sessions, path: &str, query: &[(&str, &str)], method: hyper::Method, form: &str, tag: Option<&str>) -> Result<(Value, Option<String>), Failure> {
         let api = if path.starts_with("/v2/") { self.servers.api.trim_end_matches("/v1") } else { &self.servers.api };
         for again in [false, true] {
             let g = self.grant(sessions).await.map_err(|c| (c, String::new()))?;
+            if method != hyper::Method::GET && g.read_only {
+                return Err((ErrCode::Refused, "write_scope".into()));
+            }
             let mut url = url::Url::parse(&format!("{api}{path}")).map_err(|e| (ErrCode::Server, e.to_string()))?;
             url.query_pairs_mut().extend_pairs(query).append_pair("countryCode", &g.country);
-            let r = self.net.get_auth(url.as_str(), &format!("Bearer {}", g.access)).await;
-            let (status, body) = r.map_err(|e| (net_code(&e), e.detail()))?;
+            let r = self.net.authenticated(method.clone(), url.as_str(), &format!("Bearer {}", g.access), form, tag).await;
+            let (status, body, etag) = r.map_err(|e| (net_code(&e), e.detail()))?;
             if status.is_success() {
-                return serde_json::from_slice(&body).map_err(|e| (ErrCode::Server, e.to_string()));
+                if method != hyper::Method::GET {
+                    return Ok((Value::Null, etag));
+                }
+                return serde_json::from_slice(&body).map(|v| (v, etag)).map_err(|e| (ErrCode::Server, e.to_string()));
             }
             let v: Value = serde_json::from_slice(&body).unwrap_or_default();
             let sub = v["subStatus"].as_u64().unwrap_or(0);
             if status == StatusCode::UNAUTHORIZED && !about_asset(sub) && !again {
                 *self.token.lock().await = None;
                 continue;
+            }
+            if method != hyper::Method::GET && (sub == 11004 || v["error"] == "insufficient_scope") {
+                return Err((ErrCode::Refused, "write_scope".into()));
             }
             let code = status_code(status, sub);
             log::warn!("{}: {} {sub} {}", path_kind(path), status.as_u16(), v["userMessage"].as_str().unwrap_or(""));
@@ -355,14 +370,15 @@ fn set(sessions: &Sessions, a: Account) {
 /// A token answer gives the right asked for (signin::SCOPE). The server takes any scope's name, and for one it doesn't
 /// know signs in with no rights at all.
 fn may_read(v: &Value) -> bool {
-    v["scope"].as_str().is_none_or(|s| s.split_whitespace().any(|x| x == signin::SCOPE))
+    v["scope"].as_str().is_none_or(|s| s.split_whitespace().any(|x| x == "r_usr"))
 }
 
 /// A token answer's access token and its end.
 fn token_of(v: &Value) -> Option<Token> {
     let access = v["access_token"].as_str()?.to_string();
     let lasts = Duration::from_secs(v["expires_in"].as_u64().unwrap_or(3600));
-    Some(Token { access, until: Instant::now() + lasts.saturating_sub(EARLY) })
+    let read_only = v["scope"].as_str().is_some_and(|s| !s.split_whitespace().any(|x| x == "w_usr"));
+    Some(Token { access, read_only, until: Instant::now() + lasts.saturating_sub(EARLY) })
 }
 
 /// The name the pages show: the person's, else the account's.

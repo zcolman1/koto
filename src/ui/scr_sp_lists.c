@@ -513,20 +513,21 @@ typedef enum { HOLD_LIKE, HOLD_ADD, HOLD_REMOVE, HOLD_RADIO } hold_row_t;
  * playlist of the account's, pl). */
 static struct {
 	char id[sizeof ((ui_sp_item_t *)0)->id], title[128], pl[sizeof ((ui_sp_item_t *)0)->id];
+	sp_service_t svc;
 	bool liked;
 	hold_row_t rows[4];
 	size_t n;
 } held;
 
 static void held_path(char *out, size_t cap) {
-	snprintf(out, cap, "%s%s", sp_track_prefix(SVC_SPOTIFY), held.id);
+	snprintf(out, cap, "%s%s", sp_track_prefix(held.svc), held.id);
 }
 
 /* Whether the account can change the songs of its playlist id, as the playlists list says (false before it is in). */
 static bool pl_editable(const char *id) {
 	const ui_sp_item_t *it;
 	size_t n;
-	if (read_list("playlists", &it, &n) != UI_SP_READY) return false;
+	if (read_list(svc_key(held.svc, "playlists"), &it, &n) != UI_SP_READY) return false;
 	for (size_t i = 0; i < n; i++)
 		if (strcmp(it[i].id, id) == 0) return it[i].editable;
 	return false;
@@ -541,7 +542,8 @@ static void tl_hold_chosen(void *ud, int choice) {
 	switch (held.rows[choice]) {
 	case HOLD_LIKE:
 		if (a && a->sp_like && a->sp_like(path, !held.liked)) /* else toasted */
-			ui_toast(held.liked ? tr("Removed from Liked Songs") : tr("Added to Liked Songs"));
+			ui_toast(held.svc == SVC_TIDAL ? (held.liked ? tr("Removed from Tracks") : tr("Added to Tracks")) :
+			         held.liked ? tr("Removed from Liked Songs") : tr("Added to Liked Songs"));
 		break;
 	case HOLD_ADD: sp_pladd_open(path); break;
 	case HOLD_REMOVE:
@@ -559,7 +561,8 @@ static void tl_hold(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	const ui_sp_item_t *it;
 	size_t n;
-	if (t->v.svc != SVC_SPOTIFY || read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
+	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
+	held.svc = t->v.svc;
 	snprintf(held.id, sizeof held.id, "%s", it[i].id);
 	snprintf(held.title, sizeof held.title, "%s", it[i].title);
 	const ui_actions_t *a = ui_actions();
@@ -568,11 +571,14 @@ static void tl_hold(lv_event_t *e) {
 	ui_sp_like_t like = a && a->sp_liked ? a->sp_liked(path) : UI_SP_LIKE_NONE;
 	held.liked = like == UI_SP_LIKE_YES;
 	held.pl[0] = '\0';
-	if (strncmp(t->key, "playlist:", 9) == 0 && pl_editable(t->key + 9)) snprintf(held.pl, sizeof held.pl, "%s", t->key + 9);
+	const char *key;
+	sp_key_service(t->key, &key);
+	if (strncmp(key, "playlist:", 9) == 0 && pl_editable(key + 9)) snprintf(held.pl, sizeof held.pl, "%s", key + 9);
 	const char *options[4];
 	held.n = 0;
 	if (like != UI_SP_LIKE_NONE) {
-		options[held.n] = held.liked ? tr("Remove from Liked Songs") : tr("Add to Liked Songs");
+		options[held.n] = held.svc == SVC_TIDAL ? (held.liked ? tr("Remove from Tracks") : tr("Add to Tracks")) :
+		                  held.liked ? tr("Remove from Liked Songs") : tr("Add to Liked Songs");
 		held.rows[held.n++] = HOLD_LIKE;
 	}
 	options[held.n] = tr("Add to playlist");
@@ -581,8 +587,10 @@ static void tl_hold(lv_event_t *e) {
 		options[held.n] = tr("Remove from this playlist");
 		held.rows[held.n++] = HOLD_REMOVE;
 	}
-	options[held.n] = tr("Go to song radio");
-	held.rows[held.n++] = HOLD_RADIO;
+	if (held.svc == SVC_SPOTIFY) {
+		options[held.n] = tr("Go to song radio");
+		held.rows[held.n++] = HOLD_RADIO;
+	}
 	sheet_open(held.title, options, held.n, tl_hold_chosen, NULL);
 }
 
@@ -661,10 +669,10 @@ static void tl_show(tlist_t *t, int32_t scroll_y) {
 	t->v.shown = (size_t)-1;
 	tl_refresh(t);
 	vlist_scroll_to(t->v.list, scroll_y);
-	if (t->v.svc == SVC_SPOTIFY && strncmp(t->key, "playlist:", 9) == 0) {
+	if (strncmp(rest, "playlist:", 9) == 0) {
 		const ui_sp_item_t *it;
 		size_t n;
-		read_list("playlists", &it, &n); /* asked for now: a song's hold asks whether the playlist is the account's */
+		read_list(svc_key(t->v.svc, "playlists"), &it, &n); /* asked for now: a song's hold asks whether the playlist is the account's */
 	}
 }
 

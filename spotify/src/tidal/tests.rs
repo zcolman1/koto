@@ -150,6 +150,9 @@ async fn lists_page_and_map() {
     })
     .await;
     let (t, s, _) = signed_in("lists", &base);
+    let ids = library::list(&t, &s, "likes").await.unwrap();
+    assert_eq!(ids.len(), 250);
+    assert_eq!(ids[249], ["249"]);
     let liked = library::list(&t, &s, "liked").await.unwrap();
     assert_eq!(liked.len(), 250);
     assert_eq!(liked[1], ["1", "Song (Live)", "Ann", "Al", "61000", UUID, "1"]);
@@ -157,7 +160,7 @@ async fn lists_page_and_map() {
     assert!(liked.iter().enumerate().all(|(i, r)| r[0] == i.to_string()), "the pages keep their order");
     assert_eq!(library::list(&t, &s, "albums").await.unwrap(), [["9", "Al", "Ann", UUID]]);
     let pl = library::list(&t, &s, "playlists").await.unwrap();
-    assert_eq!(pl, [[UUID, "Mine", "4", "Ada", UUID], [UUID, "Theirs", "5", "TIDAL", ""]]);
+    assert_eq!(pl, [[UUID, "Mine", "4", "Ada", UUID, "1"], [UUID, "Theirs", "5", "TIDAL", "", "0"]]);
     assert_eq!(library::list(&t, &s, "album:9").await.unwrap().len(), 1, "a video is left out");
     for bad in ["album:../x", "playlist:9", "nothing"] {
         assert_eq!(library::list(&t, &s, bad).await.unwrap_err().0, ErrCode::BadRequest);
@@ -307,4 +310,51 @@ async fn only_plain_files_play() {
 fn ids() {
     assert!(valid_id("77646168") && !valid_id("") && !valid_id("1/../2") && !valid_id("123456789012345678901"));
     assert!(valid_uuid(UUID) && !valid_uuid(&UUID.replace('-', "/")) && !valid_uuid(""));
+}
+
+#[tokio::test]
+async fn remove_uses_unfiltered_positions_and_one_revision() {
+    for changed in [false, true] {
+        let deleted = Arc::new(AtomicUsize::new(0));
+        let calls = deleted.clone();
+        let base = serve(move |r| {
+            let calls = calls.clone();
+            async move {
+                if r.uri().path() == "/token" {
+                    return token();
+                }
+                if r.method() == hyper::Method::DELETE {
+                    assert_eq!(r.uri().path(), format!("/playlists/{UUID}/items/0,2"));
+                    assert_eq!(r.headers()["if-none-match"], "\"a\"");
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    return answer(200, json!({}));
+                }
+                let first = offset(&r) == 0;
+                let items = if first { json!([song(7), {"type":"video","item":{"id":7}}]) } else { json!([song(7)]) };
+                let mut res = answer(200, json!({"items":items,"totalNumberOfItems":3}));
+                res.headers_mut().insert("etag", if changed && !first { "\"b\"" } else { "\"a\"" }.parse().unwrap());
+                res
+            }
+        }).await;
+        let (t, s, _) = signed_in("remove", &base);
+        let result = library::pl_edit(&t, &s, format!("{UUID}\x1f7\x1f0").as_bytes()).await;
+        assert_eq!(result.is_ok(), !changed);
+        assert_eq!(deleted.load(Ordering::Relaxed), usize::from(!changed));
+    }
+}
+
+#[tokio::test]
+async fn writes_reject_invalid_ids_and_report_missing_scope() {
+    let base = serve(|r| async move {
+        if r.uri().path() == "/token" {
+            return token();
+        }
+        assert_eq!(r.uri().path(), "/users/7/favorites/tracks");
+        assert_eq!(form(r).await, [("trackId".into(), "42".into())]);
+        answer(403, json!({"subStatus":11004}))
+    }).await;
+    let (t, s, _) = signed_in("scope", &base);
+    assert_eq!(library::like(&t, &s, b"../42\x1f1").await.unwrap_err().0, ErrCode::BadRequest);
+    assert_eq!(library::pl_edit(&t, &s, b"42\x1f7\x1f1").await.unwrap_err().0, ErrCode::BadRequest);
+    assert_eq!(library::like(&t, &s, b"42\x1f1").await.unwrap_err(), (ErrCode::Refused, "write_scope".into()));
 }

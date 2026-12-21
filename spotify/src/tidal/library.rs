@@ -5,6 +5,7 @@ use std::{
 };
 
 use futures_util::{stream, StreamExt, TryStreamExt};
+use hyper::Method;
 use serde_json::Value;
 
 use super::{net_code, valid_id, valid_mix, valid_uuid, Tidal};
@@ -26,6 +27,9 @@ pub async fn list(t: &Tidal, sessions: &Sessions, key: &str) -> Result<Vec<Vec<S
     let g = t.grant(sessions).await.map_err(|c| (c, String::new()))?;
     let mine = format!("/users/{}", g.user_id);
     match key.split_once(':') {
+        None if key == "likes" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/tracks")).await?, |e| {
+            Some(vec![e["item"]["id"].as_u64()?.to_string()])
+        })),
         None if key == "liked" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/tracks")).await?, track)),
         None if key == "albums" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/albums")).await?, album)),
         None if key == "playlists" => {
@@ -227,5 +231,67 @@ fn playlist(entry: &Value, user_id: u64, name: &str) -> Option<Vec<String>> {
         v["numberOfTracks"].as_u64().unwrap_or(0).to_string(),
         owner,
         text(&v["squareImage"]),
+        if creator["id"].as_u64() == Some(user_id) || v["canEdit"] == true { "1" } else { "0" }.into(),
     ])
+}
+
+pub async fn like(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), Failure> {
+    let (id, add) = match crate::proto::fields(payload).as_slice() {
+        [id, on @ ("0" | "1")] if valid_id(id) => (*id, *on == "1"),
+        _ => return Err((ErrCode::BadRequest, "bad like".into())),
+    };
+    let g = t.grant(sessions).await.map_err(|c| (c, String::new()))?;
+    let path = format!("/users/{}/favorites/tracks", g.user_id);
+    if add {
+        t.api(sessions, &path, &[], Method::POST, &format!("trackId={id}"), None).await?;
+    } else {
+        t.api(sessions, &format!("{path}/{id}"), &[], Method::DELETE, "", None).await?;
+    }
+    Ok(())
+}
+
+pub async fn pl_edit(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), Failure> {
+    let (pl, id, add) = match crate::proto::fields(payload).as_slice() {
+        [pl, id, add @ ("0" | "1")] if valid_uuid(pl) && valid_id(id) => (*pl, *id, *add == "1"),
+        _ => return Err((ErrCode::BadRequest, "bad edit".into())),
+    };
+    let track_id = id.parse::<u64>().map_err(|_| (ErrCode::BadRequest, "bad track id".into()))?;
+    let path = format!("/playlists/{pl}/items");
+    let mut offset = 0;
+    let mut indices = Vec::new();
+    let mut revision = None;
+    let invalid = || (ErrCode::Server, "incomplete or changed playlist".into());
+    // Positions count videos too. Never combine positions from different revisions.
+    loop {
+        let q = [("limit", if add { "1" } else { "50" }), ("offset", &offset.to_string())];
+        let (page, tag) = t.api(sessions, &path, &q, Method::GET, "", None).await?;
+        let tag = tag.filter(|v| !v.is_empty()).ok_or_else(invalid)?;
+        if revision.get_or_insert(tag.clone()) != &tag {
+            return Err(invalid());
+        }
+        let total = page["totalNumberOfItems"].as_u64().ok_or_else(invalid)? as usize;
+        if add {
+            let body = format!("trackIds={id}&toIndex={total}&onDupes=SKIP");
+            t.api(sessions, &path, &[], Method::POST, &body, Some(&tag)).await?;
+            break;
+        }
+        let items = page["items"].as_array().ok_or_else(invalid)?;
+        for (i, entry) in items.iter().enumerate() {
+            if entry["type"] == "track" && entry["item"]["id"].as_u64() == Some(track_id) {
+                indices.push((offset + i).to_string());
+            }
+        }
+        offset += items.len();
+        if offset == total {
+            if !indices.is_empty() {
+                let path = format!("{path}/{}", indices.join(","));
+                t.api(sessions, &path, &[], Method::DELETE, "", Some(&tag)).await?;
+            }
+            break;
+        }
+        if items.is_empty() || offset > total {
+            return Err(invalid());
+        }
+    }
+    Ok(())
 }

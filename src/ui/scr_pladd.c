@@ -20,9 +20,9 @@
 #define CHIP_H 48
 #define PLUS_CHILD 5 /* the "New playlist..." chip, after the text row's five children */
 
-/* Row 0 is "New playlist...", row i the scanned playlist i - 1; for a Spotify song (spotify), the account's Spotify
- * playlist sp.pl[i - 1] that it can change, and while there are none to show for loading or a failure (a tap asks
- * again), row 1 says so. */
+/* Row 0 is "New playlist...", row i the scanned playlist i - 1. For a streamed song (spotify): the account's
+ * playlists that it can change, sp.pl, after a New playlist... row for a Spotify song (TIDAL's page has none); with
+ * none to show, a row says why (loading; failed, which a tap asks for again; none, on TIDAL's). */
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *header;
@@ -49,7 +49,7 @@ static void sp_read(void) {
 	const ui_actions_t *a = ui_actions();
 	const ui_sp_item_t *it = NULL;
 	size_t n = 0, k = 0;
-	sp.state = a && a->sp_list ? a->sp_list("playlists", &it, &n) : UI_SP_FAILED;
+	sp.state = a && a->sp_list ? a->sp_list(sp_service_of(sp.path) == SVC_TIDAL ? "tidal:playlists" : "playlists", &it, &n) : UI_SP_FAILED;
 	free(sp.pl);
 	sp.pl = NULL;
 	sp.n = 0;
@@ -120,14 +120,20 @@ static size_t fetch(void *ud, size_t offset, size_t limit, void *out) {
 
 static void refresh(void);
 
+/* For a streamed song: 1 when the page has its New playlist... row first (Spotify's; TIDAL's has none), else 0. */
+static size_t sp_new_rows(void) {
+	return sp_service_of(sp.path) == SVC_SPOTIFY;
+}
+
 static void on_tap(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	if (s.spotify) {
 		const ui_actions_t *a = ui_actions();
-		if (i == 0) {
+		size_t off = sp_new_rows();
+		if (i < off) {
 			plname_open_sp_create(sp.path);
-		} else if (i <= sp.n) {
-			if (a && a->sp_pl_edit && a->sp_pl_edit(sp.path, sp.pl[i - 1].id, true)) nav_back(); /* toasted either way */
+		} else if (i - off < sp.n) {
+			if (a && a->sp_pl_edit && a->sp_pl_edit(sp.path, sp.pl[i - off].id, true)) nav_back(); /* toasted either way */
 		} else if (sp.state == UI_SP_FAILED) {
 			refresh(); /* the failure was shown: this asks again */
 		}
@@ -159,11 +165,13 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
 	lv_obj_t *plus = lv_obj_get_child(row, PLUS_CHILD), *list = lv_obj_get_child(row, PLUS_CHILD + 1);
-	lv_obj_set_flag(plus, LV_OBJ_FLAG_HIDDEN, i != 0);
-	lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i == 0 || (s.spotify && i > sp.n));
-	if (i != 0 && s.spotify) {
-		if (i <= sp.n) rows_bind(row, NULL, sp.pl[i - 1].name, ROLE_TEXT, NULL, NULL);
+	size_t off = s.spotify ? sp_new_rows() : 1; /* the New playlist... rows */
+	lv_obj_set_flag(plus, LV_OBJ_FLAG_HIDDEN, i >= off);
+	lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i < off || (s.spotify && i - off >= sp.n));
+	if (i >= off && s.spotify) {
+		if (i - off < sp.n) rows_bind(row, NULL, sp.pl[i - off].name, ROLE_TEXT, NULL, NULL);
 		else if (sp.state == UI_SP_FAILED) rows_bind(row, NULL, tr("Couldn't load. Tap to retry"), ROLE_TEXT_DIM, NULL, NULL);
+		else if (sp.state == UI_SP_READY) rows_bind(row, NULL, tr("No playlists you can add to"), ROLE_TEXT_DIM, NULL, NULL);
 		else rows_bind(row, NULL, tr("Loading\xe2\x80\xa6"), ROLE_TEXT_DIM, NULL, NULL);
 		return;
 	}
@@ -182,7 +190,9 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 static void refresh(void) {
 	if (s.spotify) {
 		sp_read();
-		vlist_set_count(s.list, 1 + (sp.n ? sp.n : sp.state != UI_SP_READY));
+		/* With none to show, a row says why: loading, failed, or (with no New playlist... row) none. */
+		size_t off = sp_new_rows();
+		vlist_set_count(s.list, off + (sp.n ? sp.n : (sp.state != UI_SP_READY || !off)));
 		vlist_rebind(s.list); /* the same count may have other texts */
 		return;
 	}

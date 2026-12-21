@@ -627,6 +627,9 @@ msgstr ""
 msgid "Add to Liked Songs"
 msgstr ""
 
+msgid "Add to Tracks"
+msgstr ""
+
 msgid "Add to playlist"
 msgstr ""
 
@@ -653,6 +656,9 @@ msgid "Added to Favourites"
 msgstr ""
 
 msgid "Added to Liked Songs"
+msgstr ""
+
+msgid "Added to Tracks"
 msgstr ""
 
 msgid "Added to queue"
@@ -1206,6 +1212,9 @@ msgstr ""
 msgid "Couldn't add to Liked Songs"
 msgstr ""
 
+msgid "Couldn't add to Tracks"
+msgstr ""
+
 msgid "Couldn't add to the playlist"
 msgstr ""
 
@@ -1269,6 +1278,9 @@ msgid "Couldn't remove from %s"
 msgstr ""
 
 msgid "Couldn't remove from Liked Songs"
+msgstr ""
+
+msgid "Couldn't remove from Tracks"
 msgstr ""
 
 msgid "Couldn't remove from the playlist"
@@ -2292,6 +2304,9 @@ msgstr ""
 msgid "No playlists yet. Tap + to make one."
 msgstr ""
 
+msgid "No playlists you can add to"
+msgstr ""
+
 msgid "No profiles saved"
 msgstr ""
 
@@ -2780,6 +2795,9 @@ msgstr ""
 msgid "Remove from Radio"
 msgstr ""
 
+msgid "Remove from Tracks"
+msgstr ""
+
 msgid "Remove from playlist"
 msgstr ""
 
@@ -2795,6 +2813,9 @@ msgid "Removed from Favourites"
 msgstr ""
 
 msgid "Removed from Liked Songs"
+msgstr ""
+
+msgid "Removed from Tracks"
 msgstr ""
 
 msgid "Removed from the playlist"
@@ -3072,6 +3093,9 @@ msgid "Sign in"
 msgstr ""
 
 msgid "Sign in again"
+msgstr ""
+
+msgid "Sign in to TIDAL again to make changes"
 msgstr ""
 
 msgid "Sign out"

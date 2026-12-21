@@ -6,6 +6,7 @@ real one: the R1TIDAL_* variables point it at a local server, which has the devi
 playback answers and the files.
 """
 import base64
+import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -16,7 +17,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_spotify import FIX, REPO, WIFI, Rig, dumps, listed, setting, splists, spstates, tracks  # noqa: E402
+from check_spotify import FIX, REPO, WIFI, Rig, dumps, held, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
 
 UUID = "0123abcd-0000-4000-8000-00000000000%d"
 CREDS = {"refresh_token": "r1", "user_id": 7, "country": "AU", "name": "Ada"}
@@ -56,6 +57,10 @@ class Tidal:
 
     def __init__(self, polls_before=1):
         self.polls_before, self.polls, self.codes, self.qualities, self.images, self.bad = polls_before, 0, 0, [], [], []
+        self.lists = copy.deepcopy(LISTS)
+        self.revision = 1
+        self.read_only = False
+        self.reject_edit = False
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -79,7 +84,13 @@ class Tidal:
 
             def do_POST(self):
                 form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).items()}
-                self.answer(*outer.post(self.path, form))
+                if self.path.startswith("/v1/"):
+                    self.answer(*outer.write(self, form))
+                else:
+                    self.answer(*outer.post(self.path, form))
+
+            def do_DELETE(self):
+                self.answer(*outer.write(self, {}))
 
             def do_GET(self):
                 self.answer(*outer.get(self))
@@ -98,16 +109,47 @@ class Tidal:
             self.bad.append(f"{path}: client {form.get('client_id')}")
         if path == "/auth/device_authorization":
             self.codes += 1
-            if form["scope"] != "r_usr":
+            if form["scope"] != "r_usr w_usr":
                 self.bad.append(f"scope {form['scope']}")
             return 200, {"deviceCode": "dev", "userCode": "ABCDE", "verificationUri": "link.tidal.com", "expiresIn": 300, "interval": 1}
         if form["grant_type"] == "refresh_token":
-            return 200, {"access_token": "a1", "expires_in": 3600, "scope": "r_usr"}
+            return 200, {"access_token": "a1", "expires_in": 3600, "scope": "r_usr" if self.read_only else "r_usr w_usr"}
         self.polls += 1
         if self.polls_before is None or self.polls <= self.polls_before:
             return 400, {"error": "authorization_pending"}
-        return 200, {"access_token": "a1", "refresh_token": "r1", "expires_in": 3600, "scope": "r_usr",
+        return 200, {"access_token": "a1", "refresh_token": "r1", "expires_in": 3600, "scope": "r_usr w_usr",
                      "user": {"userId": 7, "countryCode": "AU", "firstName": "Ada"}}
+
+    def write(self, r, form):
+        url = urlsplit(r.path)
+        if r.headers.get("Authorization") != "Bearer a1" or parse_qs(url.query).get("countryCode") != ["AU"]:
+            self.bad.append("write without authorization or country")
+        if self.read_only:
+            return 403, {"subStatus": 11004}
+        fav = "/v1/users/7/favorites/tracks"
+        road = f"/v1/playlists/{UUID % 2}/items"
+        if url.path == fav and r.command == "POST":
+            self.lists[fav].insert(0, song(int(form["trackId"])))
+        elif url.path.startswith(fav + "/") and r.command == "DELETE":
+            self.lists[fav].remove(song(int(url.path.split("/")[-1])))
+        elif url.path.startswith(road):
+            if self.reject_edit:
+                return 412, {}
+            if r.headers.get("If-None-Match") != f'"{self.revision}"':
+                return 412, {}
+            items = self.lists[road]
+            if r.command == "POST" and int(form["toIndex"]) == len(items) and form["onDupes"] == "SKIP":
+                items.append(song(int(form["trackIds"])))
+            elif r.command == "DELETE":
+                for i in sorted(map(int, url.path.split("/")[-1].split(",")), reverse=True):
+                    items.pop(i)
+            else:
+                return 400, {}
+            self.revision += 1
+            self.lists["/v1/users/7/playlistsAndFavoritePlaylists"][0]["playlist"]["numberOfTracks"] = len(items)
+        else:
+            return 404, {}
+        return 204, b""
 
     def mixes(self, answer):
         return json.loads(json.dumps(answer).replace("{base}", self.base))
@@ -139,7 +181,9 @@ class Tidal:
             return 200, self.mixes({"cursor": None, "items": MADE[1:2]})
         if int(query["limit"][0]) > 50:
             return 400, {"subStatus": 1001, "userMessage": "Too big page, max page size is [50]"}
-        items = LISTS.get(url.path)
+        items = self.lists.get(url.path)
+        if items is not None and url.path.startswith("/v1/playlists/"):
+            return 200, listing(items), "application/json", [("ETag", f'"{self.revision}"')]
         return (200, listing(items)) if items is not None else (404, {})
 
 
@@ -215,11 +259,52 @@ def check_quality_and_encrypted(rig):
     return "High plays AAC; an encrypted file is not played"
 
 
+def check_likes(rig):
+    server = Tidal()
+    kw = dict(paced=True, env=server.env(), setup=save_account)
+    album = [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800"]
+    hold = held(where(rig, "likes", album, "Song 101", **kw), str(rig.base / "likes.png"))
+    read = [*listed("tidal:liked"), "splist tidal:liked"]
+    out, _ = rig.play("likes", [*album, hold, "wait 400", "dump", "sheettap Add to Tracks", "wait 600", *read,
+                                hold, "wait 400", "sheettap Remove from Tracks", "wait 600", *read], **kw)
+    assert "Go to song radio" not in dumps(out)[0], out
+    added, removed = splists(out)[1::2]
+    assert added[2][0][0] == "101" and removed[1] == 3 and not server.bad, out
+    server.read_only = True
+    out, _ = rig.play("scope", [*album, "tapon Play", "await playing 1 5000", "np", "wait 500",
+                                HEART, "wait 350", "dump", HEART, "wait 350"], **kw)
+    assert "Sign in to TIDAL again to make changes" in dumps(out)[0] and out.count("tidal: LIKE") == 2, out
+    return "Tracks follows likes and unlikes, and an old sign-in rolls back the heart with a toast"
+
+
+def check_playlist_edits(rig):
+    server = Tidal()
+    server.lists["/v1/users/7/playlistsAndFavoritePlaylists"].append(
+        {"playlist": {"uuid": UUID % 3, "title": "Shared", "creator": {"id": 8}}})
+    kw = dict(paced=True, env=server.env(), setup=save_account)
+    key = f"tidal:playlist:{UUID % 2}"
+    album = [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800"]
+    hold = held(where(rig, "add", album, "Song 102", **kw), str(rig.base / "add.png"))
+    out, _ = rig.play("add", [*album, hold, "wait 400", "sheettap Add to playlist", "wait 800", "dump",
+                              "tapon Road", "wait 600", *listed(key), f"splist {key}"], **kw)
+    assert "Road" in dumps(out)[0] and "Shared" not in dumps(out)[0] and splists(out)[-1][2][-1][0] == "102", out
+    road = [*TIDAL_PAGE, "wait 800", f"splistopen {key} Road", "wait 800"]
+    hold = held(where(rig, "remove", road, "Song 101", **kw), str(rig.base / "remove.png"))
+    out, _ = rig.play("remove", [*road, hold, "wait 400", "sheettap Remove from this playlist", "wait 800",
+                                 f"splist {key}"], **kw)
+    assert [i for i, _, _ in splists(out)[-1][2]] == ["104", "102"] and server.revision == 3 and not server.bad, out
+    server.reject_edit = True
+    out, _ = rig.play("rollback", [*road, hold, "wait 400", "sheettap Remove from this playlist", "wait 500",
+                                   "dump", f"splist {key}"], **kw)
+    assert "Couldn't remove from Road" in dumps(out)[0] and splists(out)[-1][1] == 2, out
+    return "the picker filters playlists, appends and removes with the current revision"
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
         rig = Rig(Path(tmp))
         failed = 0
-        for case in [check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+        for case in [check_likes, check_playlist_edits, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
             if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
                 continue
             try:

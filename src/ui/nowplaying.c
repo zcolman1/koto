@@ -584,7 +584,7 @@ static void on_heart(lv_event_t *e) {
 /* A hold on the heart: the playlist picker for the track (a Spotify song's: its playlists on Spotify). */
 static void on_heart_long(lv_event_t *e) {
 	(void)e;
-	if (sp_service_of(np.path) == SVC_SPOTIFY) {
+	if (sp_service_of(np.path) != SVC_COUNT) {
 		char path[sizeof np.path];
 		snprintf(path, sizeof path, "%s", np.path);
 		nowplaying_close();
@@ -614,6 +614,7 @@ static void on_place_chosen(void *ud, int choice) {
 
 /* The Spotify song the hold sheet's radio row opens, kept from its opening as place is. */
 static struct {
+	sp_service_t svc;
 	char id[64], title[sizeof np.title_text];
 } radio_seed;
 
@@ -621,7 +622,7 @@ static void on_radio_chosen(void *ud, int choice) {
 	(void)ud;
 	if (choice == 0) {
 		char path[96];
-		snprintf(path, sizeof path, "%s%s", sp_track_prefix(SVC_SPOTIFY), radio_seed.id);
+		snprintf(path, sizeof path, "%s%s", sp_track_prefix(radio_seed.svc), radio_seed.id);
 		nowplaying_close();
 		sp_pladd_open(path);
 	} else if (choice == 1) {
@@ -633,11 +634,12 @@ static void on_radio_chosen(void *ud, int choice) {
  * target), or, for a Spotify song, to add it to a playlist or go to its radio. */
 static void on_lines_hold(lv_event_t *e) {
 	(void)e;
-	if (sp_service_of(np.path) == SVC_SPOTIFY) {
-		snprintf(radio_seed.id, sizeof radio_seed.id, "%s", np.path + strlen(sp_track_prefix(SVC_SPOTIFY)));
+	if (sp_service_of(np.path) != SVC_COUNT) {
+		radio_seed.svc = sp_service_of(np.path);
+		snprintf(radio_seed.id, sizeof radio_seed.id, "%s", np.path + strlen(sp_track_prefix(radio_seed.svc)));
 		snprintf(radio_seed.title, sizeof radio_seed.title, "%s", np.title_text);
 		const char *const options[] = {tr("Add to playlist"), tr("Go to song radio")};
-		sheet_open(np.title_text, options, 2, on_radio_chosen, NULL);
+		sheet_open(np.title_text, options, radio_seed.svc == SVC_TIDAL ? 1 : 2, on_radio_chosen, NULL);
 		return;
 	}
 	if (!library_track_place(ui_library(), np.path, &place.album, &place.artist, place.artist_name, sizeof place.artist_name)) {

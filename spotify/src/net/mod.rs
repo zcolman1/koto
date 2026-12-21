@@ -304,16 +304,27 @@ impl Net {
     /// GET `url` with an Authorization header; answers as post does. A redirect is not followed: the token goes to
     /// the address given only.
     pub async fn get_auth(&self, url: &str, authorization: &str) -> Result<(StatusCode, Vec<u8>), Error> {
-        let url = check_url(url)?;
-        let req = Request::get(url.as_str())
-            .header("user-agent", self.agent)
-            .header("authorization", authorization)
-            .body(Full::default())
-            .map_err(|_| Error::Scheme("not a request".into()))?; // (never the header's text)
-        self.within(self.answer(req)).await
+        self.authenticated(hyper::Method::GET, url, authorization, "", None).await.map(|(status, body, _)| (status, body))
     }
 
     async fn answer(&self, req: Request<Full<Bytes>>) -> Result<(StatusCode, Vec<u8>), Error> {
+        self.answer_tagged(req).await.map(|(status, body, _)| (status, body))
+    }
+
+    pub async fn authenticated(&self, method: hyper::Method, url: &str, auth: &str, form: &str, tag: Option<&str>) -> Result<(StatusCode, Vec<u8>, Option<String>), Error> {
+        let mut req = Request::builder().method(method).uri(check_url(url)?.as_str())
+            .header("user-agent", self.agent).header("authorization", auth);
+        if let Some(tag) = tag {
+            req = req.header("if-none-match", tag);
+        }
+        if !form.is_empty() {
+            req = req.header("content-type", "application/x-www-form-urlencoded");
+        }
+        let req = req.body(Full::new(Bytes::copy_from_slice(form.as_bytes()))).map_err(|_| Error::Scheme("not a request".into()))?;
+        self.within(self.answer_tagged(req)).await
+    }
+
+    async fn answer_tagged(&self, req: Request<Full<Bytes>>) -> Result<(StatusCode, Vec<u8>, Option<String>), Error> {
         let resp = tokio::time::timeout(self.stall, self.client.request(req))
             .await
             .map_err(|_| Error::Stalled)?
@@ -322,7 +333,8 @@ impl Net {
         if status.is_redirection() {
             return Err(Error::Network(format!("redirected ({status})")));
         }
-        Ok((status, self.read_all(resp).await?))
+        let tag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        Ok((status, self.read_all(resp).await?, tag))
     }
 
     /// The response's body whole, refused (`too-big`) over FEED_MAX bytes.
