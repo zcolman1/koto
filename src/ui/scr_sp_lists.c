@@ -14,9 +14,11 @@
 #include "src/ui/kit.h"
 #include "src/ui/mosaic.h"
 #include "src/ui/nav.h"
+#include "src/ui/nowplaying.h"
 #include "src/ui/origin.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_spotify.h"
+#include "src/ui/sheet.h"
 #include "src/ui/spinner.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
@@ -45,7 +47,7 @@ typedef struct {
 	sp_service_t svc; /* whose list it shows */
 } view_t;
 
-static view_t pl, al, tl;
+static view_t pl, al;
 
 /* Albums' two views, the cover grid [0] and the list [1]; al.list is the one shown. The view is the library
  * Albums page's preference (albums.view), so both pages look alike. */
@@ -53,13 +55,6 @@ static struct {
 	vlist_t *list[2];
 	lv_obj_t *toggle_label;
 } alv;
-
-/* The list SCR_SP_LIST shows: each history entry carries its own key, cover and title as the route's state
- * (nav_go_state), restored before it shows, so going back through any number of lists shows each its own. */
-static struct {
-	char key[KEY_CAP], cover[17], title[128];
-	lv_obj_t *mosaic, *name_label, *meta, *play, *shuffle;
-} lk;
 
 static bool visible(const view_t *v) {
 	return v->scr.root && !lv_obj_has_flag(v->scr.root, LV_OBJ_FLAG_HIDDEN);
@@ -407,76 +402,148 @@ static void al_create(void) {
 	nav_register(SCR_SP_ALBUMS, &al.scr);
 }
 
-/* ---- A list: Liked Songs, a playlist or an album ------------------------------------------------ */
+/* ---- A list: Liked Songs, a playlist, an album or a song's radio ---------------------------------- */
+
+/* The page is two copies, SCR_SP_LIST and SCR_SP_LIST2, as Folders' are: a list opened from a list (a song's radio)
+ * goes to the copy not showing, so the two slide as any two pages do. Each history entry carries its own key, cover
+ * and title as the route's state (nav_go_state), restored into its copy before it shows, so going back through any
+ * number of lists shows each its own. */
+typedef struct {
+	view_t v;
+	char key[KEY_CAP], cover[17], title[128];
+	lv_obj_t *mosaic, *name_label, *meta, *play, *shuffle;
+} tlist_t;
+
+static tlist_t tls[2];
+static const screen_id_t tl_ids[2] = {SCR_SP_LIST, SCR_SP_LIST2};
+
+#define LIST_STATE_CAP (KEY_CAP + 1 + sizeof tls[0].cover + 1 + sizeof tls[0].title)
+
+/* SCR_SP_LIST's route state for the list; false for a key sp_list does not keep. */
+static bool list_state(const char *key, const char *cover, const char *title, char state[LIST_STATE_CAP]) {
+	if (strlen(key) >= KEY_CAP || strchr(key, STATE_SEP)) return false;
+	if (strlen(cover) >= sizeof tls[0].cover || strchr(cover, STATE_SEP)) cover = "";
+	snprintf(state, LIST_STATE_CAP, "%s%c%s%c%.*s", key, STATE_SEP, cover, STATE_SEP, (int)sizeof tls[0].title - 1, title);
+	return true;
+}
+
+/* The copy a list opens in: the one not on top. */
+static screen_id_t free_copy(void) {
+	screen_id_t top;
+	intptr_t arg;
+	char state[512];
+	return nav_route_now(&top, &arg, state, sizeof state) && top == SCR_SP_LIST ? SCR_SP_LIST2 : SCR_SP_LIST;
+}
 
 void sp_list_open(const char *key, const char *cover, const char *title) {
-	if (strlen(key) >= KEY_CAP || strchr(key, STATE_SEP)) return; /* not a key sp_list keeps */
-	if (strlen(cover) >= sizeof lk.cover || strchr(cover, STATE_SEP)) cover = "";
-	char state[KEY_CAP + 1 + sizeof lk.cover + 1 + sizeof lk.title];
-	snprintf(state, sizeof state, "%s%c%s%c%.*s", key, STATE_SEP, cover, STATE_SEP, (int)sizeof lk.title - 1, title);
-	nav_go_state(SCR_SP_LIST, 0, state);
+	char state[LIST_STATE_CAP];
+	if (list_state(key, cover, title, state)) nav_go_state(free_copy(), 0, state);
+}
+
+void sp_radio_open(const char *track_id, const char *title, bool from_now_playing) {
+	char key[KEY_CAP], name[sizeof tls[0].title], state[LIST_STATE_CAP];
+	snprintf(key, sizeof key, "radio:%s", track_id);
+	if (title[0]) snprintf(name, sizeof name, tr("%s Radio"), title); /* as the queue is named (spotify.c's list_label) */
+	else snprintf(name, sizeof name, "%s", tr("Song Radio"));
+	if (!list_state(key, "", name, state)) return;
+	screen_id_t id = free_copy();
+	if (!from_now_playing) {
+		nav_go_state(id, 0, state);
+		return;
+	}
+	if (!nav_available(id, 0, state)) {
+		ui_toast(tr("Not available"));
+		return;
+	}
+	nowplaying_close();
+	nav_jump_next(); /* Now Playing is over the page: nothing to slide from (as origin_open) */
+	nav_jump_state(id, 0, state);
 }
 
 /* A route's state: "<key>\x1f<cover>\x1f<title>". */
-static void tl_restore(const char *state) {
+static void tl_restore(tlist_t *t, const char *state) {
 	const char *sep = strchr(state, STATE_SEP);
 	size_t klen = sep ? (size_t)(sep - state) : strlen(state);
-	snprintf(lk.key, sizeof lk.key, "%.*s", (int)(klen < KEY_CAP ? klen : KEY_CAP - 1), state);
+	snprintf(t->key, sizeof t->key, "%.*s", (int)(klen < KEY_CAP ? klen : KEY_CAP - 1), state);
 	const char *cover = sep ? sep + 1 : "";
 	const char *sep2 = sep ? strchr(cover, STATE_SEP) : NULL;
 	size_t clen = sep2 ? (size_t)(sep2 - cover) : 0;
-	snprintf(lk.cover, sizeof lk.cover, "%.*s", (int)(clen < sizeof lk.cover ? clen : 0), cover);
-	snprintf(lk.title, sizeof lk.title, "%s", sep2 ? sep2 + 1 : cover); /* "<key>\x1f<title>": no cover */
+	snprintf(t->cover, sizeof t->cover, "%.*s", (int)(clen < sizeof t->cover ? clen : 0), cover);
+	snprintf(t->title, sizeof t->title, "%s", sep2 ? sep2 + 1 : cover); /* "<key>\x1f<title>": no cover */
 }
 
-static void tl_play(size_t start, int shuffle) {
+static void tl_play(tlist_t *t, size_t start, int shuffle) {
 	const ui_actions_t *a = ui_actions();
 	char origin[600];
 	origin_now(origin, sizeof origin);
-	if (a && a->sp_play) a->sp_play(lk.key, start, shuffle, origin);
+	if (a && a->sp_play) a->sp_play(t->key, start, shuffle, origin);
 }
 
 static void tl_on_play(lv_event_t *e) {
-	(void)e;
-	tl_play(0, 0);
+	tl_play(lv_event_get_user_data(e), 0, 0);
 }
 
 /* Shuffle keeps the track it starts on first: one of the playable ones, at random. */
 static void tl_on_shuffle(lv_event_t *e) {
-	(void)e;
+	tlist_t *t = lv_event_get_user_data(e);
 	const ui_sp_item_t *it;
 	size_t n, playable = 0;
-	if (read_list(lk.key, &it, &n) != UI_SP_READY) return;
+	if (read_list(t->key, &it, &n) != UI_SP_READY) return;
 	for (size_t i = 0; i < n; i++) playable += it[i].playable;
 	if (!playable) return;
 	size_t skip = (size_t)rand() % playable, i = 0;
 	while (!it[i].playable || skip--) i++;
-	tl_play(i, 1);
+	tl_play(t, i, 1);
 }
 
 static void tl_tap(lv_event_t *e) {
+	tlist_t *t = lv_event_get_user_data(e);
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	const ui_sp_item_t *it;
 	size_t n;
-	if (read_list(lk.key, &it, &n) == UI_SP_READY && i < n && it[i].playable) tl_play(i, 0); /* unplayable: nothing */
+	if (read_list(t->key, &it, &n) == UI_SP_READY && i < n && it[i].playable) tl_play(t, i, 0); /* unplayable: nothing */
+}
+
+/* The song a row's hold sheet is about, kept from its opening: the list may change while it is up. */
+static struct {
+	char id[sizeof ((ui_sp_item_t *)0)->id], title[128];
+} held;
+
+static void tl_hold_chosen(void *ud, int choice) {
+	(void)ud;
+	if (choice == 0) sp_radio_open(held.id, held.title, false);
+}
+
+/* A hold on a Spotify song: a sheet to its radio (TIDAL's songs have none here). */
+static void tl_hold(lv_event_t *e) {
+	tlist_t *t = lv_event_get_user_data(e);
+	size_t i = vlist_index_of(lv_event_get_current_target(e));
+	const ui_sp_item_t *it;
+	size_t n;
+	if (t->v.svc != SVC_SPOTIFY || read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
+	snprintf(held.id, sizeof held.id, "%s", it[i].id);
+	snprintf(held.title, sizeof held.title, "%s", it[i].title);
+	const char *const options[] = {tr("Go to song radio")};
+	sheet_open(held.title, options, 1, tl_hold_chosen, NULL);
 }
 
 static lv_obj_t *tl_make_row(void *ud, lv_obj_t *parent) {
-	lv_obj_t *r = rows_make_track_art(ud, parent);
-	lv_obj_add_event_cb(r, tl_tap, LV_EVENT_SHORT_CLICKED, NULL);
+	lv_obj_t *r = rows_make_track_art(NULL, parent);
+	lv_obj_add_event_cb(r, tl_tap, LV_EVENT_SHORT_CLICKED, ud);
+	lv_obj_add_event_cb(r, tl_hold, LV_EVENT_LONG_PRESSED, ud); /* as rows_on_long_press, with the copy */
 	return r;
 }
 
 static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
-	(void)ud;
+	tlist_t *t = ud;
 	const ui_sp_item_t *it;
 	size_t n;
-	if (read_list(lk.key, &it, &n) != UI_SP_READY || i >= n) {
+	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) {
 		rows_clear(row);
 		return;
 	}
 	char path[64], dur[24];
-	snprintf(path, sizeof path, "%s%s", sp_track_prefix(tl.svc), it[i].id);
+	snprintf(path, sizeof path, "%s%s", sp_track_prefix(t->v.svc), it[i].id);
 	role_t role = !it[i].playable ? ROLE_TEXT_FAINT : strcmp(path, ui_playing_path()) == 0 ? ROLE_ACCENT : ROLE_TEXT;
 	/* Everything is copied out of the item before sp_cover: a failed write loses the helper and frees the items. */
 	lib_album_t a = album_of(&it[i]);
@@ -491,67 +558,59 @@ static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 
 /* The header: the picture (Liked Songs' heart, else the list's own cover, else the first song's), the name, the count
  * and the buttons. */
-static void tl_bind_header(ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
+static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
 	const char *own;
-	sp_key_service(lk.key, &own);
+	sp_key_service(t->key, &own);
 	bool liked = strcmp(own, "liked") == 0;
 	char meta[96] = "";
 	if (st == UI_SP_READY) snprintf(meta, sizeof meta, trn("%zu song", "%zu songs", (long)n), n);
 	if (liked) {
-		mosaic_heart(lk.mosaic);
+		mosaic_heart(t->mosaic);
 	} else {
 		lib_album_t a = {0};
-		if (lk.cover[0]) snprintf(a.cover, sizeof a.cover, "%s", lk.cover);
+		if (t->cover[0]) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
 		else if (st == UI_SP_READY && n) a = album_of(&it[0]);
 		want_cover(a.cover);
-		mosaic_bind(lk.mosaic, &a, a.cover[0] ? 1 : 0);
+		mosaic_bind(t->mosaic, &a, a.cover[0] ? 1 : 0);
 	}
-	mosaic_header_name(lk.name_label, lk.meta, lk.title);
-	lv_label_set_text(lk.meta, meta);
+	mosaic_header_name(t->name_label, t->meta, t->title);
+	lv_label_set_text(t->meta, meta);
 	bool buttons = st == UI_SP_READY && n > 0;
-	lv_obj_set_flag(lk.play, LV_OBJ_FLAG_HIDDEN, !buttons);
-	lv_obj_set_flag(lk.shuffle, LV_OBJ_FLAG_HIDDEN, !buttons);
+	lv_obj_set_flag(t->play, LV_OBJ_FLAG_HIDDEN, !buttons);
+	lv_obj_set_flag(t->shuffle, LV_OBJ_FLAG_HIDDEN, !buttons);
 }
 
-static void tl_refresh(void) {
+static void tl_refresh(tlist_t *t) {
 	const ui_sp_item_t *it;
 	size_t n;
-	ui_sp_list_t st = read_list(lk.key, &it, &n);
-	set_status(&tl, st);
-	tl_bind_header(st, it, n);
-	set_count(&tl, st == UI_SP_READY ? n : 0);
+	ui_sp_list_t st = read_list(t->key, &it, &n);
+	set_status(&t->v, st);
+	tl_bind_header(t, st, it, n);
+	set_count(&t->v, st == UI_SP_READY ? n : 0);
 }
 
-static void tl_show(intptr_t arg, int32_t scroll_y) {
-	(void)arg;
+/* Shown, and not showing a failure (only its tap asks again). */
+static void tl_reread(tlist_t *t) {
+	if (visible(&t->v) && t->v.state != UI_SP_FAILED) tl_refresh(t);
+}
+
+static void tl_show(tlist_t *t, int32_t scroll_y) {
 	const char *rest;
-	tl.svc = sp_key_service(lk.key, &rest);
-	sp_family_show(tl.svc);
-	rows_header_title(tl.header, lk.title);
-	tl.shown = (size_t)-1;
-	tl_refresh();
-	vlist_scroll_to(tl.list, scroll_y);
+	t->v.svc = sp_key_service(t->key, &rest);
+	sp_family_show(t->v.svc);
+	rows_header_title(t->v.header, t->title);
+	t->v.shown = (size_t)-1;
+	tl_refresh(t);
+	vlist_scroll_to(t->v.list, scroll_y);
 }
 
-static int32_t tl_scroll_y(void) {
-	return vlist_scroll_y(tl.list);
-}
-
-static void tl_hide(void) {
-	spinner_set(tl.spinner, false, 0);
+static void tl_hide(tlist_t *t) {
+	spinner_set(t->v.spinner, false, 0);
 	sp_family_hide();
 }
 
-static void tl_art(void) {
-	if (visible(&tl) && tl.state != UI_SP_FAILED) tl_refresh();
-}
-
-static void tl_playing(void) {
-	rebind(&tl);
-}
-
 static void tl_appearance(void) {
-	if (visible(&tl) && tl.state != UI_SP_FAILED) tl_refresh(); /* the mosaic's corners were blended into the old page colour */
+	for (int k = 0; k < 2; k++) tl_reread(&tls[k]); /* the mosaic's corners were blended into the old page colour */
 }
 
 /* Signed in; a list gone on the server shows the page's own error. */
@@ -565,32 +624,58 @@ static bool tl_available(intptr_t arg, const char *state) {
 	return st.state == UI_SP_SIGNED_IN;
 }
 
-static const char *tl_key(void) {
-	return lk.key;
-}
+/* nav's and the refresh button's hooks take no argument: one set per copy. */
+#define TL_HOOKS(k)                                                                                                  \
+	static void tl_show##k(intptr_t arg, int32_t scroll_y) {                                                     \
+		(void)arg;                                                                                           \
+		tl_show(&tls[k], scroll_y);                                                                          \
+	}                                                                                                            \
+	static int32_t tl_scroll_y##k(void) { return vlist_scroll_y(tls[k].v.list); }                                \
+	static void tl_hide##k(void) { tl_hide(&tls[k]); }                                                           \
+	static void tl_art##k(void) { tl_reread(&tls[k]); }                                                          \
+	static void tl_playing##k(void) { rebind(&tls[k].v); }                                                       \
+	static void tl_restore##k(const char *state) { tl_restore(&tls[k], state); }                                 \
+	static void tl_retry##k(void) { tl_refresh(&tls[k]); }                                                       \
+	static const char *tl_key##k(void) { return tls[k].key; }
+TL_HOOKS(0)
+TL_HOOKS(1)
+#undef TL_HOOKS
 
-static void tl_create(void) {
+static void tl_create(int k) {
+	static const struct {
+		nav_screen_t scr;
+		void (*retry)(void);
+		const char *(*key)(void);
+	} hooks[2] = {
+#define H(k)                                                                                                         \
+	{{.show = tl_show##k, .scroll_y = tl_scroll_y##k, .hide = tl_hide##k, .art_ready = tl_art##k,                   \
+		.now_playing_changed = tl_playing##k, .restore_state = tl_restore##k, .available = tl_available},       \
+		tl_retry##k, tl_key##k}
+		H(0), H(1)
+#undef H
+	};
+	tlist_t *t = &tls[k];
+	view_t *v = &t->v;
 	lv_obj_t *root = nav_make_root();
-	tl.scr = (nav_screen_t){.root = root, .show = tl_show, .scroll_y = tl_scroll_y, .hide = tl_hide, .art_ready = tl_art,
-		.now_playing_changed = tl_playing, .restore_state = tl_restore, .available = tl_available};
-	tl.header = nav_header(root, "Spotify", true);
-	nav_header_set_right(tl.header, KIT_BAR_TARGET);
-	sp_refresh_init(&tl.refresh, tl.header, 480 - KIT_BAR_TARGET, tl_key);
-	tl.list = vlist_create(rows_body(root), KIT_ROW_H, MOSAIC_HEADER_H, tl_make_row, tl_bind_row, NULL);
-	vlist_set_fastscroll(tl.list, NULL, NULL);
-	nav_header_track(tl.header, vlist_scroller(tl.list));
-	lv_obj_t *h = vlist_header(tl.list);
-	lk.mosaic = mosaic_create(h);
-	lv_obj_set_pos(lk.mosaic, KIT_MARGIN, MOSAIC_TOP);
-	lk.name_label = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
-	lk.meta = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
-	lk.play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, MOSAIC_BUTTONS_Y, MOSAIC_BUTTON_W, tl_on_play, NULL);
-	lk.shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, MOSAIC_BUTTONS_Y,
-		MOSAIC_BUTTON_W, tl_on_shuffle, NULL);
-	make_status(&tl, MOSAIC_HEADER_H);
-	tl.retry = tl_refresh;
-	style_listen(tl_appearance);
-	nav_register(SCR_SP_LIST, &tl.scr);
+	v->scr = hooks[k].scr;
+	v->scr.root = root;
+	v->header = nav_header(root, "Spotify", true);
+	nav_header_set_right(v->header, KIT_BAR_TARGET);
+	sp_refresh_init(&v->refresh, v->header, 480 - KIT_BAR_TARGET, hooks[k].key);
+	v->list = vlist_create(rows_body(root), KIT_ROW_H, MOSAIC_HEADER_H, tl_make_row, tl_bind_row, t);
+	vlist_set_fastscroll(v->list, NULL, NULL);
+	nav_header_track(v->header, vlist_scroller(v->list));
+	lv_obj_t *h = vlist_header(v->list);
+	t->mosaic = mosaic_create(h);
+	lv_obj_set_pos(t->mosaic, KIT_MARGIN, MOSAIC_TOP);
+	t->name_label = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
+	t->meta = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
+	t->play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, MOSAIC_BUTTONS_Y, MOSAIC_BUTTON_W, tl_on_play, t);
+	t->shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, MOSAIC_BUTTONS_Y,
+		MOSAIC_BUTTON_W, tl_on_shuffle, t);
+	make_status(v, MOSAIC_HEADER_H);
+	v->retry = hooks[k].retry;
+	nav_register(tl_ids[k], &v->scr);
 }
 
 /* ---- all three ------------------------------------------------------------------------------- */
@@ -598,15 +683,17 @@ static void tl_create(void) {
 void sp_lists_create(void) {
 	pl_create();
 	al_create();
-	tl_create();
+	tl_create(0);
+	tl_create(1);
+	style_listen(tl_appearance);
 }
 
 /* A screen showing the failure does not ask again by itself (sp_list would): only its tap does. */
 void sp_lists_changed(void) {
 	if (visible(&pl) && pl.state != UI_SP_FAILED) pl_refresh();
 	if (visible(&al) && al.state != UI_SP_FAILED) al_refresh();
-	if (visible(&tl) && tl.state != UI_SP_FAILED) tl_refresh();
+	for (int k = 0; k < 2; k++) tl_reread(&tls[k]);
 	sp_refresh_update(&pl.refresh);
 	sp_refresh_update(&al.refresh);
-	sp_refresh_update(&tl.refresh);
+	for (int k = 0; k < 2; k++) sp_refresh_update(&tls[k].v.refresh);
 }

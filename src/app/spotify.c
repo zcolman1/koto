@@ -308,7 +308,7 @@ static list_t *list_add(svc_t *sp, const char *key) {
 
 static bool is_track_list(const char *key) {
 	return strcmp(key, "liked") == 0 || strncmp(key, "playlist:", 9) == 0 || strncmp(key, "album:", 6) == 0 ||
-		strncmp(key, "mix:", 4) == 0 || strncmp(key, "artist:", 7) == 0;
+		strncmp(key, "mix:", 4) == 0 || strncmp(key, "artist:", 7) == 0 || strncmp(key, "radio:", 6) == 0;
 }
 
 static const char *field_text(const char *const *s, const size_t *len, size_t nf, size_t i, char *buf, size_t cap) {
@@ -1464,10 +1464,24 @@ bool spotify_ui_refreshing(const char *key) {
 	return l && l->asked && l->state == UI_SP_READY;
 }
 
-/* The name a list plays under: Liked Songs (TIDAL's Tracks), its playlist's, album's or mix's. */
+/* The name a list plays under: Liked Songs (TIDAL's Tracks), its playlist's, album's or mix's; a song's radio
+ * "<song> Radio" (the song found in the radio, which starts with it, or among the queued tracks). */
 static void list_label(svc_t *sp, const list_t *l, char *out, size_t cap) {
 	if (strcmp(l->key, "liked") == 0) {
 		snprintf(out, cap, "%s", sp->d->id == SVC_TIDAL ? tr("Tracks") : tr("Liked Songs"));
+		return;
+	}
+	if (strncmp(l->key, "radio:", 6) == 0) {
+		const char *seed = l->key + 6, *title = NULL;
+		for (size_t i = 0; i < l->n && !title; i++)
+			if (strcmp(l->items[i].id, seed) == 0) title = l->items[i].title;
+		char path[96];
+		snprintf(path, sizeof path, "%s%s", sp_track_prefix(sp->d->id), seed);
+		const sp_meta_t *m = title ? NULL : meta_find(sp, path);
+		if (m) title = m->title;
+		/* TR: a song's radio, named after the song: "Yesterday Radio". */
+		if (title && title[0]) snprintf(out, cap, tr("%s Radio"), title);
+		else snprintf(out, cap, "%s", tr("Song Radio"));
 		return;
 	}
 	const list_t *recent = list_find(sp, "recent");

@@ -228,6 +228,11 @@ msgstr ""
 msgid "%llu min left"
 msgstr ""
 
+#. TR: a song's radio, named after the song: "Yesterday Radio".
+#, c-format
+msgid "%s Radio"
+msgstr ""
+
 #. TR: %s is the sending device's name, or "The sender" when it gave none.
 #. TR: %s is the sending device's name: "Pixel 8 cancelled".
 #, c-format
@@ -1650,6 +1655,9 @@ msgstr ""
 msgid "Go to artist"
 msgstr ""
 
+msgid "Go to song radio"
+msgstr ""
+
 msgid "Gradient"
 msgstr ""
 
@@ -3067,6 +3075,9 @@ msgid "Softness"
 msgstr ""
 
 msgid "Software"
+msgstr ""
+
+msgid "Song Radio"
 msgstr ""
 
 msgid "Songs not on the card"

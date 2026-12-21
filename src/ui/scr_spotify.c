@@ -76,7 +76,8 @@ static page_t pages[SVC_COUNT];
 /* ---- the services' family: the pages that keep the helpers -------------------------------- */
 
 bool sp_family_has(int id) {
-	return id == SCR_STREAMING || id == SCR_SPOTIFY || id == SCR_TIDAL || id == SCR_SP_PLAYLISTS || id == SCR_SP_ALBUMS || id == SCR_SP_LIST;
+	return id == SCR_STREAMING || id == SCR_SPOTIFY || id == SCR_TIDAL || id == SCR_SP_PLAYLISTS || id == SCR_SP_ALBUMS || id == SCR_SP_LIST ||
+		id == SCR_SP_LIST2;
 }
 
 void sp_family_show(sp_service_t svc) {

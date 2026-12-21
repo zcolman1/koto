@@ -75,11 +75,12 @@ fn fit(recs: &[Vec<String>]) -> Vec<u8> {
     }
 }
 
-/// Whether `key` is a LIST key of the protocol: a fixed name, or `playlist:` / `album:` with a 22-char base62 id.
+/// Whether `key` is a LIST key of the protocol: a fixed name, or `playlist:` / `album:` / `mix:` / `artist:` / `radio:`
+/// (a song's radio, by the song's id) with a 22-char base62 id.
 fn valid_key(key: &str) -> bool {
     match key.split_once(':') {
         None => matches!(key, "playlists" | "albums" | "liked" | "mixes" | "recent"),
-        Some((kind, id)) => matches!(kind, "playlist" | "album" | "mix" | "artist") && valid_id(id),
+        Some((kind, id)) => matches!(kind, "playlist" | "album" | "mix" | "artist" | "radio") && valid_id(id),
     }
 }
 
@@ -276,10 +277,12 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
         }
         _ => {
             if let Some(id) = key.strip_prefix("playlist:").or_else(|| key.strip_prefix("mix:")) {
-                let uri = SpotifyUri::from_uri(&format!("spotify:playlist:{id}"))?;
-                let pl = Playlist::get(s, &uri).await?;
-                let ids: Vec<String> = pl.tracks().filter(|u| matches!(u, SpotifyUri::Track { .. })).map(|u| u.to_id()).collect();
-                track_records(s, &ids).await
+                playlist_tracks(s, id).await
+            } else if let Some(id) = key.strip_prefix("radio:") {
+                let uri = SpotifyUri::from_uri(&format!("spotify:track:{id}"))?;
+                let reply = s.spclient().get_radio_for_track(&uri).await?;
+                let radio = radio_playlist(&reply).ok_or_else(|| Error::unavailable("no radio for this song"))?;
+                playlist_tracks(s, &radio).await
             } else if let Some(id) = key.strip_prefix("artist:") {
                 recent::top_tracks(s, id).await
             } else if let Some(id) = key.strip_prefix("album:") {
@@ -292,6 +295,26 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
             }
         }
     }
+}
+
+/// A playlist's songs (`id`: its base62 id), in its order.
+async fn playlist_tracks(s: &Session, id: &str) -> Result<Vec<Vec<String>>, Error> {
+    let uri = SpotifyUri::from_uri(&format!("spotify:playlist:{id}"))?;
+    let pl = Playlist::get(s, &uri).await?;
+    let ids: Vec<String> = pl.tracks().filter(|u| matches!(u, SpotifyUri::Track { .. })).map(|u| u.to_id()).collect();
+    track_records(s, &ids).await
+}
+
+/// The id of the radio playlist in an inspiredby-mix reply (`{"mediaItems": [{"uri": "spotify:playlist:<id>"}]}`):
+/// the first playlist it names; None when it names none.
+fn radio_playlist(reply: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(reply).ok()?;
+    v["mediaItems"]
+        .as_array()?
+        .iter()
+        .filter_map(|m| m["uri"].as_str()?.strip_prefix("spotify:playlist:"))
+        .find(|id| valid_id(id))
+        .map(str::to_owned)
 }
 
 /// A playlist without a picture of its own gets its first song's cover, as when it is opened: the playlists are
@@ -516,6 +539,11 @@ fn fake_list(key: &str) -> Option<Vec<Vec<String>>> {
                 fake::PLAYLISTS.iter().find(|p| p.id == id).map(|p| fake_tracks(p.tracks))
             } else if let Some(id) = key.strip_prefix("album:") {
                 fake::ALBUMS.iter().find(|a| a.id == id).map(|a| fake_tracks(a.tracks))
+            } else if let Some(id) = key.strip_prefix("radio:") {
+                // The song first, as Spotify's radios start, then every other song.
+                let seed = fake::track(id)?;
+                let others = fake::TRACKS.iter().filter(|t| t.id != seed.id).map(|t| t.id);
+                Some(fake_tracks(&std::iter::once(seed.id).chain(others).collect::<Vec<_>>()))
             } else {
                 None
             }
@@ -684,10 +712,10 @@ mod tests {
 
     #[test]
     fn list_keys_validated() {
-        for k in ["mixes", "mix:0000000000000000000p01", "playlists", "albums", "liked", "playlist:0000000000000000000p01", "album:37i9dQZF1DXcBWIGoYBM5M"] {
+        for k in ["mixes", "mix:0000000000000000000p01", "playlists", "albums", "liked", "playlist:0000000000000000000p01", "album:37i9dQZF1DXcBWIGoYBM5M", "radio:0000000000000000000t01"] {
             assert!(valid_key(k), "{k}");
         }
-        for k in ["", "nope", "mix:short", "playlist:", "playlist:short", "album:37i9dQZF1DXcBWIGoYBM5!", "track:37i9dQZF1DXcBWIGoYBM5M", "liked:x"] {
+        for k in ["", "nope", "mix:short", "playlist:", "playlist:short", "album:37i9dQZF1DXcBWIGoYBM5!", "track:37i9dQZF1DXcBWIGoYBM5M", "liked:x", "radio:", "radio:short"] {
             assert!(!valid_key(k), "{k}");
         }
     }
@@ -717,5 +745,19 @@ mod tests {
         let l = fake_list("liked").unwrap();
         assert_eq!(l.iter().map(|r| r[6].as_str()).collect::<Vec<_>>(), ["1", "1", "1", "0"]);
         assert!(fake_list("playlist:nope").is_none());
+        let r = fake_list("radio:0000000000000000000t03").unwrap();
+        assert_eq!(r.len(), crate::spot::fake::TRACKS.len());
+        assert_eq!(r[0][1], "Album Two");
+        assert!(fake_list("radio:0000000000000000000t99").is_none());
+    }
+
+    #[test]
+    fn radio_playlist_ids() {
+        let id = "37i9dQZF1E4yrYiQJfy370";
+        let reply = format!(r#"{{"total":2,"mediaItems":[{{"uri":"spotify:station:x"}},{{"uri":"spotify:playlist:{id}"}},{{"uri":"spotify:playlist:0000000000000000000p01"}}]}}"#);
+        assert_eq!(radio_playlist(reply.as_bytes()).as_deref(), Some(id));
+        for bad in [r#"{"mediaItems":[]}"#, r#"{"mediaItems":[{"uri":"spotify:playlist:short"}]}"#, "{}", "", "not json"] {
+            assert_eq!(radio_playlist(bad.as_bytes()), None, "{bad}");
+        }
     }
 }

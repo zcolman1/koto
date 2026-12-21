@@ -265,8 +265,9 @@ static void go(screen_id_t id, intptr_t arg, const char *state, bool jump) {
 	save_scroll();
 	if (jump) {
 		bool folders = id == SCR_FOLDERS || id == SCR_FOLDERS2, files = id == SCR_FILES || id == SCR_FILES2;
-		navstack_drop(&nav.stack, folders ? SCR_FOLDERS : files ? SCR_FILES : id,
-					  folders ? SCR_FOLDERS2 : files ? SCR_FILES2 : id);
+		bool sp_list = id == SCR_SP_LIST || id == SCR_SP_LIST2;
+		navstack_drop(&nav.stack, folders ? SCR_FOLDERS : files ? SCR_FILES : sp_list ? SCR_SP_LIST : id,
+					  folders ? SCR_FOLDERS2 : files ? SCR_FILES2 : sp_list ? SCR_SP_LIST2 : id);
 	}
 	navstack_push(&nav.stack, entry);
 	show_top(SLIDE_FORWARD);

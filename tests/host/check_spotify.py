@@ -214,6 +214,43 @@ def check_mixes(rig):
     return "Made For You opens a mix and plays its tracks"
 
 
+def held(tap, shot):
+    """A tap's place as a hold long enough for LVGL's long press, with its half-way shot at shot."""
+    x, y = tap.split()[1:]
+    return f"hold {x} {y} 800 {shot}"
+
+
+def check_song_radio(rig):
+    """A hold on a song of a list, or on Now Playing's title, goes to the song's radio, which starts with the song
+    and plays."""
+    road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
+    row = where(rig, "radio_row", road, "Album Two", paced=True)
+    # With page slides on, the radio slides in over the playlist (the list page's other copy: both show midway),
+    # and Back slides the playlist back.
+    out, _ = rig.play("radio_row", [*road, held(row, str(rig.base / "radio_row.png")), "wait 400", "dump",
+                                    "pageslide 1", "sheettap Go to song radio", "wait 60", "pagebg", "dump",
+                                    "wait 800", "dump", "tapon Play", "await playing 1 5000", "playing", "queue",
+                                    # Back's tap by hand: a tap waits out most of a slide before the next line.
+                                    "finger 36 86", "wait 80", "finger up", "wait 40", "dump", "wait 800", "dump"],
+                       settings="ui.np_on_play=0\n", paced=True)
+    sheet, sliding, radio, sliding_back, road_again = dumps(out)[:5]
+    assert "Go to song radio" in sheet, f"radio: no sheet on the hold {sheet}\n{out}"
+    assert "moving 1" in out and "Road" in sliding and "Album Two Radio" in sliding, f"radio: no slide in {sliding}\n{out}"
+    assert "Album Two Radio" in radio and "6 songs" in radio and "Road" not in radio, f"radio: the list {radio}\n{out}"
+    assert "Road" in sliding_back and "Album Two Radio" in sliding_back, f"radio: no slide back {sliding_back}\n{out}"
+    assert "Road" in road_again and "3 songs" in road_again, f"radio: Back to the playlist {road_again}\n{out}"
+    assert playings(out)[-1] == 1 and f"queued: 0 spotify:track:{T(3)}" in out, f"radio: does not play from the song\n{out}"
+
+    playing = [*road, "tapon Play", "await playing 1 5000", "np", "wait 800"]
+    title = where(rig, "radio_np", playing, "Forty-Four", paced=True)
+    out, _ = rig.play("radio_np", [*playing, held(title, str(rig.base / "radio_np.png")), "wait 400",
+                                   "sheettap Go to song radio", "wait 1000", "dump"], paced=True)
+    assert "sheettap: ok" in out, f"radio: no sheet on Now Playing's hold\n{out}"
+    radio = dumps(out)[-1]
+    assert "Forty-Four Radio" in radio and "6 songs" in radio and "Play" in radio, f"radio: from Now Playing {radio}\n{out}"
+    return "a song's hold, in a list or on Now Playing, goes to its radio, which plays from the song"
+
+
 def check_lists(rig):
     out, _ = rig.play("lists", [*PAGE, *listed("playlists"), "splist playlists", *listed("albums"), "splist albums",
                                 *listed(f"album:{A01}"), "splist " + f"album:{A01}", *listed("liked"), "splist liked",
@@ -498,7 +535,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

@@ -580,7 +580,7 @@ typedef struct {
 	 * Premium is looked up again. sp_signin: the sign-in card shows (advertise to phones) or not.
 	 * sp_sign_out signs out (the helper keeps running; one that stopped starts again, signed out). sp_set_quality saves spotify.quality (320, 160
 	 * or 96). sp_list: a list by key (the protocol's: playlists, albums, liked, playlist:<id>,
-	 * album:<id>, mixes, mix:<id>, Spotify recent and artist:<id>); asks the helper when it is missing or 10 minutes old, and again for a failed one on the
+	 * album:<id>, mixes, mix:<id>, Spotify recent, artist:<id> and radio:<track id>, a song's radio); asks the helper when it is missing or 10 minutes old, and again for a failed one on the
 	 * call after the one that returned the failure (a screen that shows UI_SP_FAILED does not call again
 	 * until the person taps to retry); the items stay valid until ui_spotify_changed, after which a screen
 	 * asks again. sp_play: the track list's playable items from

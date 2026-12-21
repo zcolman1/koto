@@ -31,6 +31,7 @@
 #include "src/ui/playicon.h"
 #include "src/ui/podhold.h"
 #include "src/ui/scr_pladd.h"
+#include "src/ui/scr_sp_lists.h"
 #include "src/ui/pxscale.h"
 #include "src/ui/scr_chapters.h"
 #include "src/ui/scr_npset.h"
@@ -592,9 +593,27 @@ static void on_place_chosen(void *ud, int choice) {
 	if (!origin_open(route)) ui_toast(tr("Not available"));
 }
 
-/* A hold on the title and artist lines: the sheet to the track's artist or album (a library track; a book hides the target). */
+/* The Spotify song the hold sheet's radio row opens, kept from its opening as place is. */
+static struct {
+	char id[64], title[sizeof np.title_text];
+} radio_seed;
+
+static void on_radio_chosen(void *ud, int choice) {
+	(void)ud;
+	if (choice == 0) sp_radio_open(radio_seed.id, radio_seed.title, true);
+}
+
+/* A hold on the title and artist lines: the sheet to the track's artist or album (a library track; a book hides the
+ * target), or to a Spotify song's radio. */
 static void on_lines_hold(lv_event_t *e) {
 	(void)e;
+	if (sp_service_of(np.path) == SVC_SPOTIFY) {
+		snprintf(radio_seed.id, sizeof radio_seed.id, "%s", np.path + strlen(sp_track_prefix(SVC_SPOTIFY)));
+		snprintf(radio_seed.title, sizeof radio_seed.title, "%s", np.title_text);
+		const char *const options[] = {tr("Go to song radio")};
+		sheet_open(np.title_text, options, 1, on_radio_chosen, NULL);
+		return;
+	}
 	if (!library_track_place(ui_library(), np.path, &place.album, &place.artist, place.artist_name, sizeof place.artist_name)) {
 		ui_toast(tr("Not in the library"));
 		return;

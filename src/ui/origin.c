@@ -16,20 +16,21 @@ static const struct {
 	{"show", SCR_SHOW}, /* a podcast show's page, its id the arg: a show queue's (the player's "show <id> ") */
 };
 
-/* Folders and Files are each one page in two copies; 0 for any other page. */
+/* Folders, Files and a streaming service's list are each one page in two copies; 0 for any other page. */
 static int pair_of(screen_id_t id) {
-	return id == SCR_FOLDERS || id == SCR_FOLDERS2 ? 1 : id == SCR_FILES || id == SCR_FILES2 ? 2 : 0;
+	return id == SCR_FOLDERS || id == SCR_FOLDERS2 ? 1 : id == SCR_FILES || id == SCR_FILES2 ? 2 :
+		id == SCR_SP_LIST || id == SCR_SP_LIST2 ? 3 : 0;
 }
 
 static screen_id_t pair_first(screen_id_t id) {
-	return id == SCR_FOLDERS2 ? SCR_FOLDERS : id == SCR_FILES2 ? SCR_FILES : id;
+	return id == SCR_FOLDERS2 ? SCR_FOLDERS : id == SCR_FILES2 ? SCR_FILES : id == SCR_SP_LIST2 ? SCR_SP_LIST : id;
 }
 
 /* The copy of id's page that is not top (the first when top is another page). */
 static screen_id_t pair_other(screen_id_t id, screen_id_t top) {
 	id = pair_first(id);
 	if (pair_of(top) != pair_of(id) || top != id) return id;
-	return id == SCR_FOLDERS ? SCR_FOLDERS2 : SCR_FILES2;
+	return id == SCR_FOLDERS ? SCR_FOLDERS2 : id == SCR_FILES ? SCR_FILES2 : SCR_SP_LIST2;
 }
 
 void origin_now(char *out, size_t cap) {
