@@ -17,7 +17,7 @@
 
 /* One page for each service (sp_service_t), alike but for the names, the rows, the qualities and the sign-in card. */
 
-enum { ROW_NONE, ROW_RECENT, ROW_MIXES, ROW_LIKED, ROW_PLAYLISTS, ROW_ALBUMS, ROW_QUALITY, ROW_ACCOUNT, N_ROWS };
+enum { ROW_NONE, ROW_RECENT, ROW_MIXES, ROW_LIKED, ROW_PLAYLISTS, ROW_ALBUMS, ROW_ARTISTS, ROW_QUALITY, ROW_ACCOUNT, N_ROWS };
 #define ROWS_TOP KIT_LARGE_TITLE_H /* in the scroller, under the large title */
 #define ROOT_H (800 - KIT_STATUS_H)
 #define MARK_GAP 14
@@ -48,10 +48,10 @@ static const struct {
 	} qualities[N_QUALITIES];
 } services[SVC_COUNT] = {
 	[SVC_SPOTIFY] = {"Spotify", {&icons_f44, ICON_SPOTIFY_LOGO, ROLE_SPOTIFY, 36}, SCR_SPOTIFY, "liked", ICON_HEART, TR_MARK("Liked Songs"),
-		{ROW_RECENT, ROW_MIXES, ROW_LIKED, ROW_PLAYLISTS, ROW_ALBUMS, ROW_QUALITY, ROW_ACCOUNT}, true,
+		{ROW_RECENT, ROW_MIXES, ROW_LIKED, ROW_PLAYLISTS, ROW_ALBUMS, ROW_ARTISTS, ROW_QUALITY, ROW_ACCOUNT}, true,
 		{{320, TR_MARK("Very high (320 kbps)")}, {160, TR_MARK("High (160 kbps)")}, {96, TR_MARK("Normal (96 kbps)")}}},
 	[SVC_TIDAL] = {"TIDAL", {&icons_r56, ICON_TIDAL_LOGO, ROLE_TEXT, 42}, SCR_TIDAL, "tidal:liked", ICON_MUSIC_NOTES, TR_MARK("Tracks"),
-		{ROW_MIXES, ROW_PLAYLISTS, ROW_ALBUMS, ROW_LIKED, ROW_QUALITY, ROW_ACCOUNT}, false,
+		{ROW_MIXES, ROW_PLAYLISTS, ROW_ALBUMS, ROW_ARTISTS, ROW_LIKED, ROW_QUALITY, ROW_ACCOUNT}, false,
 		{{1411, TR_MARK("Lossless (FLAC)")}, {320, TR_MARK("High (320 kbps)")}, {96, TR_MARK("Normal (96 kbps)")}}},
 };
 
@@ -348,6 +348,7 @@ static void on_row(lv_event_t *e) {
 	case ROW_LIKED: sp_list_open(services[p->svc].liked, "", tr(services[p->svc].liked_name)); break;
 	case ROW_PLAYLISTS: nav_go(SCR_SP_PLAYLISTS, p->svc); break;
 	case ROW_ALBUMS: nav_go(SCR_SP_ALBUMS, p->svc); break;
+	case ROW_ARTISTS: nav_go(SCR_SP_PLAYLISTS, SP_ARG_ARTISTS + p->svc); break;
 	case ROW_QUALITY: open_quality(p); break;
 	default: open_account(p); break;
 	}
@@ -448,6 +449,7 @@ static void create(sp_service_t svc) {
 		[ROW_LIKED] = {services[svc].liked_glyph, services[svc].liked_name},
 		[ROW_PLAYLISTS] = {ICON_PLAYLIST, TR_MARK("Playlists")},
 		[ROW_ALBUMS] = {ICON_VINYL_RECORD, TR_MARK("Albums")},
+		[ROW_ARTISTS] = {ICON_MICROPHONE_STAGE, TR_MARK("Artists")},
 		[ROW_QUALITY] = {ICON_MUSIC_NOTE, TR_MARK("Quality")},
 		[ROW_ACCOUNT] = {ICON_GEAR_SIX, TR_MARK("Account")},
 	};
@@ -461,7 +463,7 @@ static void create(sp_service_t svc) {
 		if (rows[i] == ROW_LIKED) {
 			lv_obj_add_event_cb(chip, liked_cover, LV_EVENT_DRAW_MAIN, NULL);
 			style_text(lv_obj_get_child(chip, 0), &icons_f24, ROLE_WHITE);
-		} else if (rows[i] == ROW_RECENT || rows[i] == ROW_MIXES || rows[i] == ROW_PLAYLISTS || rows[i] == ROW_ALBUMS) {
+		} else if (rows[i] == ROW_RECENT || rows[i] == ROW_MIXES || rows[i] == ROW_PLAYLISTS || rows[i] == ROW_ALBUMS || rows[i] == ROW_ARTISTS) {
 			style_bg(chip, ROLE_SURFACE);
 			if (rows[i] == ROW_MIXES) style_text(lv_obj_get_child(chip, 0), NULL, ROLE_SPOTIFY);
 			lv_obj_set_style_radius(chip, 4, 0);

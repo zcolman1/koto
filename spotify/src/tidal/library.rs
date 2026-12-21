@@ -31,6 +31,8 @@ pub async fn list(t: &Tidal, sessions: &Sessions, key: &str) -> Result<Vec<Vec<S
             Some(vec![e["item"]["id"].as_u64()?.to_string()])
         })),
         None if key == "liked" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/tracks")).await?, track)),
+        None if key == "artists" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/artists")).await?, artist_row)),
+        Some(("artist", id)) if valid_id(id) => profile(t, sessions, id).await,
         None if key == "albums" => Ok(records(&newest(t, sessions, &format!("{mine}/favorites/albums")).await?, album)),
         None if key == "playlists" => {
             let all = newest(t, sessions, &format!("{mine}/playlistsAndFavoritePlaylists")).await?;
@@ -46,6 +48,49 @@ pub async fn list(t: &Tidal, sessions: &Sessions, key: &str) -> Result<Vec<Vec<S
         Some(("album", id)) if valid_id(id) => Ok(records(&pages(t, sessions, &format!("/albums/{id}/items"), &[]).await?, track)),
         _ => Err(unknown()),
     }
+}
+
+fn artist_row(entry: &Value) -> Option<Vec<String>> {
+    let a = entry.get("item").unwrap_or(entry);
+    Some(vec![a["id"].as_u64()?.to_string(), text(&a["name"]), String::new(), text(&a["picture"])])
+}
+
+async fn profile(t: &Tidal, sessions: &Sessions, id: &str) -> Result<Vec<Vec<String>>, Failure> {
+    use crate::proto::section;
+    let base = format!("/artists/{id}");
+    let info = t.get(sessions, &base, &[]).await?;
+    let mut out = vec![vec!["@profile".into(), text(&info["name"]), String::new(), text(&info["picture"])]];
+    let parts = [("toptracks", "", "@popular"), ("albums", "", "@albums"), ("albums", "EPSANDSINGLES", "@singles"),
+                 ("albums", "COMPILATIONS", "@appears"), ("similar", "", "@related")];
+    let requests: Vec<_> = parts.into_iter().map(|(path, filter, tag)| {
+        let url = format!("{base}/{path}");
+        async move {
+            let limit = if path == "toptracks" { 10 } else { 20 };
+            let mut q = vec![("limit", if limit == 10 { "10" } else { "20" }), ("offset", "0")];
+            if !filter.is_empty() {
+                q.push(("filter", filter));
+            }
+            // TIDAL has no similar artists for many (404): only that section is left out.
+            let mut page = match t.get(sessions, &url, &q).await {
+                Err(e) if tag == "@related" => {
+                    log::warn!("similar artists: {}", e.1);
+                    Value::Null
+                }
+                r => r?,
+            };
+            let mut items = take_items(&mut page);
+            items.truncate(limit);
+            Ok::<_, Failure>((tag, items))
+        }
+    }).collect();
+    for (tag, items) in futures_util::future::try_join_all(requests).await? {
+        match tag {
+            "@popular" => section(&mut out, tag, "", records(&items, track)),
+            "@related" => section(&mut out, tag, "artist:", records(&items, artist_row)),
+            _ => section(&mut out, tag, "album:", records(&items, album)),
+        }
+    }
+    Ok(out)
 }
 
 /// The picture of an image id or a mix's cover id, 320 px.
@@ -169,16 +214,16 @@ fn title(v: &Value) -> String {
 }
 
 fn artist(v: &Value) -> String {
-    let one = text(&v["artist"]["name"]);
-    if one.is_empty() { text(&v["artists"][0]["name"]) } else { one }
+    let one = text(&v["artists"][0]["name"]);
+    if one.is_empty() { text(&v["artist"]["name"]) } else { one }
 }
 
-/// id, title, artist, album, duration_ms, cover, playable, album id.
+/// id, title, artist, album, duration_ms, cover, playable, album id, first artist id.
 fn track(entry: &Value) -> Option<Vec<String>> {
     if entry["type"].as_str().is_some_and(|t| t != "track") {
         return None;
     }
-    let v = &entry["item"];
+    let v = entry.get("item").unwrap_or(entry);
     let playable = v["allowStreaming"].as_bool().unwrap_or(true) && v["streamReady"].as_bool().unwrap_or(true);
     Some(vec![
         v["id"].as_u64()?.to_string(),
@@ -189,12 +234,13 @@ fn track(entry: &Value) -> Option<Vec<String>> {
         text(&v["album"]["cover"]),
         if playable { "1" } else { "0" }.to_string(),
         v["album"]["id"].as_u64().map(|id| id.to_string()).unwrap_or_default(),
+        v["artists"][0]["id"].as_u64().or_else(|| v["artist"]["id"].as_u64()).map(|id| id.to_string()).unwrap_or_default(),
     ])
 }
 
 /// id, title, artist, cover.
 fn album(entry: &Value) -> Option<Vec<String>> {
-    let v = &entry["item"];
+    let v = entry.get("item").unwrap_or(entry);
     Some(vec![v["id"].as_u64()?.to_string(), title(v), artist(v), text(&v["cover"])])
 }
 
@@ -237,14 +283,22 @@ fn playlist(entry: &Value, user_id: u64, name: &str) -> Option<Vec<String>> {
 }
 
 pub async fn like(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), Failure> {
+    favorite(t, sessions, payload, "tracks", "trackId").await
+}
+
+pub async fn follow(t: &Tidal, sessions: &Sessions, payload: &[u8]) -> Result<(), Failure> {
+    favorite(t, sessions, payload, "artists", "artistId").await
+}
+
+async fn favorite(t: &Tidal, sessions: &Sessions, payload: &[u8], kind: &str, field: &str) -> Result<(), Failure> {
     let (id, add) = match crate::proto::fields(payload).as_slice() {
         [id, on @ ("0" | "1")] if valid_id(id) => (*id, *on == "1"),
         _ => return Err((ErrCode::BadRequest, "bad like".into())),
     };
     let g = t.grant(sessions).await.map_err(|c| (c, String::new()))?;
-    let path = format!("/users/{}/favorites/tracks", g.user_id);
+    let path = format!("/users/{}/favorites/{kind}", g.user_id);
     if add {
-        t.api(sessions, &path, &[], Method::POST, &format!("trackId={id}"), None).await?;
+        t.api(sessions, &path, &[], Method::POST, &format!("{field}={id}"), None).await?;
     } else {
         t.api(sessions, &format!("{path}/{id}"), &[], Method::DELETE, "", None).await?;
     }

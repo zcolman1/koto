@@ -95,12 +95,7 @@ async fn artist(s: &Session, id: &str) -> Result<Artist, Error> {
 async fn details(s: &Session, key: &str) -> Result<(String, String), Error> {
     if let Some(id) = key.strip_prefix("artist:") {
         let a = artist(s, id).await?;
-        let images = if a.portrait_group.image.is_empty() {
-            &a.portrait
-        } else {
-            &a.portrait_group.image
-        };
-        return Ok((a.name().to_owned(), cover_of(images)));
+        return Ok((a.name().to_owned(), portrait(&a)));
     }
     let path = format!("/playlist/v2/playlist/{}?length=1", &key["playlist:".len()..]);
     let bytes = s.spclient().request(&http::Method::GET, &path, None, None).await?;
@@ -108,28 +103,91 @@ async fn details(s: &Session, key: &str) -> Result<(String, String), Error> {
     Ok((p.attributes.name().to_owned(), picture_id(&p.attributes)))
 }
 
-pub(super) async fn top_tracks(s: &Session, id: &str) -> Result<Vec<Vec<String>>, Error> {
+fn portrait(a: &Artist) -> String {
+    cover_of(if a.portrait_group.image.is_empty() { &a.portrait } else { &a.portrait_group.image })
+}
+
+async fn artist_batch(s: &Session, ids: &[String]) -> Result<HashMap<String, Vec<String>>, Error> {
+    let uris: Vec<_> = ids.iter().map(|id| format!("spotify:artist:{id}")).collect();
+    let artists: Vec<Artist> = extended(s, ExtensionKind::ARTIST_V4, &uris).await?;
+    Ok(artists.iter().filter_map(|a| {
+        let id = SpotifyId::from_raw(a.gid()).ok()?.to_base62();
+        Some((id.clone(), vec![id, a.name().into(), String::new(), portrait(a)]))
+    }).collect())
+}
+
+pub(super) async fn artists(s: &Session, ids: &[String]) -> Result<Vec<Vec<String>>, Error> {
+    super::in_batches(ids, |chunk| artist_batch(s, chunk)).await
+}
+
+/// Fans also like, as Spotify's artist page has it; the metadata's own list (empty for most artists now) when that
+/// query fails. Never fails the page: the section is left out.
+async fn fans(s: &Session, id: &str, a: &Artist) -> Vec<Vec<String>> {
+    let mut ids = match crate::spot::mixes::related(s, id).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            log::warn!("fans also like: {e}");
+            Vec::new()
+        }
+    };
+    if ids.is_empty() {
+        ids = a.related.iter().filter_map(|a| SpotifyId::from_raw(a.gid()).ok()).map(|id| id.to_base62()).collect();
+    }
+    ids.truncate(20);
+    artists(s, &ids).await.unwrap_or_else(|e| {
+        log::warn!("fans also like: {e}");
+        Vec::new()
+    })
+}
+
+fn top_ids(a: &Artist, country: &str) -> Vec<String> {
+    a.top_track.iter().find(|t| t.country() == country).or_else(|| a.top_track.first())
+        .into_iter().flat_map(|top| &top.track)
+        .filter_map(|t| SpotifyId::from_raw(t.gid()).ok().map(|i| i.to_base62())).take(10).collect()
+}
+
+pub(super) async fn profile(s: &Session, id: &str) -> Result<Vec<Vec<String>>, Error> {
+    use crate::proto::section;
     let a = artist(s, id).await?;
-    let country = s.country();
-    let top = a
-        .top_track
-        .iter()
-        .find(|t| t.country() == country)
-        .or_else(|| a.top_track.iter().find(|t| t.country().is_empty()))
-        .or_else(|| a.top_track.first())
-        .ok_or_else(|| Error::unavailable("no top tracks"))?;
-    let ids: Vec<_> = top
-        .track
-        .iter()
-        .filter_map(|t| SpotifyId::from_raw(t.gid()).ok().map(|i| i.to_base62()))
-        .collect();
-    track_records(s, &ids).await
+    let mut rows = vec![vec!["@profile".into(), a.name().into(), String::new(), portrait(&a)]];
+    let groups = [("@albums", &a.album_group), ("@singles", &a.single_group),
+                  ("@compilations", &a.compilation_group), ("@appears", &a.appears_on_group)];
+    // One edition per release. Resolve all four sections with one metadata request.
+    let releases: Vec<_> = groups.iter().map(|(tag, groups)| {
+        let ids: Vec<_> = groups.iter().filter_map(|g| g.album.iter().find_map(|a| SpotifyId::from_raw(a.gid()).ok()))
+            .take(20).map(|id| id.to_base62()).collect();
+        (*tag, ids)
+    }).collect();
+    let albums: Vec<_> = releases.iter().flat_map(|(_, ids)| ids.iter().cloned()).collect();
+    let tracks = top_ids(&a, &s.country());
+    let (popular, records, fans) = futures_util::join!(track_records(s, &tracks), album_batch(s, &albums), fans(s, id, &a));
+    let (popular, records) = (popular?, records?);
+    section(&mut rows, "@popular", "", popular);
+    for (tag, ids) in releases {
+        section(&mut rows, tag, "album:", ids.iter().filter_map(|id| records.get(id).cloned()).collect());
+    }
+    section(&mut rows, "@related", "artist:", fans);
+    Ok(rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use librespot_protocol::recently_played_backend::Context;
+
+    #[test]
+    fn popular_by_country_or_first_ten() {
+        use librespot_protocol::metadata::{TopTracks, Track};
+        let group = |country: &str, byte, n| TopTracks {
+            country: Some(country.into()),
+            track: vec![Track { gid: Some(vec![byte; 16]), ..Default::default() }; n],
+            ..Default::default()
+        };
+        let a = Artist { top_track: vec![group("GB", 1, 12), group("AU", 2, 1)], ..Default::default() };
+        assert_eq!(top_ids(&a, "AU"), [SpotifyId::from_raw(&[2; 16]).unwrap().to_base62()]);
+        assert_eq!(top_ids(&a, "US"), vec![SpotifyId::from_raw(&[1; 16]).unwrap().to_base62(); 10]);
+        assert!(top_ids(&Artist::default(), "AU").is_empty());
+    }
 
     #[test]
     fn newest_first_with_one_entry_per_supported_context() {

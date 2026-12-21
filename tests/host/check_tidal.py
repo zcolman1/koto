@@ -17,7 +17,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_spotify import check_home_refresh, check_np_album, FIX, REPO, WIFI, Rig, dumps, held, kbd_tap, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
+from check_spotify import artist_links, check_home_refresh, check_np_album, FIX, REPO, WIFI, Rig, dumps, held, kbd_tap, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
 
 UUID = "0123abcd-0000-4000-8000-00000000000%d"
 CREDS = {"refresh_token": "r1", "user_id": 7, "country": "AU", "name": "Ada"}
@@ -27,7 +27,7 @@ SONGS = {101: ("album_1.flac", "audio/flac"), 102: ("album_2.flac", "audio/flac"
 
 
 def song(i):
-    return {"type": "track", "item": {"id": i, "title": f"Song {i}", "duration": 2, "artist": {"name": "Ann"},
+    return {"type": "track", "item": {"id": i, "title": f"Song {i}", "duration": 2, "artist": {"id": 8, "name": "Ann"},
                                       "album": {"id": 9, "title": "Al", "cover": UUID % 1}, "streamReady": True}}
 
 
@@ -40,7 +40,9 @@ def listing(items):
     return {"totalNumberOfItems": len(items), "items": items}
 
 
+ARTISTS = {8: {"id": 8, "name": "Ann", "picture": UUID % 1}, 10: {"id": 10, "name": "Bea", "picture": UUID % 2}}
 LISTS = {
+    "/v1/users/7/favorites/artists": [{"item": ARTISTS[10]}],
     "/v1/users/7/favorites/tracks": [song(106), song(105), song(104)],
     "/v1/users/7/favorites/albums": [{"item": {"id": 9, "title": "Al", "artist": {"name": "Ann"}, "cover": UUID % 1}}],
     "/v1/users/7/playlistsAndFavoritePlaylists": [
@@ -127,6 +129,13 @@ class Tidal:
             self.bad.append("write without authorization or country")
         if self.read_only:
             return 403, {"subStatus": 11004}
+        artists = "/v1/users/7/favorites/artists"
+        if url.path == artists and r.command == "POST":
+            self.lists[artists].insert(0, {"item": ARTISTS[int(form["artistId"])]})
+            return 204, b""
+        if url.path.startswith(artists + "/") and r.command == "DELETE":
+            self.lists[artists].remove({"item": ARTISTS[int(url.path.split("/")[-1])]})
+            return 204, b""
         fav = "/v1/users/7/favorites/tracks"
         road = f"/v1/playlists/{UUID % 2}/items"
         made = "/v1/users/7/playlists"
@@ -195,6 +204,19 @@ class Tidal:
             return 200, self.mixes({"rows": [{"modules": [{"pagedList": {"items": MADE}}]}]})
         if url.path == "/v2/favorites/mixes":
             return 200, self.mixes({"cursor": None, "items": MADE[1:2]})
+        if url.path.startswith("/v1/artists/"):
+            _, _, _, artist, *part = url.path.split("/")
+            if not part:
+                return 200, ARTISTS[int(artist)]
+            if part == ["toptracks"]:
+                return 200, listing([song(i)["item"] for i in (101, 102, 103)])
+            if part == ["similar"]:
+                # As TIDAL: an artist without similar artists is a 404, not an empty page.
+                return (200, listing([ARTISTS[10]])) if artist == "8" else (404, {"status": 404, "subStatus": 2001})
+            if part == ["albums"]:
+                album = dict(self.lists["/v1/users/7/favorites/albums"][0]["item"])
+                album["title"] = {"EPSANDSINGLES": "Single", "COMPILATIONS": "Guests"}.get(query.get("filter", [""])[0], "Al")
+                return 200, listing([album])
         if int(query["limit"][0]) > 50:
             return 400, {"subStatus": 1001, "userMessage": "Too big page, max page size is [50]"}
         items = self.lists.get(url.path)
@@ -208,21 +230,21 @@ def save_account(d):
     (d / "tidal/credentials.json").write_text(json.dumps(CREDS))
 
 
-PAGE_LISTS = {"Mixes & Radio", "Playlists", "Albums", "Tracks", "Liked Songs"}
+PAGE_LISTS = {"Mixes & Radio", "Playlists", "Albums", "Artists", "Tracks", "Liked Songs"}
 TIDAL_PAGE = [*WIFI, "spservice tidal", "go tidal"]
 
 
 def check_signin(rig):
     """The card's code, the confirmed account's rows, the Online page's line, signing out."""
     server = Tidal()
-    out, d = rig.play("signin", ["pageslide 1", *WIFI, "spservice tidal", "go streaming", "wait 900", "tapon TIDAL", "wait 900", "dump", "wait 2500", "spstate", "dump", "go streaming", "wait 600",
+    out, d = rig.play("signin", ["pageslide 1", *WIFI, "spservice tidal", "go streaming", "wait 900", "tapon TIDAL", "wait 900", "dump", "wait 2500", "spstate", "dump", "drag 230 610 230 235 450", "wait 800", "dump", "go streaming", "wait 600",
                                  "dump", "spsignout", "wait 500", "spstate"], env=server.env())
-    card, rows, online = dumps(out)
+    card, rows, account, online = dumps(out)
     assert "ABCDE" in card and any("link.tidal.com" in t for t in card), f"sign-in: the card {card}\n{out}"
     assert server.codes == 1, f"sign-in: {server.codes} codes asked for one visit\n{out}"
     s = spstates(out)
     assert s[0]["account"] == "signed_in" and s[0]["user"] == "Ada" and s[0]["quality"] == "1411", f"sign-in: {s}\n{out}"
-    assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Tracks"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in rows, f"sign-in: the rows {rows}\n{out}"
+    assert "ABCDE" not in rows and ["Mixes & Radio", "Playlists", "Albums", "Artists", "Tracks"] == [t for t in rows if t in PAGE_LISTS] and "Ada" in account, f"sign-in: the rows {rows}\n{out}"
     assert "TIDAL" in online and "Ada" in online and "tester" in online, f"sign-in: Online {online}\n{out}"
     assert s[-1]["account"] == "signed_out" and not (d / "tidal/credentials.json").exists(), f"sign-out: {s[-1]}\n{out}"
     assert "ABCDE" not in re.sub(r"^(dump|spcode): .*$", "", out, flags=re.M), f"sign-in: the code was logged\n{out}"
@@ -251,6 +273,23 @@ def check_lists_and_play(rig):
 def check_refresh(rig):
     server = Tidal()
     return check_home_refresh(rig, TIDAL_PAGE, "tidal", UUID % 2, env=server.env(), setup=save_account)
+
+
+def check_artist_links(rig):
+    server = Tidal()
+    return artist_links(rig, TIDAL_PAGE, f"tidal:playlist:{UUID % 2}", "Song 101", "Ann", env=server.env(), setup=save_account)
+
+
+def check_artist(rig):
+    """TIDAL favourite artists and the three release filters; an artist without similar artists (a 404) still opens."""
+    server = Tidal()
+    out, _ = rig.play("artist", [*TIDAL_PAGE, "wait 800", "tapon Artists", "wait 800", "tapon Bea", "wait 850",
+                                 "dump", "tapon Following", "wait 750", "splist tidal:artists", "tapon Follow",
+                                 "wait 750", "splist tidal:artists", "dumpall"], env=server.env(), setup=save_account)
+    assert "Following" in dumps(out)[0] and [n for _, n, _ in splists(out)] == [0, 1] and not server.bad, out
+    assert all(h in out for h in ("Popular", "Albums", "Singles & EPs", "Appears on", "Guests")), out
+    assert "Compilations" not in out and "Fans also like" not in out, out
+    return "TIDAL Artists, Follow and artists' releases"
 
 
 def check_mixes(rig):
@@ -380,7 +419,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
         rig = Rig(Path(tmp))
         failed = 0
-        for case in [check_refresh, check_queue, check_go_album, check_now_playing_album, check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+        for case in [check_artist, check_artist_links, check_refresh, check_queue, check_go_album, check_now_playing_album, check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
             if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
                 continue
             try:

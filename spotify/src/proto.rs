@@ -20,6 +20,7 @@ pub enum Type {
     PlEdit = 0x09,
     PlCreate = 0x0A,
     SaveAlbum = 0x0B,
+    Follow = 0x0C,
     Fake = 0x7F,
     Open = 0x10,
     Read = 0x11,
@@ -147,13 +148,26 @@ pub fn ok(id: u32, payload: Vec<u8>) -> Frame {
     Frame { ty: Type::Ok as u8, id, payload }
 }
 
+/// Artist LIST: @profile, then nonempty sections. Ordinary track records keep their ids;
+/// releases and related artists carry list keys. Section labels are translated by the player.
+pub fn section(out: &mut Vec<Vec<String>>, tag: &str, prefix: &str, mut rows: Vec<Vec<String>>) {
+    if rows.is_empty() {
+        return;
+    }
+    out.push(vec![tag.into(), String::new()]);
+    for row in &mut rows {
+        row[0].insert_str(0, prefix);
+    }
+    out.extend(rows);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [Type; 18] = [
+    const ALL: [Type; 19] = [
         Type::Hello, Type::Advertise, Type::SignOut, Type::List, Type::Cover, Type::Prepare, Type::Quality, Type::Like, Type::PlEdit,
-        Type::PlCreate, Type::SaveAlbum,
+        Type::PlCreate, Type::SaveAlbum, Type::Follow,
         Type::Fake, Type::Open, Type::Read, Type::Close, Type::Ok, Type::Err, Type::Account,
     ];
 

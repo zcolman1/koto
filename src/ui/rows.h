@@ -87,6 +87,8 @@ lv_obj_t *rows_art_create(lv_obj_t *parent, int size);
 /* The same from the size thumbnail, its pixels cap x cap (cap <= size): it is never shown larger than cap, and every
  * size under the thumbnail's is scaled from it once at bind. */
 lv_obj_t *rows_art_create_capped(lv_obj_t *parent, int size, int cap);
+/* Circular artist portrait or ordinary cover, before binding. */
+void rows_art_circle(lv_obj_t *art, bool circle);
 /* Shows a's cover from the thumbnail loader (thumbs_copy). Until it is
  * loaded (or when it cannot be), a fill of a's colour, else ROLE_PRESSED;
  * an album without a cover, or a NULL, is a flat ROLE_PRESSED. A bind after

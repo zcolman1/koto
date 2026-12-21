@@ -283,7 +283,7 @@ typedef struct {
 } ui_sp_state_t;
 typedef struct {
 	char id[40];
-	char title[128], sub[160], album[128], album_id[23];
+	char title[128], sub[160], album[128], album_id[23], artist_id[23];
 	char cover[17];
 	uint64_t duration_ms;
 	bool playable;
@@ -599,15 +599,15 @@ typedef struct {
 	void (*sp_sign_out)(sp_service_t svc);
 	void (*sp_set_quality)(sp_service_t svc, int kbps);
 	ui_sp_list_t (*sp_list)(const char *key, const ui_sp_item_t **items, size_t *n);
-	/* The album of a queued song, for Now Playing. False without an album id. */
-	bool (*sp_track_album)(const char *path, ui_sp_item_t *out);
+	/* A queued song's album and first artist, for Now Playing. */
+	bool (*sp_track_place)(const char *path, ui_sp_item_t *out);
 	/* Snapshot a playable row for its hold sheet, then queue it even if the list has changed. */
 	bool (*sp_track)(const char *key, size_t i, sp_meta_t *out);
 	void (*sp_queue_list)(const char *key, bool next);
 	void (*sp_queue)(const sp_meta_t *track, bool next);
-	/* Spotify only: the album's save button, from LIST albums. */
+	/* Saved album or followed artist by list key, from LIST albums or artists. */
 	ui_sp_like_t (*sp_saved)(const char *id);
-	void (*sp_save_album)(const char *id, bool on);
+	void (*sp_save)(const char *id, bool on);
 	void (*sp_play)(const char *key, size_t start, int shuffle, const char *origin);
 	void (*sp_cover)(const char *cover_key);
 	/* sp_refresh: the page's refresh button. Every list is made old (each is asked for again when next shown) and

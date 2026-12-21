@@ -30,7 +30,7 @@ pub fn handle(ctx: &Arc<Ctx>, f: Frame) {
         library::list(ctx, f)
     } else if ty == Type::Cover as u8 {
         library::cover(ctx, f)
-    } else if ty == Type::Like as u8 || ty == Type::SaveAlbum as u8 {
+    } else if ty == Type::Like as u8 || ty == Type::SaveAlbum as u8 || ty == Type::Follow as u8 {
         library::like(ctx, f)
     } else if ty == Type::PlEdit as u8 {
         library::pl_edit(ctx, f)

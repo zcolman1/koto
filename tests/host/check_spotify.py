@@ -208,6 +208,53 @@ def check_refresh(rig):
     return check_home_refresh(rig, [*WIFI, "go spotify"], "spotify", P01)
 
 
+def artist_links(rig, page, playlist, title, name, **kw):
+    """Song hold and Now Playing both open the first artist, even away from the source playlist."""
+    road = [*page, "wait 800", f"splistopen {playlist} Road", "wait 800"]
+    row = held(where(rig, "artist_row", road, title, **kw), str(rig.base / "artist_row.png"))
+    playing = [*road, "tapon Play", "await playing 1 5000", "key play down", "key play up", "np", "wait 700"]
+    np = held(where(rig, "artist_np", playing, title, paced=True, **kw), str(rig.base / "artist_np.png"))
+    for source, script, hold in [("artist_row", road, row), ("artist_np", playing, np)]:
+        out, _ = rig.play(source, [*script, hold, "wait 400", "sheettap Go to artist", "wait 900", "dump"], paced=True, **kw)
+        assert {name, "Follow", "Popular", title} <= set(dumps(out)[0]), out
+    return "Go to artist from a song and Now Playing"
+
+
+def check_artist_links(rig):
+    return artist_links(rig, [*WIFI, "go spotify"], f"playlist:{P01}", "Forty-Four", "Tester")
+
+
+def check_artist(rig):
+    """Follow from an album's artist, retry a failed unfollow, then open a similar artist."""
+    start = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800",
+             "spfake list-fail artist:0000000000000000000r01", "tapon Tester", "wait 800", "dump", "spfake list-ok",
+             "tapon Couldn't load. Tap to retry", "wait 800"]
+    out, _ = rig.play("artist", [*start, "dumpall", "tapon Follow", "dump", "wait 650", "splist artists",
+                                 "spfake list-fail follow", "tapon Following", "dump", "wait 550", "dump",
+                                 "spfake list-ok", "tapon Following", "wait 750", "splist artists",
+                                 "tapon Follow", "tapon Following", "wait 1000", "splist artists", "dump",
+                                 "drag 230 645 230 160 450", "wait 800", "drag 230 645 230 160 450", "wait 800",
+                                 "tapon The Signals", "wait 850", "dump"])
+    sections, rest = out.split("dumpall: end")
+    assert all(h in sections for h in ("Popular", "Albums", "Singles & EPs", "Compilations", "Appears on", "Fans also like")), out
+    assert "Couldn't load. Tap to retry" in dumps(sections)[0], out
+    followed, removing, failed, reversed_tap, related = dumps(rest)
+    assert "Following" in followed and "Follow" in removing and "Following" in failed and "Couldn't unfollow the artist" in failed, out
+    assert "Follow" in reversed_tap and [n for _, n, _ in splists(out)] == [2, 1, 1], out
+    assert {"The Signals", "Popular", "Following"} <= set(related), out
+    return "artist sections, follow, rollback, unfollow and related artists"
+
+
+def check_followed(rig):
+    """Artists opens a followed artist and reflects an unfollow on return."""
+    out, _ = rig.play("followed", [*WIFI, "go spotify", "wait 800", "drag 230 610 230 235 450", "wait 850",
+                                   "tapon Artists", "wait 850", "dump", "tapon The Signals", "wait 900", "dump",
+                                   "tapon Following", "wait 850", BACK, "wait 900", "dump"])
+    artists, profile, empty = dumps(out)
+    assert "The Signals" in artists and "Following" in profile and "No artists yet" in empty, out
+    return "Artists updates after unfollow"
+
+
 def check_recent(rig):
     out, _ = rig.play("recent", [*WIFI, "go spotify", "wait 800", "tapon Recently Played", "wait 800", "dump",
                                  "tapon Album Vorbis", "wait 800", "dump", BACK, "wait 1000",
@@ -215,11 +262,12 @@ def check_recent(rig):
                                  "tapon Tester", "wait 800", "dump", "tapon Play", "await playing 1 5000",
                                  "playing", "queue"], paced=True)
     recent, album, playlist, artist = dumps(out)[:4]
-    assert all(t in recent for t in ("Album Vorbis", "Road", "Tester", "Artist · Top songs")), out
+    assert all(t in recent for t in ("Album Vorbis", "Road", "Tester", "Artist")), out
     assert "Album One" in album and "Road" in playlist and "Forty-Four" in playlist, out
-    assert "Tester" in artist and "3 songs" in artist and playings(out)[-1] == 1, out
+    assert "Tester" in artist and "Popular" in artist and playings(out)[-1] == 1, out
     assert "queued: 0 spotify:track:" in out, out
-    return "Recently Played opens albums, playlists and artist top songs"
+    assert re.findall(r"^queued: \d+ spotify:track:(\w+)", out, re.M) == [T(1), T(3), T(5)], out
+    return "Recently Played opens albums, playlists and artist pages, and Play queues only Popular"
 
 
 def check_mixes(rig):
@@ -289,7 +337,7 @@ def check_queue(rig):
     assert "Playing next: Album One" in first and "Added to queue: Album One" in last, out
     assert "Album One · Tester" in playing, out
     saved = (d / "spotify/queue").read_text().splitlines()
-    assert f"spotify:track:{T(2)}\tAlbum One\tTester\tAlbum Vorbis\t3000\t" + "a1" * 20 + f"\t{A01}" in saved, saved
+    assert f"spotify:track:{T(2)}\tAlbum One\tTester\tAlbum Vorbis\t3000\t" + "a1" * 20 + f"\t{A01}\t0000000000000000000r01" in saved, saved
     return "a held song goes next or last with its metadata"
 
 
@@ -802,7 +850,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_refresh, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

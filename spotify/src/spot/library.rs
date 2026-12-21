@@ -69,7 +69,7 @@ pub fn cover(ctx: &Arc<Ctx>, f: Frame) {
 pub fn like(ctx: &Arc<Ctx>, f: Frame) {
     let c = ctx.clone();
     tokio::spawn(async move {
-        let reply = match do_like(&c, &f.payload, f.ty == proto::Type::SaveAlbum as u8).await {
+        let reply = match do_like(&c, &f.payload, f.ty).await {
             Ok(()) => proto::ok(f.id, Vec::new()),
             Err((code, msg)) => proto::err(f.id, code.as_str(), &msg),
         };
@@ -85,8 +85,13 @@ fn like_fields(payload: &[u8]) -> Option<(String, bool)> {
     }
 }
 
-async fn do_like(ctx: &Arc<Ctx>, payload: &[u8], album: bool) -> Result<(), Failure> {
+async fn do_like(ctx: &Arc<Ctx>, payload: &[u8], ty: u8) -> Result<(), Failure> {
+    let album = ty == proto::Type::SaveAlbum as u8;
+    let follow = ty == proto::Type::Follow as u8;
     if let Some(t) = &ctx.tidal {
+        if follow {
+            return crate::tidal::library::follow(t, &ctx.sessions, payload).await;
+        }
         if album {
             return Err((ErrCode::BadRequest, "bad request".into()));
         }
@@ -97,6 +102,14 @@ async fn do_like(ctx: &Arc<Ctx>, payload: &[u8], album: bool) -> Result<(), Fail
     };
     if ctx.fake.is_some() {
         fake_account::check(ctx).map_err(|c| (c, String::new()))?;
+        if follow {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            if ctx.fake_account.failing("follow") {
+                return Err((ErrCode::Server, "follow-fail".into()));
+            }
+            ctx.fake_account.follow(&id, on);
+            return Ok(());
+        }
         if album {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
             if ctx.fake_account.failing("save-album") {
@@ -115,7 +128,7 @@ async fn do_like(ctx: &Arc<Ctx>, payload: &[u8], album: bool) -> Result<(), Fail
     }
     ctx.sessions.recheck();
     let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
-    write_like(&s, &id, album, on).await.map_err(|e| map_err(&e))
+    write_like(&s, &id, if follow { "artist" } else if album { "album" } else { "track" }, on).await.map_err(|e| map_err(&e))
 }
 
 /// PL_EDIT `<playlist id> FS <track id> FS 1|0`: the song is added to the end of the playlist (1) or taken out of it,
@@ -235,7 +248,7 @@ fn fit(recs: &[Vec<String>]) -> Vec<u8> {
 /// record, newest first), for the hearts.
 fn valid_key(key: &str) -> bool {
     match key.split_once(':') {
-        None => matches!(key, "playlists" | "albums" | "liked" | "likes" | "mixes" | "recent"),
+        None => matches!(key, "playlists" | "artists" | "albums" | "liked" | "likes" | "mixes" | "recent"),
         Some((kind, id)) => matches!(kind, "playlist" | "album" | "mix" | "artist" | "radio") && valid_id(id),
     }
 }
@@ -417,6 +430,7 @@ fn track_record(t: &Track, alts_playable: &HashMap<String, bool>) -> Option<Vec<
         cover_of(&t.album.cover_group.image),
         if playable { "1" } else { "0" }.to_string(),
         SpotifyId::from_raw(t.album.gid()).map(|id| id.to_base62()).unwrap_or_default(),
+        t.artist.first().and_then(|a| SpotifyId::from_raw(a.gid()).ok()).map(|id| id.to_base62()).unwrap_or_default(),
     ])
 }
 
@@ -425,6 +439,13 @@ fn track_record(t: &Track, alts_playable: &HashMap<String, bool>) -> Option<Vec<
 async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
     match key {
         "recent" => recent::list(s).await,
+        "artists" => {
+            let mut items = collection(s, "artist").await?;
+            items.sort_by_key(|i| std::cmp::Reverse(i.added_at));
+            let ids: Vec<_> = items.iter().filter(|i| !i.is_removed)
+                .filter_map(|i| i.uri.strip_prefix("spotify:artist:").map(str::to_owned)).collect();
+            recent::artists(s, &ids).await
+        }
         "playlists" => {
             let b = s.spclient().get_rootlist(0, Some(ROOTLIST)).await?;
             let r = SelectedListContent::parse_from_bytes(&b)?;
@@ -436,15 +457,15 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
             Ok(records)
         }
         "liked" => {
-            let (liked, _) = split_collection(&collection(s).await?);
+            let (liked, _) = split_collection(&collection(s, "collection").await?);
             track_records(s, &liked).await
         }
         "likes" => {
-            let (liked, _) = split_collection(&collection(s).await?);
+            let (liked, _) = split_collection(&collection(s, "collection").await?);
             Ok(liked.into_iter().map(|id| vec![id]).collect())
         }
         "albums" => {
-            let (_, albums) = split_collection(&collection(s).await?);
+            let (_, albums) = split_collection(&collection(s, "collection").await?);
             album_records(s, &albums).await
         }
         _ => {
@@ -456,7 +477,7 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
                 let radio = radio_playlist(&reply).ok_or_else(|| Error::unavailable("no radio for this song"))?;
                 playlist_tracks(s, &radio).await
             } else if let Some(id) = key.strip_prefix("artist:") {
-                recent::top_tracks(s, id).await
+                recent::profile(s, id).await
             } else if let Some(id) = key.strip_prefix("album:") {
                 let uri = SpotifyUri::from_uri(&format!("spotify:album:{id}"))?;
                 let al = Album::get(s, &uri).await?;
@@ -534,11 +555,11 @@ fn collection_headers() -> http::HeaderMap {
 }
 
 /// Every item of the user's `collection` set, page by page.
-async fn collection(s: &Session) -> Result<Vec<CollectionItem>, Error> {
+async fn collection(s: &Session, set: &str) -> Result<Vec<CollectionItem>, Error> {
     let mut all = Vec::new();
     let mut token = String::new();
     loop {
-        let req = PageRequest { username: s.username(), set: "collection".into(), pagination_token: token.clone(), limit: PAGE, ..Default::default() };
+        let req = PageRequest { username: s.username(), set: set.into(), pagination_token: token.clone(), limit: PAGE, ..Default::default() };
         let body = s.spclient().request(&http::Method::POST, "/collection/v2/paging", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
         let page = PageResponse::parse_from_bytes(&body)?;
         all.extend(page.items);
@@ -550,17 +571,17 @@ async fn collection(s: &Session) -> Result<Vec<CollectionItem>, Error> {
 }
 
 /// The write that adds a song or album to the `collection` set or marks it removed, as Spotify's own apps do.
-fn like_request(user: String, id: &str, album: bool, on: bool, now_s: i32, update_id: String) -> WriteRequest {
-    let kind = if album { "album" } else { "track" };
+fn like_request(user: String, id: &str, kind: &str, on: bool, now_s: i32, update_id: String) -> WriteRequest {
+    let set = if kind == "artist" { "artist" } else { "collection" };
     let item = CollectionItem { uri: format!("spotify:{kind}:{id}"), added_at: if on { now_s } else { 0 }, is_removed: !on, ..Default::default() };
-    WriteRequest { username: user, set: "collection".into(), items: vec![item], client_update_id: update_id, ..Default::default() }
+    WriteRequest { username: user, set: set.into(), items: vec![item], client_update_id: update_id, ..Default::default() }
 }
 
-async fn write_like(s: &Session, id: &str, album: bool, on: bool) -> Result<(), Error> {
+async fn write_like(s: &Session, id: &str, kind: &str, on: bool) -> Result<(), Error> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let mut nonce = [0u8; 8];
     let _ = getrandom::getrandom(&mut nonce);
-    let req = like_request(s.username(), id, album, on, now.as_secs() as i32, hex(&nonce));
+    let req = like_request(s.username(), id, kind, on, now.as_secs() as i32, hex(&nonce));
     s.spclient().request(&http::Method::POST, "/collection/v2/write", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
     Ok(())
 }
@@ -776,11 +797,17 @@ fn fake_track_record(t: &fake::Track) -> Vec<String> {
         album.map_or(SINGLES_COVER, |a| a.cover).into(),
         if t.file.is_some() { "1" } else { "0" }.into(),
         album.map_or("", |a| a.id).into(),
+        fake::ARTISTS[0].0.into(),
     ]
 }
 
 fn fake_tracks(ids: &[&str]) -> Vec<Vec<String>> {
     ids.iter().filter_map(|i| fake::track(i)).map(fake_track_record).collect()
+}
+
+fn fake_artist(id: &str) -> Option<Vec<String>> {
+    let i = fake::ARTISTS.iter().position(|a| a.0 == id)?;
+    Some(vec![id.into(), fake::ARTISTS[i].1.into(), String::new(), fake::ALBUMS[i].cover.into()])
 }
 
 /// The canned LIST answers, the liked songs and playlists as `st` has them now; None for a key that names nothing.
@@ -792,7 +819,21 @@ fn fake_list(key: &str, st: &fake_account::State) -> Option<Vec<Vec<String>>> {
             vec![format!("playlist:{}", fake::PLAYLISTS[0].id), "Road".into(), String::new(), String::new()],
             vec!["artist:0000000000000000000r01".into(), "Tester".into(), String::new(), String::new()],
         ]),
-        "artist:0000000000000000000r01" => Some(fake_tracks(fake::PLAYLISTS[0].tracks)),
+        "artists" => Some(st.followed().iter().filter_map(|id| fake_artist(id)).collect()),
+        _ if key.starts_with("artist:") => {
+            let id = &key[7..];
+            let mut info = fake_artist(id)?;
+            info[0] = "@profile".into();
+            let mut rows = vec![info];
+            proto::section(&mut rows, "@popular", "", fake_tracks(fake::PLAYLISTS[0].tracks));
+            if id == fake::ARTISTS[0].0 {
+                for (tag, a) in ["@albums", "@singles", "@compilations", "@appears"].iter().zip(fake::ALBUMS.iter().cycle()) {
+                    proto::section(&mut rows, tag, "album:", vec![vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]]);
+                }
+                proto::section(&mut rows, "@related", "artist:", vec![fake_artist(fake::ARTISTS[1].0)?]);
+            }
+            Some(rows)
+        }
         "mixes" => Some(vec![vec![fake::PLAYLISTS[0].id.into(), "Daily Mix 1".into(), "Your Daily Mixes".into(), String::new()]]),
         "playlists" => {
             let count = |id: &str| st.playlist(id).map_or(0, |t| t.len()).to_string();
@@ -1150,13 +1191,27 @@ mod tests {
 
     #[test]
     fn like_writes() {
-        let w = like_request("ada".into(), "0000000000000000000t01", false, true, 1700000000, "ab".into());
+        let w = like_request("ada".into(), "0000000000000000000t01", "track", true, 1700000000, "ab".into());
         assert_eq!((w.username.as_str(), w.set.as_str(), w.client_update_id.as_str()), ("ada", "collection", "ab"));
         assert_eq!(w.items.len(), 1);
         assert_eq!(w.items[0].uri, "spotify:track:0000000000000000000t01");
         assert_eq!((w.items[0].added_at, w.items[0].is_removed), (1700000000, false));
-        let w = like_request("ada".into(), "0000000000000000000t01", false, false, 1700000000, "ab".into());
+        let w = like_request("ada".into(), "0000000000000000000t01", "track", false, 1700000000, "ab".into());
         assert_eq!((w.items[0].added_at, w.items[0].is_removed), (0, true));
+    }
+
+    #[test]
+    fn artist_writes() {
+        let st = fake_account::State::default();
+        let id = fake::ARTISTS[0].0;
+        for on in [true, false] {
+            let w = like_request("ada".into(), id, "artist", on, 42, "ab".into());
+            assert_eq!(w.set, "artist");
+            assert_eq!(w.items[0].uri, format!("spotify:artist:{id}"));
+            assert_eq!(w.items[0].is_removed, !on);
+            st.follow(id, on);
+            assert_eq!(fake_list("artists", &st).unwrap().iter().any(|r| r[0] == id), on);
+        }
     }
 
     #[test]
@@ -1164,7 +1219,7 @@ mod tests {
         let st = fake_account::State::default();
         let a = &fake::ALBUMS[1];
         for on in [false, true] {
-            let w = like_request("ada".into(), a.id, true, on, 42, "ab".into());
+            let w = like_request("ada".into(), a.id, "album", on, 42, "ab".into());
             assert_eq!(w.set, "collection");
             assert_eq!(w.items[0].uri, format!("spotify:album:{}", a.id));
             assert_eq!(w.items[0].is_removed, !on);

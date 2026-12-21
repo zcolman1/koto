@@ -56,7 +56,7 @@ fn offset(r: &Request<Incoming>) -> usize {
 
 fn song(id: usize) -> Value {
     json!({"type": "track", "item": {"id": id, "title": "Song", "version": "Live", "duration": 61, "streamReady": true,
-        "allowStreaming": id != 3, "artist": {"name": "Ann"}, "album": {"id": 9, "title": "Al", "cover": UUID}}})
+        "allowStreaming": id != 3, "artist": {"id": 8, "name": "Ann"}, "album": {"id": 9, "title": "Al", "cover": UUID}}})
 }
 
 #[tokio::test]
@@ -155,7 +155,7 @@ async fn lists_page_and_map() {
     assert_eq!(ids[249], ["249"]);
     let liked = library::list(&t, &s, "liked").await.unwrap();
     assert_eq!(liked.len(), 250);
-    assert_eq!(liked[1], ["1", "Song (Live)", "Ann", "Al", "61000", UUID, "1", "9"]);
+    assert_eq!(liked[1], ["1", "Song (Live)", "Ann", "Al", "61000", UUID, "1", "9", "8"]);
     assert_eq!(liked[3][6], "0", "not streamable");
     assert!(liked.iter().enumerate().all(|(i, r)| r[0] == i.to_string()), "the pages keep their order");
     assert_eq!(library::list(&t, &s, "albums").await.unwrap(), [["9", "Al", "Ann", UUID]]);
@@ -357,4 +357,24 @@ async fn writes_reject_invalid_ids_and_report_missing_scope() {
     assert_eq!(library::like(&t, &s, b"../42\x1f1").await.unwrap_err().0, ErrCode::BadRequest);
     assert_eq!(library::pl_edit(&t, &s, b"42\x1f7\x1f1").await.unwrap_err().0, ErrCode::BadRequest);
     assert_eq!(library::like(&t, &s, b"42\x1f1").await.unwrap_err(), (ErrCode::Refused, "write_scope".into()));
+}
+
+#[tokio::test]
+async fn follow_and_unfollow_artist() {
+    let base = serve(|r| async move {
+        if r.uri().path() == "/token" {
+            return token();
+        }
+        if r.method() == hyper::Method::POST {
+            assert_eq!(r.uri().path(), "/users/7/favorites/artists");
+            assert_eq!(form(r).await, [("artistId".into(), "8".into())]);
+        } else {
+            assert_eq!(r.method(), hyper::Method::DELETE);
+            assert_eq!(r.uri().path(), "/users/7/favorites/artists/8");
+        }
+        answer(200, json!({}))
+    }).await;
+    let (t, s, _) = signed_in("follow", &base);
+    library::follow(&t, &s, b"8\x1f1").await.unwrap();
+    library::follow(&t, &s, b"8\x1f0").await.unwrap();
 }

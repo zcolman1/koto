@@ -23,6 +23,8 @@ pub struct State {
     free: AtomicBool,
     /// The liked songs' ids, newest first, once a LIKE has changed them (None: fake::LIKED).
     liked: Mutex<Option<Vec<String>>>,
+    /// Followed artists, newest first (None: The Signals).
+    followed: Mutex<Option<Vec<String>>>,
     /// Saved albums, newest first (None: all the canned albums).
     albums: Mutex<Option<Vec<&'static fake::Album>>>,
     /// The songs of the playlists a PL_EDIT has changed or a PL_CREATE made, by playlist id.
@@ -58,6 +60,19 @@ fn signed_in(ctx: &Ctx) -> Account {
 impl State {
     pub fn failing(&self, key: &str) -> bool {
         self.fail.lock().unwrap().contains(key)
+    }
+
+    pub fn followed(&self) -> Vec<String> {
+        self.followed.lock().unwrap().clone().unwrap_or_else(|| vec![fake::ARTISTS[1].0.into()])
+    }
+
+    pub fn follow(&self, id: &str, on: bool) {
+        let mut saved = self.followed.lock().unwrap();
+        let ids = saved.get_or_insert_with(|| vec![fake::ARTISTS[1].0.into()]);
+        ids.retain(|a| a != id);
+        if on {
+            ids.insert(0, id.into());
+        }
     }
 
     pub fn liked(&self) -> Vec<String> {

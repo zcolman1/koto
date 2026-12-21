@@ -145,9 +145,10 @@ static void rebind(view_t *v) {
 
 /* ---- Playlists --------------------------------------------------------------------------------- */
 
-static enum { PL_PLAYLISTS, PL_MIXES, PL_RECENT } pl_kind;
+static enum { PL_PLAYLISTS, PL_MIXES, PL_RECENT, PL_ARTISTS } pl_kind;
 
 static const char *pl_list(void) {
+	if (pl_kind == PL_ARTISTS) return "artists";
 	return pl_kind == PL_RECENT ? "recent" : pl_kind == PL_MIXES ? "mixes" : "playlists";
 }
 
@@ -160,13 +161,15 @@ static void pl_refresh(void) {
 	size_t n;
 	ui_sp_list_t st = read_list(pl_key(), &it, &n);
 	set_status(&pl, st);
+	/* TR: Empty followed artists list. */
+	if (pl_kind == PL_ARTISTS && st == UI_SP_READY && !n) show_line(&pl, tr("No artists yet"), false);
 	if (pl_kind == PL_RECENT && st == UI_SP_READY && !n) show_line(&pl, tr("No recent music"), false);
 	set_count(&pl, st == UI_SP_READY ? n : 0);
 }
 
 static const char *recent_kind(const ui_sp_item_t *item) {
 	if (strncmp(item->id, "album:", 6) == 0) return tr("Album");
-	if (strncmp(item->id, "artist:", 7) == 0) return tr("Artist · Top songs");
+	if (strncmp(item->id, "artist:", 7) == 0) return tr("Artist");
 	return tr("Playlist");
 }
 
@@ -206,12 +209,12 @@ static void item_action(lv_event_t *e, sp_service_t svc, const char *list_key, c
 	if (strcmp(list_key, "recent") == 0 && !readable_title(name)) name = recent_kind(&it[index]);
 	snprintf(title, sizeof title, "%s", name);
 	if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
-		if (strncmp(it[index].id, "artist:", 7)) queue_sheet(key, title);
+		if (strcmp(list_key, "artists") && strncmp(it[index].id, "artist:", 7)) queue_sheet(key, title);
 	} else sp_list_open(key, cover, title);
 }
 
 static void pl_tap(lv_event_t *e) {
-	const char *prefix = pl_kind == PL_RECENT ? "" : pl_kind == PL_MIXES ? "mix:" : "playlist:";
+	const char *prefix = pl_kind == PL_ARTISTS ? "artist:" : pl_kind == PL_RECENT ? "" : pl_kind == PL_MIXES ? "mix:" : "playlist:";
 	item_action(e, pl.svc, pl_list(), prefix, vlist_index_of(lv_event_get_current_target(e)));
 }
 
@@ -231,6 +234,8 @@ static void pl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 		return;
 	}
 	lib_album_t a = album_of(&it[i]);
+	rows_art_circle(lv_obj_get_child(row, 0), pl_kind == PL_ARTISTS || !strncmp(it[i].id, "artist:", 7));
+	if (pl_kind == PL_ARTISTS) snprintf(a.artist, sizeof a.artist, "%s", tr("Artist"));
 	if (pl_kind == PL_RECENT) {
 		const char *kind = recent_kind(&it[i]);
 		if (readable_title(a.title)) snprintf(a.artist, sizeof a.artist, "%s", kind);
@@ -241,10 +246,10 @@ static void pl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 }
 
 static void pl_show(intptr_t arg, int32_t scroll_y) {
-	pl_kind = arg == SP_ARG_RECENT ? PL_RECENT : arg >= SP_ARG_MIXES ? PL_MIXES : PL_PLAYLISTS;
-	pl.svc = pl_kind == PL_RECENT ? SVC_SPOTIFY : pl_kind == PL_MIXES ? arg - SP_ARG_MIXES : arg;
+	pl_kind = arg >= SP_ARG_ARTISTS ? PL_ARTISTS : arg == SP_ARG_RECENT ? PL_RECENT : arg >= SP_ARG_MIXES ? PL_MIXES : PL_PLAYLISTS;
+	pl.svc = arg % SVC_COUNT;
 	const char *mixes = pl.svc == SVC_SPOTIFY ? tr("Made For You") : tr("Mixes & Radio");
-	rows_header_title(pl.header, pl_kind == PL_RECENT ? tr("Recently Played") : pl_kind == PL_MIXES ? mixes : tr("Playlists"));
+	rows_header_title(pl.header, pl_kind == PL_ARTISTS ? tr("Artists") : pl_kind == PL_RECENT ? tr("Recently Played") : pl_kind == PL_MIXES ? mixes : tr("Playlists"));
 	sp_family_show(pl.svc);
 	pl.shown = (size_t)-1;
 	pl_refresh();
@@ -427,10 +432,14 @@ typedef struct {
 	view_t v;
 	char key[KEY_CAP], cover[17], title[128];
 	lv_obj_t *mosaic, *name_label, *meta, *play, *shuffle, *save, *more;
-	bool saved;
+	lv_obj_t *portrait, *follow, *byline;
+	bool saved, artist;
+	size_t skip; /* @profile belongs in the header */
+	char artist_key[KEY_CAP], artist_name[128];
 } tlist_t;
 
 static tlist_t tls[2];
+#define FOLLOW_H 40 /* the Follow pill; its touch area reaches a button's height */
 static const screen_id_t tl_ids[2] = {SCR_SP_LIST, SCR_SP_LIST2};
 
 #define LIST_STATE_CAP (KEY_CAP + 1 + sizeof tls[0].cover + 1 + sizeof tls[0].title)
@@ -522,7 +531,12 @@ static void tl_on_more(lv_event_t *e) {
 static void tl_on_save(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
 	const ui_actions_t *a = ui_actions();
-	if (a && a->sp_save_album && !strncmp(t->key, "album:", 6)) a->sp_save_album(t->key + 6, !t->saved);
+	if (a && a->sp_save) a->sp_save(t->key, !t->saved);
+}
+
+static void tl_artist(lv_event_t *e) {
+	tlist_t *t = lv_event_get_user_data(e);
+	if (t->artist_key[0]) sp_list_open(t->artist_key, "", t->artist_name);
 }
 
 static void tl_tap(lv_event_t *e) {
@@ -530,11 +544,14 @@ static void tl_tap(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	const ui_sp_item_t *it;
 	size_t n;
-	if (read_list(t->key, &it, &n) == UI_SP_READY && i < n && it[i].playable) tl_play(t, i, 0); /* unplayable: nothing */
+	i += t->skip;
+	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
+	if (t->artist && strchr(it[i].id, ':')) sp_list_open(svc_key(t->v.svc, it[i].id), it[i].cover, it[i].title);
+	else if (it[i].playable) tl_play(t, i, 0);
 }
 
 /* The rows a song's hold sheet can have, in their order. */
-typedef enum { HOLD_LIKE, HOLD_ADD, HOLD_REMOVE, HOLD_RADIO, HOLD_NEXT, HOLD_QUEUE, HOLD_ALBUM, HOLD_COUNT } hold_row_t;
+typedef enum { HOLD_LIKE, HOLD_ADD, HOLD_REMOVE, HOLD_RADIO, HOLD_NEXT, HOLD_QUEUE, HOLD_ALBUM, HOLD_ARTIST, HOLD_COUNT } hold_row_t;
 
 /* The song a row's hold sheet is about, kept from its opening: the list may change while it is up. rows: the
  * sheet's, in order (Liked Songs only once they are in, for a song that is in them (liked) or not; Remove for a
@@ -543,6 +560,7 @@ static struct {
 	char id[sizeof ((ui_sp_item_t *)0)->id], title[128], pl[sizeof ((ui_sp_item_t *)0)->id];
 	sp_service_t svc;
 	bool liked;
+	char artist_key[KEY_CAP], artist[160];
 	char album_key[KEY_CAP], album[128], cover[17];
 	sp_meta_t track;
 	hold_row_t rows[HOLD_COUNT];
@@ -583,6 +601,7 @@ static void tl_hold_chosen(void *ud, int choice) {
 	case HOLD_QUEUE:
 		if (a && a->sp_queue) a->sp_queue(&held.track, held.rows[choice] == HOLD_NEXT);
 		break;
+	case HOLD_ARTIST: sp_list_open(held.artist_key, "", held.artist); break;
 	case HOLD_ALBUM: sp_list_open(held.album_key, held.cover, held.album); break;
 	case HOLD_COUNT: break;
 	case HOLD_RADIO: sp_radio_open(held.id, held.title, false); break;
@@ -595,8 +614,18 @@ static void tl_hold(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	const ui_sp_item_t *it;
 	size_t n;
+	i += t->skip;
 	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
+	if (t->artist && (it[i].id[0] == '@' || strchr(it[i].id, ':'))) {
+		if (!strncmp(it[i].id, "album:", 6)) queue_sheet(svc_key(t->v.svc, it[i].id), it[i].title);
+		return;
+	}
 	held.svc = t->v.svc;
+	held.artist_key[0] = '\0';
+	if (it[i].artist_id[0]) {
+		snprintf(held.artist_key, sizeof held.artist_key, "%sartist:%s", held.svc == SVC_TIDAL ? "tidal:" : "", it[i].artist_id);
+		snprintf(held.artist, sizeof held.artist, "%s", it[i].sub);
+	}
 	held.album_key[0] = '\0';
 	if (it[i].album_id[0]) {
 		snprintf(held.album_key, sizeof held.album_key, "%salbum:%s", held.svc == SVC_TIDAL ? "tidal:" : "", it[i].album_id);
@@ -642,22 +671,62 @@ static void tl_hold(lv_event_t *e) {
 		options[held.n] = tr("Go to album");
 		held.rows[held.n++] = HOLD_ALBUM;
 	}
+	if (held.artist_key[0] && strcmp(held.artist_key, t->key)) {
+		options[held.n] = tr("Go to artist");
+		held.rows[held.n++] = HOLD_ARTIST;
+	}
 	sheet_open(held.title, options, held.n, tl_hold_chosen, NULL);
 }
 
 static lv_obj_t *tl_make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(NULL, parent);
+	lv_obj_t *heading = kit_label(r, type_title, ROLE_TEXT, 480 - 2 * KIT_MARGIN);
+	lv_obj_align(heading, LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
 	lv_obj_add_event_cb(r, tl_tap, LV_EVENT_SHORT_CLICKED, ud);
 	lv_obj_add_event_cb(r, tl_hold, LV_EVENT_LONG_PRESSED, ud); /* as rows_on_long_press, with the copy */
 	return r;
 }
 
+static const char *section_title(const char *tag) {
+	/* TR: An artist's most popular songs. */
+	if (!strcmp(tag, "@popular")) return tr("Popular");
+	/* TR: An artist's singles and short releases. */
+	if (!strcmp(tag, "@singles")) return tr("Singles & EPs");
+	/* TR: Albums collecting previously released songs. */
+	if (!strcmp(tag, "@compilations")) return tr("Compilations");
+	/* TR: Other releases featuring this artist. */
+	if (!strcmp(tag, "@appears")) return tr("Appears on");
+	/* TR: Similar artists. */
+	if (!strcmp(tag, "@related")) return tr("Fans also like");
+	return tr("Albums");
+}
+
 static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 	tlist_t *t = ud;
+	i += t->skip;
 	const ui_sp_item_t *it;
 	size_t n;
 	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) {
 		rows_clear(row);
+		return;
+	}
+	bool heading = t->artist && it[i].id[0] == '@';
+	lv_obj_t *label = lv_obj_get_child(row, -1);
+	lv_obj_set_flag(label, LV_OBJ_FLAG_HIDDEN, !heading);
+	for (int k = 0; k < (int)lv_obj_get_child_count(row) - 1; k++)
+		lv_obj_set_flag(lv_obj_get_child(row, k), LV_OBJ_FLAG_HIDDEN, heading);
+	lv_obj_set_flag(row, LV_OBJ_FLAG_CLICKABLE, !heading);
+	if (heading) {
+		kit_label_set(label, section_title(it[i].id));
+		return;
+	}
+	bool related = !strncmp(it[i].id, "artist:", 7);
+	rows_art_circle(lv_obj_get_child(row, 0), related);
+	if (t->artist && strchr(it[i].id, ':')) {
+		lib_album_t a = album_of(&it[i]);
+		rows_art_bind(lv_obj_get_child(row, 0), &a);
+		rows_bind(row, NULL, a.title, ROLE_TEXT, related ? tr("Artist") : a.artist, "");
+		want_cover(a.cover);
 		return;
 	}
 	char path[64], dur[24];
@@ -679,28 +748,55 @@ static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
 	const char *own;
 	sp_key_service(t->key, &own);
-	bool liked = strcmp(own, "liked") == 0;
+	bool ready = st == UI_SP_READY && n;
+	bool buttons = ready;
 	char meta[96] = "";
-	if (st == UI_SP_READY) snprintf(meta, sizeof meta, trn("%zu song", "%zu songs", (long)n), n);
-	if (liked) {
-		mosaic_heart(t->mosaic);
-	} else {
-		lib_album_t a = {0};
-		if (t->cover[0]) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
-		else if (st == UI_SP_READY && n) a = album_of(&it[0]);
-		want_cover(a.cover);
-		mosaic_bind(t->mosaic, &a, a.cover[0] ? 1 : 0);
+	if (ready) snprintf(meta, sizeof meta, trn("%zu song", "%zu songs", (long)n), n);
+	lib_album_t a = {0};
+	t->artist_key[0] = '\0';
+	t->skip = t->artist && ready && !strcmp(it[0].id, "@profile");
+	if (t->artist) {
+		buttons = false;
+		for (size_t i = 0; ready && i < n; i++) buttons |= it[i].playable;
+		if (t->skip && it[0].title[0]) {
+			snprintf(t->title, sizeof t->title, "%s", it[0].title);
+			rows_header_title(t->v.header, t->title);
+		}
+	} else if (ready && !strncmp(own, "album:", 6) && it[0].artist_id[0]) {
+		snprintf(t->artist_key, sizeof t->artist_key, "%sartist:%s", t->v.svc == SVC_TIDAL ? "tidal:" : "", it[0].artist_id);
+		snprintf(t->artist_name, sizeof t->artist_name, "%.127s", it[0].sub);
 	}
-	mosaic_header_name(t->name_label, t->meta, t->title);
-	lv_label_set_text(t->meta, meta);
-	bool buttons = st == UI_SP_READY && n > 0;
-
-	/* Spotify alone saves albums. */
+	if (ready) a = album_of(it);
+	if (t->cover[0] && (!t->artist || !a.cover[0])) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
+	lv_obj_set_flag(t->mosaic, LV_OBJ_FLAG_HIDDEN, t->artist);
+	lv_obj_set_flag(t->portrait, LV_OBJ_FLAG_HIDDEN, !t->artist);
+	if (!strcmp(own, "liked")) mosaic_heart(t->mosaic);
+	else {
+		want_cover(a.cover);
+		if (t->artist) rows_art_bind(t->portrait, &a);
+		else mosaic_bind(t->mosaic, &a, a.cover[0] ? 1 : 0);
+	}
+	int y = mosaic_header_name(t->name_label, t->meta, t->title);
+	lv_obj_set_flag(t->meta, LV_OBJ_FLAG_HIDDEN, t->artist);
+	lv_obj_set_flag(t->byline, LV_OBJ_FLAG_HIDDEN, !t->artist_key[0]);
+	if (t->artist) lv_obj_set_y(t->follow, y + 6);
+	if (t->artist_key[0]) {
+		lv_obj_set_y(t->byline, y);
+		kit_label_set(t->byline, t->artist_name);
+		lv_obj_set_y(t->meta, y + lv_font_get_line_height(type_secondary) + 4);
+	}
+	kit_label_set(t->meta, meta);
 	const ui_actions_t *act = ui_actions();
-	ui_sp_like_t saved = buttons && !strncmp(t->key, "album:", 6) && act && act->sp_saved ?
-		act->sp_saved(t->key + 6) : UI_SP_LIKE_NONE;
-	bool show_save = saved != UI_SP_LIKE_NONE;
+	bool collection = t->artist || !strncmp(t->key, "album:", 6);
+	ui_sp_like_t saved = ready && collection && act && act->sp_saved ? act->sp_saved(t->key) : UI_SP_LIKE_NONE;
+	bool show_save = !t->artist && saved != UI_SP_LIKE_NONE;
 	lv_obj_set_flag(t->save, LV_OBJ_FLAG_HIDDEN, !show_save);
+	lv_obj_set_flag(t->follow, LV_OBJ_FLAG_HIDDEN, !t->artist || saved == UI_SP_LIKE_NONE);
+	if (t->artist && saved != UI_SP_LIKE_NONE) {
+		t->saved = saved == UI_SP_LIKE_YES;
+		/* TR: Artist button. Tap Following to stop following. */
+		kit_label_set(kit_button_label(t->follow), t->saved ? tr("Following") : tr("Follow"));
+	}
 	if (show_save) {
 		t->saved = saved == UI_SP_LIKE_YES;
 		lv_obj_t *icon = lv_obj_get_child(t->save, 0);
@@ -722,7 +818,7 @@ static void tl_refresh(tlist_t *t) {
 	ui_sp_list_t st = read_list(t->key, &it, &n);
 	set_status(&t->v, st);
 	tl_bind_header(t, st, it, n);
-	set_count(&t->v, st == UI_SP_READY ? n : 0);
+	set_count(&t->v, st == UI_SP_READY ? n - t->skip : 0);
 }
 
 /* Shown, and not showing a failure (only its tap asks again). */
@@ -737,15 +833,16 @@ static void tl_show(tlist_t *t, int32_t scroll_y) {
 	bool more = !strncmp(rest, "album:", 6) || !strncmp(rest, "playlist:", 9) || !strncmp(rest, "mix:", 4);
 	lv_obj_set_flag(t->more, LV_OBJ_FLAG_HIDDEN, !more);
 	nav_header_set_right(t->v.header, more ? KIT_BAR_TARGET : 0);
+	t->artist = !strncmp(rest, "artist:", 7);
 	bool spotify = t->v.svc == SVC_SPOTIFY;
 	style_pressable(t->play, spotify ? ROLE_SPOTIFY : ROLE_CTL_FILL, spotify ? ROLE_SPOTIFY_PRESSED : ROLE_CTL_PRESSED);
 	for (int i = 0; i < 2; i++)
 		style_apply(lv_obj_get_child(t->play, i), PROP_TEXT, spotify ? ROLE_BLACK : ROLE_ON_CTL, 0);
 	rows_header_title(t->v.header, t->title);
-	if (!strncmp(t->key, "album:", 6)) {
+	if (t->artist || !strncmp(t->key, "album:", 6)) {
 		const ui_sp_item_t *it;
 		size_t n;
-		read_list("albums", &it, &n);
+		read_list(t->artist ? svc_key(t->v.svc, "artists") : "albums", &it, &n);
 	}
 	t->v.shown = (size_t)-1;
 	tl_refresh(t);
@@ -816,10 +913,36 @@ static void tl_create(int k) {
 	vlist_set_fastscroll(v->list, NULL, NULL);
 	nav_header_track(v->header, vlist_scroller(v->list));
 	lv_obj_t *h = vlist_header(v->list);
+	t->portrait = rows_art_create(h, MOSAIC_SIZE);
+	rows_art_circle(t->portrait, true);
+	lv_obj_set_pos(t->portrait, KIT_MARGIN, MOSAIC_TOP);
 	t->mosaic = mosaic_create(h);
 	lv_obj_set_pos(t->mosaic, KIT_MARGIN, MOSAIC_TOP);
 	t->name_label = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
 	t->meta = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
+	t->byline = mosaic_header_label(h, type_secondary, ROLE_TEXT, MOSAIC_TOP, 1);
+	lv_obj_add_flag(t->byline, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_ext_click_area(t->byline, 12);
+	lv_obj_add_event_cb(t->byline, tl_artist, LV_EVENT_SHORT_CLICKED, t);
+	/* Spotify's Follow: a slim outlined pill as wide as its word, under the name (placed at bind). A press dims it. */
+	t->follow = lv_obj_create(h);
+	lv_obj_remove_style_all(t->follow);
+	lv_obj_set_pos(t->follow, MOSAIC_TEXT_X, MOSAIC_TOP);
+	lv_obj_set_size(t->follow, LV_SIZE_CONTENT, FOLLOW_H);
+	lv_obj_set_style_pad_hor(t->follow, 20, 0);
+	lv_obj_set_style_radius(t->follow, LV_RADIUS_CIRCLE, 0);
+	style_apply(t->follow, PROP_BORDER, ROLE_TEXT_DIM, 0);
+	lv_obj_set_style_border_width(t->follow, 1, 0);
+	lv_obj_set_style_opa(t->follow, LV_OPA_60, LV_STATE_PRESSED);
+	lv_obj_remove_flag(t->follow, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(t->follow, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_ext_click_area(t->follow, (KIT_BUTTON_H - FOLLOW_H) / 2);
+	lv_obj_add_event_cb(t->follow, tl_on_save, LV_EVENT_CLICKED, t);
+	lv_obj_t *follow = lv_label_create(t->follow); /* kit_button_label: the last child */
+	style_text(follow, type_secondary, ROLE_TEXT);
+	/* TR: Follow this artist on the streaming service. */
+	lv_label_set_text(follow, tr("Follow"));
+	lv_obj_align(follow, LV_ALIGN_LEFT_MID, 0, 0);
 	t->play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, MOSAIC_BUTTONS_Y, MOSAIC_BUTTON_W, tl_on_play, t);
 	t->shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, MOSAIC_BUTTONS_Y,
 		MOSAIC_BUTTON_W, tl_on_shuffle, t);

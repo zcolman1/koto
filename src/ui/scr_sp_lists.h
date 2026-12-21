@@ -10,6 +10,7 @@
  * and "<n> songs · <owner>"; SP_ARG_MIXES + service: Made For You or Mixes & Radio in the same rows), SCR_SP_ALBUMS (the Albums grid) and SCR_SP_LIST (a track list under a Play and
  * Shuffle header; two copies, SCR_SP_LIST and SCR_SP_LIST2, so that a list opened from a list slides over it). Each shows "Loading..." until its list arrives and "Couldn't load. Tap to retry" if it fails. */
 #define SP_ARG_MIXES SVC_COUNT
+#define SP_ARG_ARTISTS (3 * SVC_COUNT)
 #define SP_ARG_RECENT (2 * SVC_COUNT) /* Spotify only, each row carries a complete list key */
 void sp_lists_create(void);
 /* ui_spotify_changed: the shown one reads its list again (the others read on show). */

@@ -617,6 +617,7 @@ static struct {
 	sp_service_t svc;
 	char path[sizeof np.path], title[sizeof np.title_text];
 	ui_sp_item_t album;
+	int artist_row;
 } stream_song;
 
 static void on_stream_chosen(void *ud, int choice) {
@@ -626,6 +627,10 @@ static void on_stream_chosen(void *ud, int choice) {
 		sp_pladd_open(stream_song.path);
 	} else if (choice == 1 && stream_song.svc == SVC_SPOTIFY) {
 		sp_radio_open(stream_song.path + strlen(sp_track_prefix(stream_song.svc)), stream_song.title, true);
+	} else if (choice >= 0 && choice == stream_song.artist_row) {
+		char key[64];
+		snprintf(key, sizeof key, "%sartist:%s", stream_song.svc == SVC_TIDAL ? "tidal:" : "", stream_song.album.artist_id);
+		sp_list_jump(key, "", stream_song.album.sub);
 	} else if (choice >= 0 && stream_song.album.id[0]) {
 		char key[64];
 		snprintf(key, sizeof key, "%salbum:%s", stream_song.svc == SVC_TIDAL ? "tidal:" : "", stream_song.album.id);
@@ -642,11 +647,18 @@ static void on_lines_hold(lv_event_t *e) {
 		stream_song.svc = sp_service_of(np.path);
 		snprintf(stream_song.path, sizeof stream_song.path, "%s", np.path);
 		snprintf(stream_song.title, sizeof stream_song.title, "%s", np.title_text);
-		const char *options[3] = {tr("Add to playlist")};
+		const char *options[4] = {tr("Add to playlist")};
 		size_t n = 1;
 		if (stream_song.svc == SVC_SPOTIFY) options[n++] = tr("Go to song radio");
 		stream_song.album.id[0] = '\0';
-		if (a && a->sp_track_album && a->sp_track_album(np.path, &stream_song.album)) options[n++] = tr("Go to album");
+		stream_song.artist_row = -1;
+		if (a && a->sp_track_place && a->sp_track_place(np.path, &stream_song.album)) {
+			if (stream_song.album.id[0]) options[n++] = tr("Go to album");
+			if (stream_song.album.artist_id[0]) {
+				stream_song.artist_row = (int)n;
+				options[n++] = tr("Go to artist");
+			}
+		}
 		sheet_open(np.title_text, options, n, on_stream_chosen, NULL);
 		return;
 	}

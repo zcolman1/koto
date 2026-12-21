@@ -267,6 +267,7 @@ typedef struct art {
 	uint32_t bg_rgb; /* or this colour (0xRRGGBB, as shown: night-tinted already), when not 0 (rows_art_set_bg_rgb) */
 	uint32_t baked; /* the colour the corners were blended with, or NO_RGB */
 	int warmth;     /* the night tint the pixels have (nighttint_warmth) */
+	bool circle;
 	uint8_t corners; /* the corners rounded: bit 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right */
 	char cover[17]; /* the cover key shown (or last shown before release); "" for a fill */
 	uint32_t fill;  /* the fill colour, when cover is "" */
@@ -334,6 +335,13 @@ static void art_round(art_t *a) {
 	uint32_t bg = art_bg(a);
 	uint16_t v = a->bg_rgb ? rgb565(a->bg_rgb) : nighttint_px(bg); /* a backdrop's colour is tinted already */
 	int size = (int)a->dsc.header.w, r = radius_of(size);
+	if (a->circle) {
+		pxscale_round_565(a->px, size, size / 2, v, v);
+		a->raw_r = 0;
+		a->baked = bg;
+		a->warmth = nighttint_warmth();
+		return;
+	}
 	if (r > size / 2) r = size / 2; /* pxscale_round_565 holds the radius to this too */
 	uint16_t keep[4][KIT_R_COVER_L * KIT_R_COVER_L];
 	for (int c = 0; c < 4; c++)
@@ -434,7 +442,7 @@ static bool can_solid(const art_t *a) {
 }
 
 static void art_show_solid(lv_obj_t *img, art_t *a, uint32_t color) {
-	int shown = (int)a->dsc.header.w, r = radius_of(shown);
+	int shown = (int)a->dsc.header.w, r = a->circle ? shown / 2 : radius_of(shown);
 	if (r > shown / 2) r = shown / 2;
 	a->cover[0] = '\0';
 	a->fill = color;
@@ -515,6 +523,15 @@ lv_obj_t *rows_art_create_capped(lv_obj_t *parent, int size, int cap) {
 
 lv_obj_t *rows_art_create(lv_obj_t *parent, int size) {
 	return rows_art_create_capped(parent, size, size);
+}
+
+void rows_art_circle(lv_obj_t *art, bool circle) {
+	art_t *d = lv_obj_get_user_data(art);
+	if (!d || d->circle == circle) return;
+	d->circle = circle;
+	d->cover[0] = '\0';
+	d->baked = NO_RGB;
+	if (d->solid) lv_obj_set_style_radius(art, circle ? LV_RADIUS_CIRCLE : radius_of(d->dsc.header.w), 0);
 }
 
 void rows_art_set_bg(lv_obj_t *art, role_t bg) {

@@ -81,16 +81,16 @@ typedef struct {
 	bool again;       /* the song was in already: a failure of this add leaves it in */
 } added_t;
 
-/* A save or removal until a newer LIST albums arrives. A second tap changes the target of the write in flight. */
+/* A save or removal until a newer LIST albums or artists arrives. A second tap changes the target of the write in flight. */
 typedef struct {
-	char id[ID_LEN + 1];
-	bool wanted;
+	char id[KEY_MAX]; /* full album or artist key */
+	bool wanted, artist;
 	uint64_t answered; /* 0 while out */
 } save_t;
 
-/* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_SAVE_ALBUM likewise; PK_EDIT: a
+/* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_SAVE: save or follow, its key the flag and list key; PK_EDIT: a
  * PL_EDIT, its key "1<playlist id>" (added) or "0..."; PK_CREATE: a PL_CREATE, its key the song's id. */
-typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_SAVE_ALBUM, PK_EDIT, PK_CREATE, PK_OTHER } pend_kind_t;
+typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_SAVE, PK_EDIT, PK_CREATE, PK_OTHER } pend_kind_t;
 typedef struct {
 	uint32_t id;
 	pend_kind_t kind;
@@ -492,29 +492,32 @@ static void list_fill(svc_t *sp, list_t *l, const uint8_t *p, size_t len) {
 		l->state = UI_SP_FAILED;
 		return;
 	}
-	bool tracks = is_track_list(l->key), albums = strcmp(l->key, "albums") == 0 || strcmp(l->key, "mixes") == 0 || strcmp(l->key, "recent") == 0;
+	bool tracks = is_track_list(l->key), albums = strcmp(l->key, "artists") == 0 || strcmp(l->key, "albums") == 0 || strcmp(l->key, "mixes") == 0 || strcmp(l->key, "recent") == 0;
 	size_t n = 0;
 	q = p;
 	left = len;
 	while (n < count && sp_next_record(&q, &left, &rec, &rec_len)) {
-		const char *s[8];
-		size_t sl[8];
-		size_t nf = sp_fields(rec, rec_len, s, sl, 8);
+		const char *s[9];
+		size_t sl[9];
+		size_t nf = sp_fields(rec, rec_len, s, sl, 9);
 		ui_sp_item_t *it = &items[n];
 		char b[128], c[128];
 		if (nf < 2 || sl[0] == 0 || sl[0] >= sizeof it->id) continue;
 		memcpy(it->id, s[0], sl[0]);
 		copy_text(it->title, sizeof it->title, s[1], sl[1]);
 		size_t cov = 0; /* the field holding the image id */
-		it->playable = true;
-		if (tracks) { /* id, title, artist, album, duration_ms, cover, playable, album id */
+		/* Artist pages mix ordinary songs with headings, a portrait and links to other lists. */
+		bool link = !strncmp(l->key, "artist:", 7) && (it->id[0] == '@' || strchr(it->id, ':'));
+		it->playable = !link;
+		if (tracks && !link) { /* id, title, artist, album, duration_ms, cover, playable, album id */
 			field_text(s, sl, nf, 2, it->sub, sizeof it->sub);
 			field_text(s, sl, nf, 3, it->album, sizeof it->album);
 			it->duration_ms = strtoull(field_text(s, sl, nf, 4, c, sizeof c), NULL, 10);
 			cov = 5;
 			if (nf > 7 && track_id_valid(sp, s[7], sl[7])) field_text(s, sl, nf, 7, it->album_id, sizeof it->album_id);
+			if (nf > 8 && track_id_valid(sp, s[8], sl[8])) field_text(s, sl, nf, 8, it->artist_id, sizeof it->artist_id);
 			it->playable = nf > 6 && sl[6] == 1 && s[6][0] == '1';
-		} else if (albums) { /* and mixes: id, title, artist (a mix's line), cover */
+		} else if (albums || link) { /* and mixes: id, title, artist (a mix's line), cover */
 			field_text(s, sl, nf, 2, it->sub, sizeof it->sub);
 			cov = 3;
 		} else { /* playlists: id, name, count, owner, cover, editable ("1") */
@@ -550,6 +553,7 @@ static void meta_from_item(const svc_t *sp, sp_meta_t *m, const ui_sp_item_t *it
 	snprintf(m->title, sizeof m->title, "%s", it->title);
 	copy_text(m->artist, sizeof m->artist, it->sub, strlen(it->sub)); /* a track list's sub is its artist */
 	snprintf(m->album, sizeof m->album, "%s", it->album);
+	snprintf(m->artist_id, sizeof m->artist_id, "%s", it->artist_id);
 	snprintf(m->album_id, sizeof m->album_id, "%s", it->album_id);
 	m->duration_ms = it->duration_ms;
 	snprintf(m->cover, sizeof m->cover, "%s", cover_id);
@@ -714,7 +718,17 @@ static void list_clock_retry(svc_t *sp, list_t *l) {
 	queue_loaded(sp, l);
 }
 
-static void album_failed(bool on) {
+static void save_failed(bool artist, bool on) {
+	if (artist) {
+		if (on) {
+			/* TR: The streaming service refused a follow request. */
+			ui_toast(tr("Couldn't follow the artist"));
+		} else {
+			/* TR: The streaming service refused an unfollow request. */
+			ui_toast(tr("Couldn't unfollow the artist"));
+		}
+		return;
+	}
 	if (on) {
 		/* TR: Spotify could not add an album to the library. */
 		ui_toast(tr("Couldn't save the album"));
@@ -724,17 +738,17 @@ static void album_failed(bool on) {
 	}
 }
 
-static save_t *album_save(svc_t *sp, const char *id) {
+static save_t *save_find(svc_t *sp, const char *id) {
 	for (size_t i = 0; i < MAX_PENDING; i++)
 		if (!strcmp(sp->saves[i].id, id)) return &sp->saves[i];
 	return NULL;
 }
 
 /* A reply to an older read may follow the write. Keep the override and ask again in that case. */
-static void albums_read(svc_t *sp, list_t *l) {
+static void saved_read(svc_t *sp, list_t *l) {
 	for (size_t i = 0; i < MAX_PENDING; i++) {
 		save_t *a = &sp->saves[i];
-		if (!a->id[0] || !a->answered) continue;
+		if (!a->id[0] || !a->answered || a->artist != (strcmp(l->key, "artists") == 0)) continue;
 		if (a->answered < l->asked_seq) a->id[0] = '\0';
 		else l->fetched_ms = 0;
 	}
@@ -822,7 +836,7 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 		l->refreshing = false;
 		if (ok) {
 			list_fill(sp, l, f->payload, f->len);
-			if (!strcmp(l->key, "albums") && l->state == UI_SP_READY) albums_read(sp, l);
+			if ((!strcmp(l->key, "albums") || !strcmp(l->key, "artists")) && l->state == UI_SP_READY) saved_read(sp, l);
 			if (!strncmp(l->key, "playlist:", 9)) added_read(sp, l->key + 9, l->asked_seq);
 			l->used = ++sp->list_use;
 			lists_trim(sp, l);
@@ -878,27 +892,28 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 			LOG("%s failed: %s\n", on ? "like" : "unlike", code);
 		}
 		notify();
-	} else if (r.kind == PK_SAVE_ALBUM) {
+	} else if (r.kind == PK_SAVE) {
 		bool on = r.key[0] == '1';
-		save_t *a = album_save(sp, r.key + 1);
+		save_t *a = save_find(sp, r.key + 1);
 		if (!a) return;
 		bool again = ok && a->wanted != on;
 		a->answered = ++sp->seq;
-		list_t *l = list_find(sp, "albums");
+		list_t *l = list_find(sp, a->artist ? "artists" : "albums");
 		if (l) l->fetched_ms = 0;
 		if (again) {
-			spotify_ui_save_album(r.key + 1, !on);
+			spotify_ui_save(r.key + 1, !on);
 		} else if (ok) {
-			if (on) {
+			if (!a->artist && on) {
 				/* TR: Added to Spotify's saved albums. */
 				ui_toast(tr("Album saved"));
-			} else {
+			} else if (!a->artist) {
 				/* TR: Removed from Spotify's saved albums. */
 				ui_toast(tr("Album removed"));
 			}
 		} else {
 			a->wanted = !on;
-			album_failed(on);
+			if (sp->d->id == SVC_TIDAL && !strcmp(msg, "write_scope")) ui_toast(tr("Sign in to TIDAL again to make changes"));
+			else save_failed(a->artist, on);
 		}
 		notify();
 	} else if (r.kind == PK_EDIT) {
@@ -1803,12 +1818,15 @@ ui_sp_like_t spotify_ui_liked(const char *path) {
 	return likes_has(sp, path + strlen(sp_track_prefix(sp->d->id))) ? UI_SP_LIKE_YES : UI_SP_LIKE_NO;
 }
 
-/* The album page asks for albums on entry. Refresh a stale copy after a write, never retry a failure on every bind. */
-ui_sp_like_t spotify_ui_saved(const char *id) {
-	svc_t *sp = &svcs[SVC_SPOTIFY];
-	list_t *l = list_find(sp, "albums");
+/* Saved albums and followed artists: the latest tap wins until a newer read arrives. */
+ui_sp_like_t spotify_ui_saved(const char *key) {
+	const char *own;
+	svc_t *sp = svc_of_key(key, &own);
+	bool artist = !strncmp(own, "artist:", 7);
+	const char *id = own + (artist ? 7 : 6);
+	list_t *l = list_find(sp, artist ? "artists" : "albums");
 	if (l && l->state == UI_SP_READY && sp_list_stale(l->fetched_ms, now_ms())) list_ask(sp, l);
-	save_t *a = album_save(sp, id);
+	save_t *a = save_find(sp, key);
 	if (a) return a->wanted ? UI_SP_LIKE_YES : UI_SP_LIKE_NO;
 	if (!l || l->state != UI_SP_READY) return UI_SP_LIKE_NONE;
 	for (size_t i = 0; i < l->n; i++)
@@ -1816,31 +1834,36 @@ ui_sp_like_t spotify_ui_saved(const char *id) {
 	return UI_SP_LIKE_NO;
 }
 
-void spotify_ui_save_album(const char *id, bool on) {
-	svc_t *sp = &svcs[SVC_SPOTIFY];
-	if (strlen(id) != ID_LEN) return;
-	save_t *a = album_save(sp, id);
+void spotify_ui_save(const char *key, bool on) {
+	const char *own;
+	svc_t *sp = svc_of_key(key, &own);
+	bool artist = !strncmp(own, "artist:", 7);
+	if (!artist && strncmp(key, "album:", 6)) return;
+	const char *id = own + (artist ? 7 : 6);
+	if (!track_id_valid(sp, id, strlen(id)) || strlen(key) + 1 >= KEY_MAX) return;
+	save_t *a = save_find(sp, key);
 	if (a && !a->answered) {
 		a->wanted = on;
 		notify();
 		return;
 	}
-	if (!a) a = album_save(sp, "");
+	if (!a) a = save_find(sp, "");
 	if (!a) {
 		ui_toast(tr("Busy"));
 		return;
 	}
 	sp->last_use_ms = now_ms();
-	char key[KEY_MAX];
-	snprintf(key, sizeof key, "%c%s", on ? '1' : '0', id);
+	char pending[KEY_MAX];
+	snprintf(pending, sizeof pending, "%c%s", on ? '1' : '0', key);
 	const char *f[2] = {id, on ? "1" : "0"};
-	if (helper_for_request(sp) && request(sp, SP_SAVE_ALBUM, f, 2, PK_SAVE_ALBUM, key)) {
-		snprintf(a->id, sizeof a->id, "%s", id);
+	if (helper_for_request(sp) && request(sp, artist ? SP_FOLLOW : SP_SAVE_ALBUM, f, 2, PK_SAVE, pending)) {
+		snprintf(a->id, sizeof a->id, "%s", key);
+		a->artist = artist;
 		a->wanted = on;
 		a->answered = 0;
 	} else {
 		a->wanted = !on;
-		album_failed(on);
+		save_failed(artist, on);
 	}
 	notify();
 }
@@ -1951,6 +1974,10 @@ static void list_label(svc_t *sp, const list_t *l, char *out, size_t cap) {
 		else snprintf(out, cap, "%s", tr("Song Radio"));
 		return;
 	}
+	if (!strncmp(l->key, "artist:", 7) && l->n) {
+		snprintf(out, cap, "%s", l->items[0].title);
+		return;
+	}
 	const list_t *recent = list_find(sp, "recent");
 	for (size_t i = 0; recent && i < recent->n; i++)
 		if (strcmp(recent->items[i].id, l->key) == 0) {
@@ -1970,12 +1997,14 @@ static void list_label(svc_t *sp, const list_t *l, char *out, size_t cap) {
 }
 
 /* Now Playing's title hold, even after the list it played from has gone. */
-bool spotify_ui_track_album(const char *path, ui_sp_item_t *out) {
+bool spotify_ui_track_place(const char *path, ui_sp_item_t *out) {
 	svc_t *sp = svc_of(path);
 	const sp_meta_t *m = sp ? meta_find(sp, path) : NULL;
-	if (!m || !track_id_valid(sp, m->album_id, strlen(m->album_id))) return false;
+	if (!m) return false;
 	memset(out, 0, sizeof *out);
-	snprintf(out->id, sizeof out->id, "%s", m->album_id);
+	if (track_id_valid(sp, m->artist_id, strlen(m->artist_id))) snprintf(out->artist_id, sizeof out->artist_id, "%s", m->artist_id);
+	snprintf(out->sub, sizeof out->sub, "%s", m->artist);
+	if (track_id_valid(sp, m->album_id, strlen(m->album_id))) snprintf(out->id, sizeof out->id, "%s", m->album_id);
 	snprintf(out->title, sizeof out->title, "%s", m->album);
 	sp_cover_key(m->cover, out->cover);
 	return true;

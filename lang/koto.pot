@@ -758,6 +758,10 @@ msgstr ""
 msgid "Appearance"
 msgstr ""
 
+#. TR: Other releases featuring this artist.
+msgid "Appears on"
+msgstr ""
+
 msgctxt "month in date short"
 msgid "Apr"
 msgstr ""
@@ -776,9 +780,6 @@ msgid "April"
 msgstr ""
 
 msgid "Artist"
-msgstr ""
-
-msgid "Artist · Top songs"
 msgstr ""
 
 msgid "Artists"
@@ -1115,6 +1116,10 @@ msgstr ""
 msgid "Compact"
 msgstr ""
 
+#. TR: Albums collecting previously released songs.
+msgid "Compilations"
+msgstr ""
+
 msgid "Computer or phone, USB-C"
 msgstr ""
 
@@ -1255,6 +1260,10 @@ msgstr[1] ""
 msgid "Couldn't delete the download"
 msgstr ""
 
+#. TR: The streaming service refused a follow request.
+msgid "Couldn't follow the artist"
+msgstr ""
+
 msgid "Couldn't load"
 msgstr ""
 
@@ -1327,6 +1336,10 @@ msgid "Couldn't start LocalSend"
 msgstr ""
 
 msgid "Couldn't start USB DAC"
+msgstr ""
+
+#. TR: The streaming service refused an unfollow request.
+msgid "Couldn't unfollow the artist"
 msgstr ""
 
 msgid "Couldn't unsubscribe"
@@ -1543,6 +1556,10 @@ msgstr ""
 msgid "Falloff"
 msgstr ""
 
+#. TR: Similar artists.
+msgid "Fans also like"
+msgstr ""
+
 msgid "Fast filter Low latency"
 msgstr ""
 
@@ -1658,6 +1675,14 @@ msgid "Folder name"
 msgstr ""
 
 msgid "Folders"
+msgstr ""
+
+#. TR: Follow this artist on the streaming service.
+msgid "Follow"
+msgstr ""
+
+#. TR: Artist button. Tap Following to stop following.
+msgid "Following"
 msgstr ""
 
 #. TR: the arrow is a single right-pointing angle: the path Settings > Display > Now Playing
@@ -2257,6 +2282,10 @@ msgstr ""
 msgid "No artists with favourites yet."
 msgstr ""
 
+#. TR: Empty followed artists list.
+msgid "No artists yet"
+msgstr ""
+
 msgid "No audiobook in progress"
 msgstr ""
 
@@ -2688,6 +2717,10 @@ msgid "Plays your computer's or phone's audio through the headphone jack."
 msgstr ""
 
 msgid "Podcasts"
+msgstr ""
+
+#. TR: An artist's most popular songs.
+msgid "Popular"
 msgstr ""
 
 msgid "Position"
@@ -3139,6 +3172,10 @@ msgid "Signing in…"
 msgstr ""
 
 msgid "Simple slide"
+msgstr ""
+
+#. TR: An artist's singles and short releases.
+msgid "Singles & EPs"
 msgstr ""
 
 msgid "Size"

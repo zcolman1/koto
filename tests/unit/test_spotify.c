@@ -46,6 +46,7 @@ static void test_sp_meta_line(void) {
 	strcpy(m.title, "A\tTitle\nwith tab");
 	strcpy(m.artist, "Tester");
 	strcpy(m.album, "Singles");
+	strcpy(m.artist_id, "0000000000000000000r01");
 	strcpy(m.album_id, "0000000000000000000a01");
 	m.duration_ms = 3000;
 	strcpy(m.cover, "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1");
@@ -62,6 +63,9 @@ static void test_sp_meta_line(void) {
 	CHECK(r.duration_ms == 3000);
 	CHECK(strcmp(r.cover, m.cover) == 0);
 	CHECK(strcmp(r.album_id, m.album_id) == 0);
+	CHECK(strcmp(r.artist_id, m.artist_id) == 0);
+	char previous[] = "spotify:track:abc\tT\tA\tB\t1000\tcover\talbum";
+	CHECK(sp_meta_parse(previous, &r) && !r.artist_id[0] && !strcmp(r.album_id, "album"));
 	char old[] = "spotify:track:abc\tT\tA\tB\t1000\tcover";
 	CHECK(sp_meta_parse(old, &r) && !r.album_id[0] && !strcmp(r.cover, "cover"));
 	char small[16];

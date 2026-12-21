@@ -44,6 +44,8 @@ pub const PLAYLISTS: &[Playlist] = &[
     Playlist { id: "0000000000000000000p03", name: "Shared", owner: "someone", tracks: &["0000000000000000000t02"] },
 ];
 
+pub const ARTISTS: [(&str, &str); 2] = [("0000000000000000000r01", "Tester"), ("0000000000000000000r02", "The Signals")];
+
 pub const ALBUMS: &[Album] = &[
     Album {
         id: "0000000000000000000a01",

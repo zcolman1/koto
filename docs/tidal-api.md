@@ -43,6 +43,13 @@ They have been tested against a local server only.
   use this list. The IDs are in `items[].item.id`.
 - POST to that path with `trackId={id}` to like. DELETE the same path
   with `/{id}` appended to unlike.
+- GET `/users/{userId}/favorites/artists` gives followed artists in
+  `items[].item`. POST to the same path with `artistId={id}` to follow,
+  DELETE with `/{id}` appended to unfollow.
+- GET `/artists/{id}` gives the name and picture. Under that path, GET
+  `/toptracks` (10 songs), `/similar` and `/albums` (20 each). The default
+  album list gives Albums, `filter=EPSANDSINGLES` gives Singles & EPs and
+  `filter=COMPILATIONS` gives Appears on.
 - GET `/users/{userId}/playlistsAndFavoritePlaylists` includes saved lists
   owned by others. Compare `playlist.creator.id` with the account ID.
   There is no confirmed v1 collaborative flag in the reference client.
