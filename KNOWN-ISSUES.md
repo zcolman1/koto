@@ -5,8 +5,6 @@ install and recovery.
 
 ## Playback
 
-- **A faint click when you pause.** koto doesn't fade the sound out when you pause, so you may
-  hear a small click, mostly with sensitive in-ear headphones. No workaround yet.
 - **Some MP3s show no length.** An MP3 without a length header (a Xing, Info or VBRI header)
   shows no total time on Now Playing, and the length in lists is an estimate that may be off. It
   still plays to the end. Workaround: re-encode the file, or repair its header with an MP3 tool.
