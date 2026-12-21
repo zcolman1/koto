@@ -15,7 +15,7 @@ extern const lv_font_t inter_bold_40, inter_semibold_28, inter_semibold_26, inte
 
 /* Phosphor icons, only the glyphs listed in icons.txt. */
 extern const lv_font_t icons_r20, icons_r24, icons_r28, icons_r32, icons_r44, icons_r56, icons_r64,
-	icons_f24, icons_f32, icons_f36, icons_f44, icons_b22, icons_b26;
+	icons_f20, icons_f24, icons_f32, icons_f36, icons_f44, icons_b22, icons_b26;
 
 /* The lock screen's clock: digits only (0-9 : A M P, and U+2009 in the Inter ones), 88 px, in the five styles of
  * lock_font_t. Inter Light / Regular / Bold, JetBrains Mono, DM Serif Display. */

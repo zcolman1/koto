@@ -133,9 +133,8 @@ icons() {
 	bold) file=$phosphor/src/bold/Phosphor-Bold.ttf ;;
 	*) file=$phosphor/src/regular/Phosphor.ttf ;;
 	esac
-	local own=()
+	local own=() ph=() # own_icons.py's ranges, Phosphor's: a font may have only own icons
 	[ "$name" != kbd_24 ] || args+=(--font "$inter/files/inter-latin-400-normal.woff" -r 0x20-0x7E)
-	args+=(--font "$file")
 	for entry in "$@"; do
 		icon=${entry%%=*}
 		hex=$(awk -v n="$icon" '$1 == n { print $2; exit }' "$gen/cp-own.txt")
@@ -146,13 +145,14 @@ icons() {
 		fi
 		hex=$(codepoint "$weight" "$icon")
 		if [ "$icon" = "$entry" ]; then
-			args+=(-r "0x$hex")
+			ph+=(-r "0x$hex")
 			macros+=("$icon $hex")
 		else
 			target=${entry#*=}
-			args+=(-r "0x$hex=>0x$target")
+			ph+=(-r "0x$hex=>0x$target")
 		fi
 	done
+	[ "${#ph[@]}" = 0 ] || args+=(--font "$file" "${ph[@]}")
 	[ "${#own[@]}" = 0 ] || args+=(--font "$gen/own.ttf" "${own[@]}")
 	"$conv" "${COMMON[@]}" --size "$size" --lv-font-name "$name" -o "$tmp/$name.c" "${args[@]}"
 }

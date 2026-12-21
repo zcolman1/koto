@@ -90,6 +90,7 @@
  * glyph at (32, 32) (the case keeps a finger out of the corner), so it reaches into the cover's corner. */
 #define CLOSE_W 112
 #define CLOSE_H 128
+#define LOGO_GAP 5 /* between a service's logo and the badge's text */
 #define BADGE_H 29      /* a Caption line, 2 px of padding and the 1 px outline on each side */
 /* A swipe up that begins on the Up next bar raises the Queue sheet. Fed mirrored (y' = H - y),
  * as the mini player's pull-up is: a press at y' >= this (y < UPNEXT_Y) never begins one. */
@@ -257,6 +258,8 @@ static struct {
 	bool refl_due;	/* the reflection waited (paint_reflection) */
 	lv_obj_t *down_icon, *from_label, *src_label, *from_target, *title, *artist, *lines_target, *heart, *fav_icon;
 	lv_obj_t *seek_zone, *track, *fill, *knob, *elapsed, *total, *format, *format_target;
+	lv_obj_t *format_logo, *upnext_logo; /* a streamed song's service, before the badge's text and after UP NEXT */
+	int32_t upnext_x;                    /* where upnext_logo starts */
 	lv_obj_t *prev, *play, *next, *prev_label, *next_label;
 	playicon_t play_icon;
 	lv_obj_t *shuffle_btn, *repeat_btn, *shuffle_label, *repeat_label;
@@ -1212,8 +1215,11 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_add_flag(np.format_target, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(np.format_target, on_info, LV_EVENT_SHORT_CLICKED, NULL); /* not the click after a hold */
 	lv_obj_add_event_cb(np.format_target, on_badge_hold, LV_EVENT_LONG_PRESSED, NULL);
-	static lv_obj_t *badge_shown[2];
+	np.format_logo = icon(np.page, &icons_f20, "", ROLE_NP_DIM);
+	lv_obj_add_flag(np.format_logo, LV_OBJ_FLAG_HIDDEN);
+	static lv_obj_t *badge_shown[3];
 	badge_shown[0] = np.format;
+	badge_shown[1] = np.format_logo;
 	press_mirror(np.format_target, badge_shown);
 
 	/* Transport: 72 px targets on y 644. */
@@ -1249,6 +1255,12 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_t *un = np.upnext_hdr = label_at(np.upnext_bar, type_np_caption, ROLE_NP_DIM, 16, 8, 200);
 	lv_obj_set_style_text_letter_space(un, 1, 0);
 	lv_label_set_text(un, tr("UP NEXT"));
+	/* The next song's service, after the heading's text and centred on its line. */
+	lv_point_t un_sz;
+	lv_text_get_size(&un_sz, tr("UP NEXT"), type_np_caption, 1, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	np.upnext_logo = icon(np.upnext_bar, &icons_f20, "", ROLE_NP_DIM);
+	np.upnext_x = 16 + un_sz.x + 8;
+	lv_obj_add_flag(np.upnext_logo, LV_OBJ_FLAG_HIDDEN);
 	np.upnext_text = label_at(np.upnext_bar, type_np_secondary, ROLE_TEXT, 16, 31, 376);
 	np.upnext_icon = icon(np.upnext_bar, &icons_r28, ICON_QUEUE, ROLE_NP_DIM);
 	lv_obj_align(np.upnext_icon, LV_ALIGN_RIGHT_MID, -16, 0);
@@ -1283,10 +1295,35 @@ static void place_source(int32_t badge_left) {
 	lv_obj_set_width(np.from_target, W / 2 + half - CLOSE_W);
 }
 
-/* The badge shows `text` (hidden when empty), right-aligned at x 456 and centred on y 32; its tap
- * target is at least 64 x 64 around it, never past x 464. */
-static void place_badge(const char *text) {
-	if (!text[0]) {
+/* A streamed song's service logo, in the badge and on the Up next bar; glyph NULL for a local file or a station.
+ * TIDAL's wide, flat mark is drawn larger, to look as big as Spotify's disc. */
+typedef struct {
+	const char *glyph;
+	const lv_font_t *font;
+} logo_t;
+
+static logo_t service_logo(const char *path) {
+	switch (sp_service_of(path)) {
+	case SVC_SPOTIFY: return (logo_t){ICON_SPOTIFY_LOGO, &icons_f20};
+	case SVC_TIDAL: return (logo_t){ICON_TIDAL_LOGO, &icons_f24};
+	default: return (logo_t){NULL, NULL};
+	}
+}
+
+/* Shows the logo in l, its line centred on y; hidden without one. */
+static void show_logo(lv_obj_t *l, logo_t logo, int32_t x, int32_t y) {
+	lv_obj_set_flag(l, LV_OBJ_FLAG_HIDDEN, !logo.glyph);
+	if (!logo.glyph) return;
+	if (lv_obj_get_style_text_font(l, 0) != logo.font) lv_obj_set_style_text_font(l, logo.font, 0);
+	set_text(l, logo.glyph);
+	lv_obj_set_pos(l, x, y - lv_font_get_line_height(logo.font) / 2);
+}
+
+/* The badge shows `text` after `logo` (a streamed song's service, or NULL), hidden when both are empty, right-aligned
+ * at x 456 and centred on y 32; its tap target is at least 64 x 64 around it, never past x 464. */
+static void place_badge(const char *text, logo_t logo) {
+	if (!text[0] && !logo.glyph) {
+		lv_obj_add_flag(np.format_logo, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_add_flag(np.format, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_add_flag(np.format_target, LV_OBJ_FLAG_HIDDEN);
 		place_source(0);
@@ -1294,9 +1331,17 @@ static void place_badge(const char *text) {
 	}
 	lv_point_t sz;
 	lv_text_get_size(&sz, text, type_np_caption, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-	int32_t w = sz.x + 1 + 2 * 8 + 2; /* the text, the padding and the outline */
+	int32_t lead = 0;
+	if (logo.glyph) {
+		lv_point_t lsz;
+		lv_text_get_size(&lsz, logo.glyph, logo.font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lead = text[0] ? lsz.x + LOGO_GAP : lsz.x - 1; /* the logo alone fills the text's room */
+	}
+	int32_t w = lead + sz.x + 1 + 2 * 8 + 2; /* the logo, the text, the padding and the outline */
 	if (w > BADGE_MAX_W) w = BADGE_MAX_W; /* the label clips */
+	lv_obj_set_style_pad_left(np.format, 8 + lead, 0);
 	set_text(np.format, text);
+	show_logo(np.format_logo, logo, BADGE_RIGHT - w + 1 + 8, 32);
 	lv_obj_set_size(np.format, w, BADGE_H);
 	lv_obj_set_pos(np.format, BADGE_RIGHT - w, 32 - BADGE_H / 2);
 	int32_t tw = w + 16 > 64 ? w + 16 : 64;
@@ -1325,6 +1370,7 @@ static void paint_upnext(void) {
 	}
 	if (np.episode) npbook_upnext(text);
 	else set_text(np.upnext_text, text);
+	show_logo(np.upnext_logo, np.episode ? (logo_t){NULL, NULL} : service_logo(path), np.upnext_x, 8 + lv_font_get_line_height(type_np_caption) / 2);
 }
 
 /* A station that ended is not one connecting. */
@@ -1734,7 +1780,10 @@ static void bind(bool reread_heart) {
 		else np_format_label(fmt, sizeof fmt, in_lib ? t.format : "", np.rate, np.bits, np.dsd, np.dop);
 		char shown[48];
 		np_badge_text(shown, sizeof shown, fmt); /* "16/44.1": Info names the codec */
-		place_badge(shown);
+		/* A stream's logo says the service: its name alone ("Spotify", no rate yet) is not repeated. */
+		logo_t logo = service_logo(np.path);
+		if (logo.glyph && !np.codec[0] && !strchr(np.badge, ' ')) shown[0] = '\0';
+		place_badge(shown, logo);
 		snprintf(np.bound_path, sizeof np.bound_path, "%s", np.path);
 		np.bound = true;
 		bind_heart(changed);
@@ -2449,6 +2498,7 @@ static void set_header_opa(lv_opa_t hdr_opa) {
 	lv_obj_set_style_opa(np.from_label, hdr_opa, 0);
 	lv_obj_set_style_opa(np.src_label, hdr_opa, 0);
 	lv_obj_set_style_opa(np.format, hdr_opa, 0);
+	lv_obj_set_style_opa(np.format_logo, hdr_opa, 0);
 	npbook_set_header_opa(hdr_opa);
 }
 
@@ -2474,6 +2524,7 @@ static void set_body_opa(lv_opa_t opa) {
 	lv_obj_set_style_opa(np.upnext_hdr, opa, 0);
 	lv_obj_set_style_opa(np.upnext_text, opa, 0);
 	lv_obj_set_style_opa(np.upnext_icon, opa, 0);
+	lv_obj_set_style_opa(np.upnext_logo, opa, 0);
 }
 
 /* 2x2 box downsample of an even-sized square RGB565 image (s -> s/2), rounded half up. */

@@ -81,7 +81,7 @@
 #define ICON_SPEAKER_LOW "\xEE\x91\x8C" /* U+E44C */
 #define ICON_SPEAKER_SIMPLE_HIGH "\xEE\x91\x90" /* U+E450 */
 #define ICON_SPEAKER_X "\xEE\x91\x9C" /* U+E45C */
-#define ICON_SPOTIFY_LOGO "\xEE\x99\xAE" /* U+E66E */
+#define ICON_SPOTIFY_LOGO "\xEF\xA3\xA1" /* U+F8E1 */
 #define ICON_SQUARES_FOUR "\xEE\x91\xA4" /* U+E464 */
 #define ICON_STOP "\xEE\x91\xAC" /* U+E46C */
 #define ICON_SUBTITLES "\xEE\x86\xA8" /* U+E1A8 */

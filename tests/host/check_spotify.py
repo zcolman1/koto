@@ -401,6 +401,21 @@ def check_now_playing_album(rig):
     return check_np_album(rig, [*WIFI, "go spotify"], f"playlist:{P01}", 1, "Album Two", "Album Vorbis", "Album Three")
 
 
+SPOTIFY_LOGO = glyph("spotify-logo")
+
+
+def check_np_service_logo(rig):
+    """Now Playing's badge and Up next carry the streamed song's service logo, a local song's neither."""
+    local = FIX / "lib/Untagged/rg_tagged.flac"  # queueadd splits on spaces
+    out, _ = rig.play("np_logo", [*PAGE, *listed("liked"), "spplay liked 0", "await playing 1 5000", "go home", "wait 400",
+                                  "tap 200 760", "wait 1200", "dump", f"queueadd next {local}", "wait 600", "dump"],
+                      paced=True)
+    both, local_next = dumps(out)
+    assert both.count(SPOTIFY_LOGO) == 2 and "320" in both, out
+    assert local_next.count(SPOTIFY_LOGO) == 1 and any(t.startswith("rg_tagged") for t in local_next), out
+    return "Now Playing shows the service logo for the song playing and the one up next"
+
+
 def check_go_album(rig):
     """Go to album opens the song's album and is absent there."""
     road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
@@ -850,7 +865,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]
