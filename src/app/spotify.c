@@ -509,7 +509,7 @@ static void list_fill(svc_t *sp, list_t *l, const uint8_t *p, size_t len) {
 		/* Artist pages mix ordinary songs with headings, a portrait and links to other lists. */
 		bool link = !strncmp(l->key, "artist:", 7) && (it->id[0] == '@' || strchr(it->id, ':'));
 		it->playable = !link;
-		if (tracks && !link) { /* id, title, artist, album, duration_ms, cover, playable, album id */
+		if (tracks && !link) { /* id, title, artist, album, duration_ms, cover, playable, album id, artist id */
 			field_text(s, sl, nf, 2, it->sub, sizeof it->sub);
 			field_text(s, sl, nf, 3, it->album, sizeof it->album);
 			it->duration_ms = strtoull(field_text(s, sl, nf, 4, c, sizeof c), NULL, 10);

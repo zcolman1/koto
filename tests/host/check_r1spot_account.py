@@ -6,7 +6,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import r1spot_client as c
 
 FIX = os.path.join(c.HERE, "..", "..", "build", "fixtures")
-ROAD, ALBUM1, ALBUM2 = "0000000000000000000p01", "0000000000000000000a01", "0000000000000000000a02"
+ROAD, SHARED = "0000000000000000000p01", "0000000000000000000p03"
+ALBUM1, ALBUM2 = "0000000000000000000a01", "0000000000000000000a02"
 
 
 def check(cond, what):
@@ -58,10 +59,11 @@ check(h.app.recv() == (c.ACCOUNT, 0, b"signed_in\x1ftester"), "then ACCOUNT sign
 
 t, p = req(h, c.LIST, 2, "playlists")
 recs = records(p)
-check(t == c.OK and len(recs) == 1 and recs[0][:4] == [ROAD, "Road", "3", "tester"], "LIST playlists -> Road only (DJ left out)")
+check(t == c.OK and [r[:4] + r[5:] for r in recs] == [[ROAD, "Road", "3", "tester", "1"], [SHARED, "Shared", "1", "someone", "0"]],
+      "LIST playlists -> Road (editable) and Shared (not), DJ left out")
 t, p = req(h, c.LIST, 3, "album:" + ALBUM1)
 recs = records(p)
-check(t == c.OK and [r[1] for r in recs] == ["Album One", "Album Two", "Album Three"] and all(len(r) == 7 and r[6] == "1" for r in recs),
+check(t == c.OK and [r[1] for r in recs] == ["Album One", "Album Two", "Album Three"] and all(len(r) == 9 and r[6] == "1" and r[7] == ALBUM1 for r in recs),
       "LIST album -> 3 playable tracks in order")
 t, p = req(h, c.LIST, 4, "albums")
 check(t == c.OK and [r[0] for r in records(p)] == [ALBUM1, ALBUM2], "LIST albums")
