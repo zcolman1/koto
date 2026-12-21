@@ -1,9 +1,9 @@
 //! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, list-fail, list-ok,
-//! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too. The liked songs start as fake::LIKED
-//! and follow the LIKEs. `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
+//! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too, `list-fail edit` PL_EDIT. The liked
+//! songs start as fake::LIKED and follow the LIKEs; a playlist's songs start as fake.rs's and follow the PL_EDITs. `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
 //! library.rs. `check` is the fake's `Sessions::session()`: what a LIST, COVER or OPEN finds the account in.
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -23,6 +23,8 @@ pub struct State {
     free: AtomicBool,
     /// The liked songs' ids, newest first, once a LIKE has changed them (None: fake::LIKED).
     liked: Mutex<Option<Vec<String>>>,
+    /// The songs of the playlists a PL_EDIT has changed, by playlist id.
+    playlists: Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// The account as a request finds it, like `Sessions::session()`: an Offline account is reconnected first (signed in
@@ -67,6 +69,26 @@ impl State {
             l.insert(0, id.to_string());
         }
         *self.liked.lock().unwrap() = Some(l);
+    }
+
+    /// A playlist's songs now; None for no such playlist.
+    pub fn playlist(&self, id: &str) -> Option<Vec<String>> {
+        if let Some(t) = self.playlists.lock().unwrap().get(id) {
+            return Some(t.clone());
+        }
+        fake::PLAYLISTS.iter().find(|p| p.id == id).map(|p| p.tracks.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// A song added goes last, as Spotify adds; one removed leaves every place it had. False for no such playlist.
+    pub fn edit_playlist(&self, id: &str, track: &str, add: bool) -> bool {
+        let Some(mut t) = self.playlist(id) else { return false };
+        if add {
+            t.push(track.to_string());
+        } else {
+            t.retain(|x| x != track);
+        }
+        self.playlists.lock().unwrap().insert(id.to_string(), t);
+        true
     }
 }
 

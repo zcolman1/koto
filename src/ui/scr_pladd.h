@@ -16,4 +16,10 @@ void pladd_open(const char *const *abs, size_t n);
  * not record yet (a scan runs) is not a failure. */
 bool pladd_append(const char *playlist_abs, const char *name, const char *const *abs, size_t n);
 
+/* Opens the picker for a Spotify song (its path, copied): the account's Spotify playlists it can change, by name. A
+ * tap adds the song (sp_pl_edit, which toasts) and goes back. */
+void sp_pladd_open(const char *path);
+/* The Spotify playlists changed (ui_spotify_changed): the picker, shown for a Spotify song, reads them again. */
+void pladd_spotify_changed(void);
+
 #endif

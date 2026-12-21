@@ -294,6 +294,65 @@ def check_likes(rig):
     return "a song's hold and Now Playing's heart put it in Liked Songs and take it out; a failure puts it back"
 
 
+P03 = "0000000000000000000p03"  # Shared: someone else's, which the account cannot change
+
+
+def check_playlist_edits(rig):
+    """A song's hold adds it to one of the account's playlists (the picker lists only those it can change), once;
+    in a playlist of the account's it takes the song out at once, and a removal that fails puts it back with a toast.
+    Now Playing's heart, held, opens the same picker."""
+    album = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800"]
+    row = where(rig, "pledit_add", album, "Album One", paced=True)
+    hold = held(row, str(rig.base / "pledit_add.png"))
+    out, _ = rig.play("pledit_add", [*album, hold, "wait 400", "dump", "sheettap Add to playlist", "wait 800", "dump",
+                                     "tapon Road", "wait 300", "dump", "wait 300", *listed(f"playlist:{P01}"),
+                                     f"splist playlist:{P01}", hold, "wait 400", "sheettap Add to playlist",
+                                     "wait 800", "tapon Road", "wait 300", "dump"], paced=True)
+    sheet, picker, added, again = dumps(out)[:4]
+    assert "Add to playlist" in sheet and "Remove from this playlist" not in sheet, f"pledit: the album's sheet {sheet}\n{out}"
+    assert "Road" in picker and "Shared" not in picker, f"pledit: the picker {picker}\n{out}"
+    assert "Added to Road" in added, f"pledit: no word of the add {added}\n{out}"
+    assert f"ADD to {P01}" in sp_log(out) and f"added to {P01}" in sp_log(out), f"pledit: not sent {sp_log(out)}\n{out}"
+    road = splists(out)[1::2][0]
+    assert road[1] == 4 and road[2][-1][0] == T(2), f"pledit: Road after the add {road}\n{out}"
+    assert "Already in Road" in again and sp_log(out).count(f"ADD to {P01}") == 1, f"pledit: added twice {again}\n{out}"
+
+    # In Road (the account's): the hold takes Album Two out, at once; with the writes failing, Mono Song comes back.
+    road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
+    two = held(where(rig, "pledit_rem", road, "Album Two", paced=True), str(rig.base / "pledit_rem.png"))
+    out, _ = rig.play("pledit_rem", [*road, two, "wait 400", "dump", "sheettap Remove from this playlist", "wait 50",
+                                     f"splist playlist:{P01}", "dump", "wait 800", *listed(f"playlist:{P01}"),
+                                     f"splist playlist:{P01}", "spfake list-fail edit", "wait 100",
+                                     # Album Two gone, Mono Song is a row higher.
+                                     two, "wait 400", "dump", "sheettap Remove from this playlist", "wait 50",
+                                     f"splist playlist:{P01}", "wait 400", "dump", "wait 400",
+                                     *listed(f"playlist:{P01}"), f"splist playlist:{P01}"], paced=True)
+    ls = splists(out)
+    sheet, removed, sheet2, failed = dumps(out)[:4]
+    assert "Remove from this playlist" in sheet, f"pledit: Road's sheet {sheet}\n{out}"
+    assert ls[0][1] == 2 and T(3) not in [i for i, _, _ in ls[0][2]], f"pledit: not taken out at once {ls[0]}\n{out}"
+    assert "Removed from Road" in removed, f"pledit: no word of the removal {removed}\n{out}"
+    assert ls[2][1] == 2 and f"removed from {P01}" in sp_log(out), f"pledit: Road after the removal {ls[2]}\n{out}"
+    assert "Mono Song" in sheet2, f"pledit: the second hold {sheet2}\n{out}"
+    assert ls[3][1] == 1, f"pledit: the failing removal not shown at once {ls[3]}\n{out}"
+    assert f"remove from {P01} failed: server" in sp_log(out), f"pledit: the failure {sp_log(out)}\n{out}"
+    assert "Couldn't remove from Road" in failed, f"pledit: no toast for the failure {failed}\n{out}"
+    assert ls[-1][1] == 2 and T(5) in [i for i, _, _ in ls[-1][2]], f"pledit: Mono Song not back {ls[-1]}\n{out}"
+
+    # Shared (someone else's): no Remove. Now Playing: the heart, held, opens the picker.
+    shared = [*WIFI, "go spotify", "wait 800", *listed("playlists"), f"splistopen playlist:{P03} Shared", "wait 800"]
+    song = held(where(rig, "pledit_shared", shared, "Album One", paced=True), str(rig.base / "pledit_shared.png"))
+    playing = [*road, "tapon Play", "await playing 1 5000", "np", "wait 800"]
+    out, _ = rig.play("pledit_shared", [*shared, song, "wait 400", "dump", "sheettap Go to song radio", "wait 800",
+                                        "tapon Play", "await playing 1 5000", "np", "wait 800",
+                                        "hold 424 513 800 " + str(rig.base / "pledit_np.png"), "wait 800", "dump"],
+                       paced=True)
+    sheet, picker = dumps(out)[0], dumps(out)[-1]
+    assert "Add to playlist" in sheet and "Remove from this playlist" not in sheet, f"pledit: Shared's sheet {sheet}\n{out}"
+    assert "Add to playlist" in picker and "Road" in picker and "Shared" not in picker, f"pledit: the heart's picker {picker}\n{out}"
+    return "a song's hold adds it to the account's playlists (once) and takes it out of one; a failure puts it back"
+
+
 def check_lists(rig):
     out, _ = rig.play("lists", [*PAGE, *listed("playlists"), "splist playlists", *listed("albums"), "splist albums",
                                 *listed(f"album:{A01}"), "splist " + f"album:{A01}", *listed("liked"), "splist liked",
@@ -304,7 +363,7 @@ def check_lists(rig):
     for i, key in enumerate(["playlists", "albums", f"album:{A01}", "liked", f"playlist:{P01}"]):
         by[key] = ls[2 * i + 1]
     pl = by["playlists"]
-    assert pl[0] == "ready" and pl[1] == 1 and [t for _, t, _ in pl[2]] == ["Road"], f"lists: playlists {pl}\n{out}"
+    assert pl[0] == "ready" and pl[1] == 2 and [t for _, t, _ in pl[2]] == ["Road", "Shared"], f"lists: playlists {pl}\n{out}"
     al = by["albums"]
     assert al[0] == "ready" and [t for _, t, _ in al[2]] == ["Album Vorbis", "Mono"], f"lists: albums {al}\n{out}"
     ab = by[f"album:{A01}"]
@@ -314,7 +373,7 @@ def check_lists(rig):
     ro = by[f"playlist:{P01}"]
     assert ro[0] == "ready" and ro[1] == 3, f"lists: the playlist {ro}\n{out}"
     assert spstates(out)[-1]["liked"] == "4", f"lists: liked count {spstates(out)}\n{out}"
-    return "lists: playlists (Road, DJ left out), albums, an album's 3 songs, liked (one unplayable), a playlist"
+    return "lists: playlists (Road and Shared, DJ left out), albums, an album's 3 songs, liked (one unplayable), a playlist"
 
 
 def check_play_album_gapless(rig):
@@ -578,7 +637,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_playlist_edits, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

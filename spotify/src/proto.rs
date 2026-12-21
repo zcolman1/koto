@@ -17,6 +17,7 @@ pub enum Type {
     Prepare = 0x06,
     Quality = 0x07,
     Like = 0x08,
+    PlEdit = 0x09,
     Fake = 0x7F,
     Open = 0x10,
     Read = 0x11,
@@ -148,8 +149,8 @@ pub fn ok(id: u32, payload: Vec<u8>) -> Frame {
 mod tests {
     use super::*;
 
-    const ALL: [Type; 15] = [
-        Type::Hello, Type::Advertise, Type::SignOut, Type::List, Type::Cover, Type::Prepare, Type::Quality, Type::Like,
+    const ALL: [Type; 16] = [
+        Type::Hello, Type::Advertise, Type::SignOut, Type::List, Type::Cover, Type::Prepare, Type::Quality, Type::Like, Type::PlEdit,
         Type::Fake, Type::Open, Type::Read, Type::Close, Type::Ok, Type::Err, Type::Account,
     ];
 

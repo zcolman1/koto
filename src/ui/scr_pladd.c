@@ -20,7 +20,9 @@
 #define CHIP_H 48
 #define PLUS_CHILD 5 /* the "New playlist..." chip, after the text row's five children */
 
-/* Row 0 is "New playlist...", row i the scanned playlist i - 1. */
+/* Row 0 is "New playlist...", row i the scanned playlist i - 1. For a Spotify song (spotify): row i is the account's
+ * Spotify playlist sp.pl[i] that it can change; with none to show, one row says why (loading; failed, which a tap
+ * asks for again; none). */
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *header;
@@ -28,7 +30,39 @@ static struct {
 	rowcache_t *cache;
 	char **paths; /* what the tap adds: kept until the next open, so a swipe back and forward still has them */
 	size_t n;
+	bool spotify;
 } s;
+
+typedef struct {
+	char id[sizeof ((ui_sp_item_t *)0)->id], name[sizeof ((ui_sp_item_t *)0)->title];
+} sp_pl_t;
+
+static struct {
+	char path[96]; /* the song's, kept as s.paths are */
+	sp_pl_t *pl;   /* copied: the list's items go with ui_spotify_changed */
+	size_t n;
+	ui_sp_list_t state;
+} sp;
+
+/* The Spotify playlists the account can change, from the playlists list. */
+static void sp_read(void) {
+	const ui_actions_t *a = ui_actions();
+	const ui_sp_item_t *it = NULL;
+	size_t n = 0, k = 0;
+	sp.state = a && a->sp_list ? a->sp_list("playlists", &it, &n) : UI_SP_FAILED;
+	free(sp.pl);
+	sp.pl = NULL;
+	sp.n = 0;
+	if (sp.state != UI_SP_READY) return;
+	for (size_t i = 0; i < n; i++) k += it[i].editable;
+	if (!k || !(sp.pl = calloc(k, sizeof *sp.pl))) return;
+	for (size_t i = 0; i < n; i++)
+		if (it[i].editable) {
+			snprintf(sp.pl[sp.n].id, sizeof sp.pl[sp.n].id, "%s", it[i].id);
+			snprintf(sp.pl[sp.n].name, sizeof sp.pl[sp.n].name, "%s", it[i].title);
+			sp.n++;
+		}
+}
 
 static void paths_free(void) {
 	for (size_t i = 0; i < s.n; i++)
@@ -84,8 +118,19 @@ static size_t fetch(void *ud, size_t offset, size_t limit, void *out) {
 	return ui_library() ? library_playlists(ui_library(), offset, limit, out) : 0;
 }
 
+static void refresh(void);
+
 static void on_tap(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
+	if (s.spotify) {
+		const ui_actions_t *a = ui_actions();
+		if (i < sp.n) {
+			if (a && a->sp_pl_edit && a->sp_pl_edit(sp.path, sp.pl[i].id, true)) nav_back(); /* toasted either way */
+		} else if (sp.state == UI_SP_FAILED) {
+			refresh(); /* the failure was shown: this asks again */
+		}
+		return;
+	}
 	if (i == 0) {
 		plname_open_create((const char *const *)s.paths, s.n);
 		return;
@@ -112,6 +157,15 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
 	lv_obj_t *plus = lv_obj_get_child(row, PLUS_CHILD), *list = lv_obj_get_child(row, PLUS_CHILD + 1);
+	if (s.spotify) {
+		lv_obj_add_flag(plus, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i >= sp.n);
+		if (i < sp.n) rows_bind(row, NULL, sp.pl[i].name, ROLE_TEXT, NULL, NULL);
+		else if (sp.state == UI_SP_LOADING) rows_bind(row, NULL, tr("Loading\xe2\x80\xa6"), ROLE_TEXT_DIM, NULL, NULL);
+		else if (sp.state == UI_SP_FAILED) rows_bind(row, NULL, tr("Couldn't load. Tap to retry"), ROLE_TEXT_DIM, NULL, NULL);
+		else rows_bind(row, NULL, tr("No playlists you can add to"), ROLE_TEXT_DIM, NULL, NULL);
+		return;
+	}
 	lv_obj_set_flag(plus, LV_OBJ_FLAG_HIDDEN, i != 0);
 	lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i == 0);
 	if (i == 0) {
@@ -127,6 +181,12 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 }
 
 static void refresh(void) {
+	if (s.spotify) {
+		sp_read();
+		vlist_set_count(s.list, sp.n ? sp.n : 1);
+		vlist_rebind(s.list); /* the same count may have other texts */
+		return;
+	}
 	rowcache_clear(s.cache);
 	vlist_set_count(s.list, 1 + (ui_library() ? library_playlist_count(ui_library()) : 0));
 }
@@ -142,13 +202,24 @@ static int32_t scroll_y(void) {
 }
 
 static void library_changed(void) {
-	if (!lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN)) refresh();
+	if (!s.spotify && !lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN)) refresh();
+}
+
+void pladd_spotify_changed(void) {
+	if (s.spotify && s.list && !lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN)) refresh();
 }
 
 static bool available(intptr_t arg, const char *state) {
 	(void)arg;
 	(void)state;
-	return ui_library() && s.n;
+	return s.spotify ? sp.path[0] != '\0' : ui_library() && s.n;
+}
+
+void sp_pladd_open(const char *path) {
+	if (!path || strlen(path) >= sizeof sp.path) return;
+	snprintf(sp.path, sizeof sp.path, "%s", path);
+	s.spotify = true;
+	nav_go(SCR_PLAYLIST_ADD, 0);
 }
 
 void pladd_open(const char *const *abs, size_t n) {
@@ -157,6 +228,7 @@ void pladd_open(const char *const *abs, size_t n) {
 		return;
 	}
 	paths_free();
+	s.spotify = false;
 	s.paths = calloc(n, sizeof *s.paths);
 	if (!s.paths) return;
 	for (size_t i = 0; i < n; i++) {

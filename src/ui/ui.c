@@ -1422,6 +1422,7 @@ void ui_spotify_changed(void) {
 	streaming_changed();
 	spotify_page_changed();
 	sp_lists_changed();
+	pladd_spotify_changed();
 	/* A Spotify cover may have come in for the track playing (its key is set before its file is there). */
 	minibar_art_ready();
 	nowplaying_art_ready();

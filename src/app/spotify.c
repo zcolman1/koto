@@ -68,8 +68,9 @@ typedef struct {
 	uint64_t used;       /* for evicting */
 } list_t;
 
-/* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>". */
-typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_OTHER } pend_kind_t;
+/* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_EDIT: a
+ * PL_EDIT, its key "1<playlist id><track id>" (added) or "0...". */
+typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_EDIT, PK_OTHER } pend_kind_t;
 typedef struct {
 	uint32_t id;
 	pend_kind_t kind;
@@ -440,7 +441,7 @@ static void list_fill(svc_t *sp, list_t *l, const uint8_t *p, size_t len) {
 		} else if (albums) { /* and mixes: id, title, artist (a mix's line), cover */
 			field_text(s, sl, nf, 2, it->sub, sizeof it->sub);
 			cov = 3;
-		} else { /* playlists: id, name, count, owner, cover */
+		} else { /* playlists: id, name, count, owner, cover, editable ("1") */
 			field_text(s, sl, nf, 2, b, sizeof b);
 			field_text(s, sl, nf, 3, c, sizeof c);
 			char songs[64];
@@ -449,6 +450,7 @@ static void list_fill(svc_t *sp, list_t *l, const uint8_t *p, size_t len) {
 			if (c[0]) snprintf(it->sub, sizeof it->sub, "%s \xC2\xB7 %s", songs, c);
 			else snprintf(it->sub, sizeof it->sub, "%s", songs);
 			cov = 4;
+			it->editable = nf > 5 && sl[5] == 1 && s[5][0] == '1';
 		}
 		if (cov < nf && sl[cov] > 0 && sl[cov] < sizeof ids[n]) {
 			memcpy(ids[n], s[cov], sl[cov]);
@@ -636,6 +638,43 @@ static void like_failed(bool on) {
 	ui_toast(on ? tr("Couldn't add to Liked Songs") : tr("Couldn't remove from Liked Songs"));
 }
 
+/* A playlist's name, from the playlists list held; "" when it is not there. */
+static const char *playlist_name(svc_t *sp, const char *pl) {
+	const list_t *l = list_find(sp, "playlists");
+	for (size_t i = 0; l && i < l->n; i++)
+		if (strcmp(l->items[i].id, pl) == 0) return l->items[i].title;
+	return "";
+}
+
+static void edit_failed(bool add, const char *name) {
+	if (!name[0]) ui_toast(add ? tr("Couldn't add to the playlist") : tr("Couldn't remove from the playlist"));
+	/* TR: %s is a Spotify playlist's name. */
+	else if (add) ui_toast(tr("Couldn't add to %s"), name);
+	/* TR: %s is a Spotify playlist's name. */
+	else ui_toast(tr("Couldn't remove from %s"), name);
+}
+
+/* Whether a list held has the song. */
+static bool list_has(const list_t *l, const char *id) {
+	for (size_t i = 0; i < l->n; i++)
+		if (strcmp(l->items[i].id, id) == 0) return true;
+	return false;
+}
+
+/* Takes the song out of a list held, every place it has. */
+static void list_drop(list_t *l, const char *id) {
+	size_t k = 0;
+	for (size_t i = 0; i < l->n; i++) {
+		if (strcmp(l->items[i].id, id) == 0) continue;
+		if (k != i) {
+			l->items[k] = l->items[i];
+			memcpy(l->cover_id[k], l->cover_id[i], sizeof l->cover_id[k]);
+		}
+		k++;
+	}
+	l->n = k;
+}
+
 static void on_reply(svc_t *sp, const sp_frame_t *f) {
 	pending_t *p = NULL;
 	for (size_t i = 0; i < MAX_PENDING; i++)
@@ -723,6 +762,22 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 			likes_set(sp, r.key + 1, !on);
 			like_failed(on);
 			LOG("%s failed: %s\n", on ? "like" : "unlike", code);
+		}
+		notify();
+	} else if (r.kind == PK_EDIT) {
+		bool add = r.key[0] == '1';
+		char pl[ID_LEN + 1], key[KEY_MAX];
+		snprintf(pl, sizeof pl, "%.*s", ID_LEN, r.key + 1);
+		snprintf(key, sizeof key, "playlist:%s", pl);
+		list_t *l = list_find(sp, key);
+		if (l) l->fetched_ms = 0; /* old: asked again when next shown (now, if it shows); a failed removal comes back */
+		if (ok) {
+			list_t *all = list_find(sp, "playlists");
+			if (all) all->fetched_ms = 0; /* its count */
+			LOG("%s %s\n", add ? "added to" : "removed from", pl);
+		} else {
+			edit_failed(add, playlist_name(sp, pl));
+			LOG("%s %s failed: %s\n", add ? "add to" : "remove from", pl, code);
 		}
 		notify();
 	} else if (!ok) {
@@ -1599,6 +1654,43 @@ bool spotify_ui_like(const char *path, bool on) {
 	}
 	LOG("%s\n", on ? "LIKE" : "UNLIKE");
 	likes_set(sp, id, on);
+	notify();
+	return true;
+}
+
+bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
+	svc_t *sp = svc_of(path);
+	if (!sp || sp->d->id != SVC_SPOTIFY || !pl) return false;
+	const char *id = path + strlen(sp_track_prefix(sp->d->id));
+	if (strlen(id) != ID_LEN || strlen(pl) != ID_LEN) return false;
+	sp->last_use_ms = now_ms();
+	const char *name = playlist_name(sp, pl);
+	char key[KEY_MAX];
+	snprintf(key, sizeof key, "playlist:%s", pl);
+	list_t *l = list_find(sp, key);
+	if (l && l->state != UI_SP_READY) l = NULL;
+	if (add && l && list_has(l, id)) {
+		if (name[0]) ui_toast(tr("Already in %s"), name);
+		else ui_toast(tr("Already in the playlist"));
+		return true;
+	}
+	char pk[KEY_MAX];
+	snprintf(pk, sizeof pk, "%c%s%s", add ? '1' : '0', pl, id);
+	const char *f[3] = {pl, id, add ? "1" : "0"};
+	if (!helper_for_request(sp) || !request(sp, SP_PL_EDIT, f, 3, PK_EDIT, pk)) {
+		edit_failed(add, name);
+		return false;
+	}
+	LOG("%s %s\n", add ? "ADD to" : "REMOVE from", pl);
+	if (add) {
+		if (name[0]) ui_toast(tr("Added to %s"), name);
+		else ui_toast(tr("Added to the playlist"));
+		return true;
+	}
+	if (l) list_drop(l, id);
+	/* TR: %s is a Spotify playlist's name. */
+	if (name[0]) ui_toast(tr("Removed from %s"), name);
+	else ui_toast(tr("Removed from the playlist"));
 	notify();
 	return true;
 }

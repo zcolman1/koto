@@ -287,6 +287,7 @@ typedef struct {
 	char cover[17];
 	uint64_t duration_ms;
 	bool playable;
+	bool editable; /* a playlist the account can add songs to and take them out of (its own, a collaborative one) */
 } ui_sp_item_t;
 typedef enum { UI_SP_LOADING, UI_SP_READY, UI_SP_FAILED } ui_sp_list_t;
 /* A song's place in Liked Songs (sp_liked): NONE when it cannot be said or changed (not Spotify's, or the liked songs
@@ -612,6 +613,11 @@ typedef struct {
 	 * ui_spotify_changed). False when it could not be sent (toasted). */
 	ui_sp_like_t (*sp_liked)(const char *path);
 	bool (*sp_like)(const char *path, bool on);
+	/* sp_pl_edit adds a Spotify path's song to the end of the account's playlist (its id; one the playlists list has
+	 * as editable) or takes it out of it (every place). It toasts: "Added to <name>" when sent, "Already in <name>"
+	 * (nothing sent) when the playlist is held and has it; a removal takes the song out of the list held at once.
+	 * A failure toasts, and the playlist is asked for again. False when it could not be sent (toasted). */
+	bool (*sp_pl_edit)(const char *path, const char *playlist_id, bool add);
 	bool (*track_meta)(const char *path, lib_track_t *out);
 
 	/* LocalSend. ls_page: the page shows or hides (to_wifi: hidden by its Choose network, so Wi-Fi stays as it is).

@@ -1,6 +1,6 @@
-//! LIST, COVER and LIKE from the app channel: the account's library over Spotify's internal spclient API.
-//! `list(ctx, f)` / `cover(ctx, f)` / `like(ctx, f)` are called by app.rs on the main thread and answer from a spawned
-//! task.
+//! LIST, COVER, LIKE and PL_EDIT from the app channel: the account's library over Spotify's internal spclient API.
+//! `list(ctx, f)` / `cover(ctx, f)` / `like(ctx, f)` / `pl_edit(ctx, f)` are called by app.rs on the main thread and
+//! answer from a spawned task.
 //! With `--fake` the canned account of fake.rs answers instead.
 mod recent;
 
@@ -16,7 +16,10 @@ use librespot_protocol::{
     extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery},
     extension_kind::ExtensionKind,
     metadata::{audio_file::Format, image::Size, AudioFile, Image, Track},
-    playlist4_external::{ListAttributes, SelectedListContent},
+    playlist4_external::{
+        op::Kind, source_info::Client, Add, ChangeInfo, Delta, Item, ItemAttributes, ListAttributes, ListChanges, MetaItem, Op, Rem,
+        SelectedListContent, SourceInfo,
+    },
 };
 use protobuf::Message;
 
@@ -99,6 +102,50 @@ async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
     write_like(&s, &id, on).await.map_err(|e| map_err(&e))
 }
 
+/// PL_EDIT `<playlist id> FS <track id> FS 1|0`: the song is added to the end of the playlist (1) or taken out of it,
+/// every place it has (0). OK with no payload.
+pub fn pl_edit(ctx: &Arc<Ctx>, f: Frame) {
+    let c = ctx.clone();
+    tokio::spawn(async move {
+        let reply = match do_pl_edit(&c, &f.payload).await {
+            Ok(()) => proto::ok(f.id, Vec::new()),
+            Err((code, msg)) => proto::err(f.id, code.as_str(), &msg),
+        };
+        let _ = c.app_out.send(reply);
+    });
+}
+
+/// The fields of a PL_EDIT: the playlist's id, the song's and whether it is added; None when they are not that.
+fn pl_edit_fields(payload: &[u8]) -> Option<(String, String, bool)> {
+    match proto::fields(payload).as_slice() {
+        [pl, id, add @ ("1" | "0")] if valid_id(pl) && valid_id(id) => Some((pl.to_string(), id.to_string(), *add == "1")),
+        _ => None,
+    }
+}
+
+async fn do_pl_edit(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
+    let Some((pl, id, add)) = pl_edit_fields(payload).filter(|_| ctx.tidal.is_none()) else {
+        return Err((ErrCode::BadRequest, "bad request".into()));
+    };
+    if ctx.fake.is_some() {
+        fake_account::check(ctx).map_err(|c| (c, String::new()))?;
+        // As long as a real write takes, so the app's change before the answer can be seen.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if ctx.fake_account.failing("edit") {
+            return Err((ErrCode::Server, "edit-fail".into()));
+        }
+        fake::track(&id).ok_or((ErrCode::BadRequest, "no such song".into()))?;
+        let mine = fake::PLAYLISTS.iter().any(|p| p.id == pl && p.owner == fake::USER);
+        if !mine || !ctx.fake_account.edit_playlist(&pl, &id, add) {
+            return Err((ErrCode::Server, "not editable".into()));
+        }
+        return Ok(());
+    }
+    ctx.sessions.recheck();
+    let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
+    write_playlist(&s, &pl, &id, add).await.map_err(|e| map_err(&e))
+}
+
 /// The records as a payload; the tail is dropped rather than exceed a frame.
 fn fit(recs: &[Vec<String>]) -> Vec<u8> {
     let mut n = recs.len();
@@ -140,7 +187,7 @@ async fn do_list(ctx: &Arc<Ctx>, key: &str) -> Result<Vec<Vec<String>>, Failure>
         if ctx.fake_account.failing(key) {
             return Err((ErrCode::Server, "list-fail".into()));
         }
-        return fake_list(key, &ctx.fake_account.liked()).ok_or((ErrCode::BadRequest, "unknown list".into()));
+        return fake_list(key, &ctx.fake_account).ok_or((ErrCode::BadRequest, "unknown list".into()));
     }
     ctx.sessions.recheck();
     let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
@@ -209,8 +256,9 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The playlists of a decorated rootlist, in account order, folders flattened, empty spotify-owned ones left out.
-fn playlist_records(r: &SelectedListContent) -> Vec<Vec<String>> {
+/// The playlists of a decorated rootlist, in account order, folders flattened, empty spotify-owned ones left out:
+/// id, name, count, owner, picture id, and "1" when the account (`user`) can add songs to it, else "0".
+fn playlist_records(r: &SelectedListContent, user: &str) -> Vec<Vec<String>> {
     let items = &r.contents.items;
     let meta = &r.contents.meta_items;
     let mut out = Vec::new();
@@ -228,9 +276,19 @@ fn playlist_records(r: &SelectedListContent) -> Vec<Vec<String>> {
             m.length().to_string(),
             m.owner_username().to_string(),
             picture_id(&m.attributes),
+            if editable(&m, user) { "1" } else { "0" }.into(),
         ]);
     }
     out
+}
+
+/// Whether the account (`user`) can change a playlist's songs: as its capabilities say; without them, its own and
+/// collaborative ones.
+fn editable(m: &MetaItem, user: &str) -> bool {
+    match m.capabilities.as_ref() {
+        Some(c) if c.has_can_edit_items() => c.can_edit_items(),
+        _ => m.owner_username() == user || m.attributes.collaborative(),
+    }
 }
 
 /// A playlist's 40-hex image id: its uploaded picture, else the image Spotify's own playlists name by URL; "" when
@@ -303,7 +361,7 @@ async fn list_real(s: &Session, key: &str) -> Result<Vec<Vec<String>>, Error> {
             if r.length() as usize > ROOTLIST {
                 log::warn!("the account has {} playlists and folders; the first {ROOTLIST} are listed", r.length());
             }
-            let mut records = playlist_records(&r);
+            let mut records = playlist_records(&r, &s.username());
             first_song_covers(s, &mut records).await;
             Ok(records)
         }
@@ -433,6 +491,36 @@ async fn write_like(s: &Session, id: &str, on: bool) -> Result<(), Error> {
     let _ = getrandom::getrandom(&mut nonce);
     let req = like_request(s.username(), id, on, now.as_secs() as i32, hex(&nonce));
     s.spclient().request(&http::Method::POST, "/collection/v2/write", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
+    Ok(())
+}
+
+/// The change that adds a song to the end of a playlist or takes it out (every place, by its URI), on `base` (the
+/// playlist's revision), as Spotify's web player sends.
+fn playlist_change(base: Vec<u8>, id: &str, add: bool, now_ms: i64) -> ListChanges {
+    let mut item = Item { uri: Some(format!("spotify:track:{id}")), ..Default::default() };
+    let op = if add {
+        item.attributes = Some(ItemAttributes { timestamp: Some(now_ms), ..Default::default() }).into();
+        Op { kind: Some(Kind::ADD.into()), add: Some(Add { items: vec![item], add_last: Some(true), ..Default::default() }).into(), ..Default::default() }
+    } else {
+        Op { kind: Some(Kind::REM.into()), rem: Some(Rem { items: vec![item], items_as_key: Some(true), ..Default::default() }).into(), ..Default::default() }
+    };
+    let info = ChangeInfo { source: Some(SourceInfo { client: Some(Client::WEBPLAYER.into()), ..Default::default() }).into(), ..Default::default() };
+    ListChanges {
+        base_revision: Some(base),
+        deltas: vec![Delta { ops: vec![op], info: Some(info).into(), ..Default::default() }],
+        want_resulting_revisions: Some(false),
+        want_sync_result: Some(false),
+        ..Default::default()
+    }
+}
+
+/// Adds the song to the playlist or takes it out, on the playlist's revision now.
+async fn write_playlist(s: &Session, pl: &str, id: &str, add: bool) -> Result<(), Error> {
+    let b = s.spclient().get_playlist(&SpotifyId::from_base62(pl)?).await?;
+    let base = SelectedListContent::parse_from_bytes(&b)?.revision().to_vec();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let req = playlist_change(base, id, add, now.as_millis() as i64);
+    s.spclient().request_with_protobuf(&http::Method::POST, &format!("/playlist/v2/playlist/{pl}/changes"), None, &req).await?;
     Ok(())
 }
 
@@ -579,8 +667,9 @@ fn fake_tracks(ids: &[&str]) -> Vec<Vec<String>> {
     ids.iter().filter_map(|i| fake::track(i)).map(fake_track_record).collect()
 }
 
-/// The canned LIST answers (`liked`: the liked songs' ids now, newest first); None for a key that names nothing.
-fn fake_list(key: &str, liked: &[String]) -> Option<Vec<Vec<String>>> {
+/// The canned LIST answers, the liked songs and playlists as `st` has them now; None for a key that names nothing.
+fn fake_list(key: &str, st: &fake_account::State) -> Option<Vec<Vec<String>>> {
+    let liked = st.liked();
     match key {
         "recent" => Some(vec![
             vec![format!("album:{}", fake::ALBUMS[0].id), "Album Vorbis".into(), String::new(), fake::ALBUMS[0].cover.into()],
@@ -593,7 +682,11 @@ fn fake_list(key: &str, liked: &[String]) -> Option<Vec<Vec<String>>> {
             fake::PLAYLISTS
                 .iter()
                 .filter(|p| !(p.tracks.is_empty() && p.owner == "spotify"))
-                .map(|p| vec![p.id.into(), p.name.into(), p.tracks.len().to_string(), p.owner.into(), String::new()])
+                .map(|p| {
+                    let n = st.playlist(p.id).map_or(0, |t| t.len());
+                    let edit = if p.owner == fake::USER { "1" } else { "0" };
+                    vec![p.id.into(), p.name.into(), n.to_string(), p.owner.into(), String::new(), edit.into()]
+                })
                 .collect(),
         ),
         "albums" => Some(fake::ALBUMS.iter().map(|a| vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]).collect()),
@@ -601,7 +694,7 @@ fn fake_list(key: &str, liked: &[String]) -> Option<Vec<Vec<String>>> {
         "likes" => Some(liked.iter().map(|id| vec![id.clone()]).collect()),
         _ => {
             if let Some(id) = key.strip_prefix("playlist:").or_else(|| key.strip_prefix("mix:")) {
-                fake::PLAYLISTS.iter().find(|p| p.id == id).map(|p| fake_tracks(p.tracks))
+                st.playlist(id).map(|t| fake_tracks(&t.iter().map(String::as_str).collect::<Vec<_>>()))
             } else if let Some(id) = key.strip_prefix("album:") {
                 fake::ALBUMS.iter().find(|a| a.id == id).map(|a| fake_tracks(a.tracks))
             } else if let Some(id) = key.strip_prefix("radio:") {
@@ -671,10 +764,73 @@ mod tests {
             r.contents.mut_or_insert_default().items.push(item(u));
             r.contents.mut_or_insert_default().meta_items.push(m);
         }
-        let got = playlist_records(&r);
+        let got = playlist_records(&r, "tester");
         assert_eq!(got.len(), 2);
-        assert_eq!(got[0], ["37i9dQZF1DXcBWIGoYBM5M", "Road", "12", "tester", &"ab".repeat(20)]);
-        assert_eq!(got[1], ["37i9dQZF1DX0000000000B", "Quiet", "3", "someone", ""]);
+        assert_eq!(got[0], ["37i9dQZF1DXcBWIGoYBM5M", "Road", "12", "tester", &"ab".repeat(20), "1"]);
+        assert_eq!(got[1], ["37i9dQZF1DX0000000000B", "Quiet", "3", "someone", "", "0"]);
+    }
+
+    #[test]
+    fn playlists_editable() {
+        use librespot_protocol::playlist_permission::Capabilities;
+        let mut m = meta("Quiet", 3, "someone", &[]);
+        assert!(!editable(&m, "tester"));
+        assert!(editable(&m, "someone"));
+        m.attributes.mut_or_insert_default().collaborative = Some(true);
+        assert!(editable(&m, "tester"));
+        // The capabilities, when given, decide: a collaborative list the account was not let into, its own made
+        // read-only.
+        m.capabilities = Some(Capabilities { can_edit_items: Some(false), ..Default::default() }).into();
+        assert!(!editable(&m, "tester"));
+        let mut own = meta("Road", 1, "tester", &[]);
+        own.capabilities = Some(Capabilities { can_edit_items: Some(true), ..Default::default() }).into();
+        assert!(editable(&own, "tester"));
+        own.capabilities = Some(Capabilities::default()).into();
+        assert!(editable(&own, "tester"));
+    }
+
+    #[test]
+    fn pl_edit_frames() {
+        let (pl, id) = ("0000000000000000000p01", "0000000000000000000t01");
+        assert_eq!(pl_edit_fields(format!("{pl}\x1f{id}\x1f1").as_bytes()), Some((pl.into(), id.into(), true)));
+        assert_eq!(pl_edit_fields(format!("{pl}\x1f{id}\x1f0").as_bytes()), Some((pl.into(), id.into(), false)));
+        for bad in [format!("{pl}\x1f{id}"), format!("{pl}\x1f{id}\x1f2"), format!("{id}\x1f1"), format!("short\x1f{id}\x1f1"), String::new()] {
+            assert_eq!(pl_edit_fields(bad.as_bytes()), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn playlist_changes() {
+        let c = playlist_change(vec![1, 2], "0000000000000000000t01", true, 1700000000123);
+        assert_eq!(c.base_revision(), [1, 2]);
+        assert_eq!(c.deltas.len(), 1);
+        let op = &c.deltas[0].ops[0];
+        assert_eq!(op.kind(), Kind::ADD);
+        assert!(op.add.add_last() && op.rem.is_none());
+        assert_eq!(op.add.items[0].uri(), "spotify:track:0000000000000000000t01");
+        assert_eq!(op.add.items[0].attributes.timestamp(), 1700000000123);
+        let c = playlist_change(vec![1, 2], "0000000000000000000t01", false, 0);
+        let op = &c.deltas[0].ops[0];
+        assert_eq!(op.kind(), Kind::REM);
+        assert!(op.rem.items_as_key() && op.add.is_none());
+        assert_eq!(op.rem.items[0].uri(), "spotify:track:0000000000000000000t01");
+        // A whole message the server can read back.
+        let b = c.write_to_bytes().unwrap();
+        assert_eq!(ListChanges::parse_from_bytes(&b).unwrap(), c);
+    }
+
+    #[test]
+    fn fake_playlists_follow() {
+        let st = crate::spot::fake_account::State::default();
+        let (road, t02, t03) = ("0000000000000000000p01", "0000000000000000000t02", "0000000000000000000t03");
+        assert!(st.edit_playlist(road, t02, true));
+        assert!(st.edit_playlist(road, t03, false));
+        assert_eq!(st.playlist(road).unwrap(), ["0000000000000000000t01", "0000000000000000000t05", t02]);
+        assert!(!st.edit_playlist("0000000000000000000p99", t02, true));
+        let p = fake_list("playlists", &st).unwrap();
+        assert_eq!(&p[0][..3], [road, "Road", "3"]);
+        let l = fake_list(&format!("playlist:{road}"), &st).unwrap();
+        assert_eq!(l.iter().map(|r| r[0].as_str()).collect::<Vec<_>>(), ["0000000000000000000t01", "0000000000000000000t05", t02]);
     }
 
     #[test]
@@ -800,23 +956,25 @@ mod tests {
 
     #[test]
     fn fake_lists() {
-        let p = fake_list("playlists", &[]).unwrap();
-        assert_eq!(p.len(), 1);
-        assert_eq!(&p[0][..4], [crate::spot::fake::PLAYLISTS[0].id, "Road", "3", "tester"]);
-        let a = fake_list(&format!("album:{}", crate::spot::fake::ALBUMS[0].id), &[]).unwrap();
+        let st = crate::spot::fake_account::State::default();
+        let p = fake_list("playlists", &st).unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0], [crate::spot::fake::PLAYLISTS[0].id, "Road", "3", "tester", "", "1"]);
+        assert_eq!(p[1], [crate::spot::fake::PLAYLISTS[2].id, "Shared", "1", "someone", "", "0"]);
+        let a = fake_list(&format!("album:{}", crate::spot::fake::ALBUMS[0].id), &st).unwrap();
         assert_eq!(a.len(), 3);
         assert!(a.iter().all(|r| r[6] == "1"));
         assert_eq!(a[0][1], "Album One");
-        let liked: Vec<String> = crate::spot::fake::LIKED.iter().map(|s| s.to_string()).collect();
-        let l = fake_list("liked", &liked).unwrap();
+        let l = fake_list("liked", &st).unwrap();
         assert_eq!(l.iter().map(|r| r[6].as_str()).collect::<Vec<_>>(), ["1", "1", "1", "0"]);
-        let ids = fake_list("likes", &liked[..2]).unwrap();
-        assert_eq!(ids, [vec![liked[0].clone()], vec![liked[1].clone()]]);
-        assert!(fake_list("playlist:nope", &[]).is_none());
-        let r = fake_list("radio:0000000000000000000t03", &[]).unwrap();
+        st.set_liked("0000000000000000000t01", false);
+        let ids = fake_list("likes", &st).unwrap();
+        assert_eq!(ids, [["0000000000000000000t03"], ["0000000000000000000t05"], ["0000000000000000000t06"]]);
+        assert!(fake_list("playlist:nope", &st).is_none());
+        let r = fake_list("radio:0000000000000000000t03", &st).unwrap();
         assert_eq!(r.len(), crate::spot::fake::TRACKS.len());
         assert_eq!(r[0][1], "Album Two");
-        assert!(fake_list("radio:0000000000000000000t99", &[]).is_none());
+        assert!(fake_list("radio:0000000000000000000t99", &st).is_none());
     }
 
     #[test]

@@ -581,8 +581,16 @@ static void on_heart(lv_event_t *e) {
 }
 
 /* A long press on the heart: the picker for the playing track (a library track; not a book or a service's stream). */
+/* A hold on the heart: the playlist picker for the track (a Spotify song's: its playlists on Spotify). */
 static void on_heart_long(lv_event_t *e) {
 	(void)e;
+	if (sp_service_of(np.path) == SVC_SPOTIFY) {
+		char path[sizeof np.path];
+		snprintf(path, sizeof path, "%s", np.path);
+		nowplaying_close();
+		sp_pladd_open(path);
+		return;
+	}
 	if (!np.fav_known || np.book || ui_is_stream(np.path)) return;
 	const char *p = np.path;
 	nowplaying_close();
@@ -611,18 +619,25 @@ static struct {
 
 static void on_radio_chosen(void *ud, int choice) {
 	(void)ud;
-	if (choice == 0) sp_radio_open(radio_seed.id, radio_seed.title, true);
+	if (choice == 0) {
+		char path[96];
+		snprintf(path, sizeof path, "%s%s", sp_track_prefix(SVC_SPOTIFY), radio_seed.id);
+		nowplaying_close();
+		sp_pladd_open(path);
+	} else if (choice == 1) {
+		sp_radio_open(radio_seed.id, radio_seed.title, true);
+	}
 }
 
 /* A hold on the title and artist lines: the sheet to the track's artist or album (a library track; a book hides the
- * target), or to a Spotify song's radio. */
+ * target), or, for a Spotify song, to add it to a playlist or go to its radio. */
 static void on_lines_hold(lv_event_t *e) {
 	(void)e;
 	if (sp_service_of(np.path) == SVC_SPOTIFY) {
 		snprintf(radio_seed.id, sizeof radio_seed.id, "%s", np.path + strlen(sp_track_prefix(SVC_SPOTIFY)));
 		snprintf(radio_seed.title, sizeof radio_seed.title, "%s", np.title_text);
-		const char *const options[] = {tr("Go to song radio")};
-		sheet_open(np.title_text, options, 1, on_radio_chosen, NULL);
+		const char *const options[] = {tr("Add to playlist"), tr("Go to song radio")};
+		sheet_open(np.title_text, options, 2, on_radio_chosen, NULL);
 		return;
 	}
 	if (!library_track_place(ui_library(), np.path, &place.album, &place.artist, place.artist_name, sizeof place.artist_name)) {

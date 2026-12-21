@@ -663,6 +663,9 @@ msgid_plural "Added to queue: %zu tracks"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Added to the playlist"
+msgstr ""
+
 #, c-format
 msgid "Adding covers… %1$zu of %2$zu"
 msgstr ""
@@ -713,6 +716,9 @@ msgstr ""
 #. TR: %s is the playlist's name (library data).
 #, c-format
 msgid "Already in %s"
+msgstr ""
+
+msgid "Already in the playlist"
 msgstr ""
 
 msgid "Already playing"
@@ -1191,7 +1197,15 @@ msgstr ""
 msgid "Could not save the profile"
 msgstr ""
 
+#. TR: %s is a Spotify playlist's name.
+#, c-format
+msgid "Couldn't add to %s"
+msgstr ""
+
 msgid "Couldn't add to Liked Songs"
+msgstr ""
+
+msgid "Couldn't add to the playlist"
 msgstr ""
 
 msgid "Couldn't connect"
@@ -1245,7 +1259,15 @@ msgstr ""
 msgid "Couldn't refresh"
 msgstr ""
 
+#. TR: %s is a Spotify playlist's name.
+#, c-format
+msgid "Couldn't remove from %s"
+msgstr ""
+
 msgid "Couldn't remove from Liked Songs"
+msgstr ""
+
+msgid "Couldn't remove from the playlist"
 msgstr ""
 
 msgid "Couldn't rename it"
@@ -2261,6 +2283,9 @@ msgstr ""
 msgid "No playlists yet. Tap + to make one."
 msgstr ""
 
+msgid "No playlists you can add to"
+msgstr ""
+
 msgid "No profiles saved"
 msgstr ""
 
@@ -2752,10 +2777,21 @@ msgstr ""
 msgid "Remove from playlist"
 msgstr ""
 
+msgid "Remove from this playlist"
+msgstr ""
+
+#. TR: %s is a Spotify playlist's name.
+#, c-format
+msgid "Removed from %s"
+msgstr ""
+
 msgid "Removed from Favourites"
 msgstr ""
 
 msgid "Removed from Liked Songs"
+msgstr ""
+
+msgid "Removed from the playlist"
 msgstr ""
 
 msgid "Rename"
