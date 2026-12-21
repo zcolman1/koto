@@ -17,7 +17,7 @@ import threading
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_spotify import FIX, REPO, WIFI, Rig, dumps, held, kbd_tap, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
+from check_spotify import check_home_refresh, check_np_album, FIX, REPO, WIFI, Rig, dumps, held, kbd_tap, where, HEART, listed, setting, splists, spstates, tracks  # noqa: E402
 
 UUID = "0123abcd-0000-4000-8000-00000000000%d"
 CREDS = {"refresh_token": "r1", "user_id": 7, "country": "AU", "name": "Ada"}
@@ -28,7 +28,7 @@ SONGS = {101: ("album_1.flac", "audio/flac"), 102: ("album_2.flac", "audio/flac"
 
 def song(i):
     return {"type": "track", "item": {"id": i, "title": f"Song {i}", "duration": 2, "artist": {"name": "Ann"},
-                                      "album": {"title": "Al", "cover": UUID % 1}, "streamReady": True}}
+                                      "album": {"id": 9, "title": "Al", "cover": UUID % 1}, "streamReady": True}}
 
 
 def mix(i, name, kind="DAILY_MIX"):
@@ -248,6 +248,11 @@ def check_lists_and_play(rig):
     return "lists load; an album's FLAC files play in order on one output open"
 
 
+def check_refresh(rig):
+    server = Tidal()
+    return check_home_refresh(rig, TIDAL_PAGE, "tidal", UUID % 2, env=server.env(), setup=save_account)
+
+
 def check_mixes(rig):
     """Mixes & Radio: the saved mixes, then TIDAL's own, each once and none of videos; one opens, plays and has its
     picture."""
@@ -273,6 +278,38 @@ def check_quality_and_encrypted(rig):
     assert 2 in tracks(out) and 1 not in tracks(out)[1:], f"quality: the AAC song after the encrypted one {tracks(out)}\n{out}"
     assert "encrypted" in out, f"quality: the encrypted file\n{out}"
     return "High plays AAC; an encrypted file is not played"
+
+
+def check_queue(rig):
+    """A TIDAL song's hold puts it after the song playing."""
+    server = Tidal()
+    kw = dict(paced=True, env=server.env(), setup=save_account)
+    album = [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800"]
+    hold = held(where(rig, "queue", album, "Song 102", **kw), str(rig.base / "queue.png"))
+    road = f"tidal:playlist:{UUID % 2}"
+    out, _ = rig.play("queue", [*album, *listed(road), f"spplay {road} 0", "await playing 1 5000", "key play down", "key play up",
+                                hold, "wait 400", "sheettap Play next", "wait 400", "queue"], **kw)
+    assert re.findall(r"^queued: \d+ tidal:track:(\d+)", out, re.M) == ["101", "102", "104"], out
+    return "a held TIDAL song goes next"
+
+
+def check_now_playing_album(rig):
+    server = Tidal()
+    return check_np_album(rig, TIDAL_PAGE, f"tidal:playlist:{UUID % 2}", 0, "Song 101", "Al", "Song 103",
+                          env=server.env(), setup=save_account)
+
+
+def check_go_album(rig):
+    """A TIDAL playlist song opens its album, whose menu queues all the songs."""
+    server = Tidal()
+    kw = dict(paced=True, env=server.env(), setup=save_account)
+    road = [*TIDAL_PAGE, "wait 800", f"splistopen tidal:playlist:{UUID % 2} Road", "wait 800"]
+    hold = held(where(rig, "go_album", road, "Song 101", **kw), str(rig.base / "go_album.png"))
+    out, _ = rig.play("go_album", [*road, hold, "wait 400", "sheettap Go to album", "wait 800", "dump",
+                                   "tap 444 86", "wait 400", "sheettap Add to queue", "wait 500", "queue"], **kw)
+    assert "Song 103" in dumps(out)[0], out
+    assert re.findall(r"^queued: \d+ tidal:track:(\d+)", out, re.M) == ["101", "102", "103"], out
+    return "Go to album and queue the whole TIDAL album"
 
 
 def check_likes(rig):
@@ -343,7 +380,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
         rig = Rig(Path(tmp))
         failed = 0
-        for case in [check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+        for case in [check_refresh, check_queue, check_go_album, check_now_playing_album, check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
             if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
                 continue
             try:

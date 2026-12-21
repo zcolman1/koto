@@ -16,5 +16,6 @@ icons_b22 bold 22 percent
 icons_f24 fill 24 play heart chart-bar x-circle stop arrow-fat-up subtitles
 icons_f32 fill 32 heart
 icons_f36 fill 36 play pause
-icons_f44 fill 44 skip-back skip-forward heart spotify-logo
+icons_f44 fill 44 skip-back skip-forward heart spotify-logo check-circle
+icons_r44 regular 44 plus-circle
 kbd_24 regular 24 backspace=F55A arrow-elbow-down-left=F8A2 keyboard=F11C x=F00D caret-left=F053 caret-right=F054 check=F00C

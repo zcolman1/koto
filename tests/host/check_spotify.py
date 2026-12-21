@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from icons import glyph  # noqa: E402
 from paced_pcm import PacedFifo  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -43,7 +44,7 @@ HOME_STREAMING = "tap 240 372"
 STREAMING_SPOTIFY = "tap 240 236"
 SP_ROWS = {"recent": 236, "mixes": 336, "liked": 436, "playlists": 536, "albums": 636}
 BACK = "tap 36 86"
-REFRESH = "tap 444 86"  # the bar's refresh button, at its right end (Playlists', a list's, the Spotify page's)
+REFRESH = "tap 444 86"  # the service home page's refresh button
 INSTRUCTION = "On your phone, open Spotify, tap the devices icon and choose HiBy R1"
 
 
@@ -189,6 +190,24 @@ def check_large_cover(rig):
     return "a cover larger than the protocol limit fails without stopping Spotify"
 
 
+def check_home_refresh(rig, page, service, playlist, **kw):
+    """Only the service home has Refresh. Reopening Playlists and Road after a refresh reads both again."""
+    open_road = ["tapon Playlists", "wait 800", "dump", "tapon Road", "wait 800", "dump"]
+    out, _ = rig.play("home_refresh", [*page, "wait 800", *open_road, BACK, "wait 600", BACK, "wait 600",
+                                       "dump", REFRESH, "wait 800", *open_road], **kw)
+    lists, road, home, again, reopened = dumps(out)
+    assert glyph("arrows-clockwise") in home, out
+    assert all(glyph("arrows-clockwise") not in d for d in (lists, road, again, reopened)), out
+    assert all(glyph("dots-three") in d for d in (road, reopened)), out
+    for key in ("playlists", f"playlist:{playlist}"):
+        assert out.count(f"{service}: {key}: ") == 2, out
+    return "Refresh on the service home reloads Playlists and its playlist on reopening"
+
+
+def check_refresh(rig):
+    return check_home_refresh(rig, [*WIFI, "go spotify"], "spotify", P01)
+
+
 def check_recent(rig):
     out, _ = rig.play("recent", [*WIFI, "go spotify", "wait 800", "tapon Recently Played", "wait 800", "dump",
                                  "tapon Album Vorbis", "wait 800", "dump", BACK, "wait 1000",
@@ -243,15 +262,106 @@ def check_song_radio(rig):
 
     playing = [*road, "tapon Play", "await playing 1 5000", "np", "wait 800"]
     title = where(rig, "radio_np", playing, "Forty-Four", paced=True)
-    out, _ = rig.play("radio_np", [*playing, held(title, str(rig.base / "radio_np.png")), "wait 400",
+    out, _ = rig.play("radio_np", [*playing, held(title, str(rig.base / "radio_np.png")), "wait 400", "dump",
                                    "sheettap Go to song radio", "wait 1000", "dump"], paced=True)
     assert "sheettap: ok" in out, f"radio: no sheet on Now Playing's hold\n{out}"
-    radio = dumps(out)[-1]
+    sheet, radio = dumps(out)
+    assert "Go to album" not in sheet, out  # Forty-Four has no album id
     assert "Forty-Four Radio" in radio and "6 songs" in radio and "Play" in radio, f"radio: from Now Playing {radio}\n{out}"
     return "a song's hold, in a list or on Now Playing, goes to its radio, which plays from the song"
 
 
 HEART = "tap 424 513"  # Now Playing's heart
+
+
+def check_queue(rig):
+    """A song's hold puts it after the song playing (Play next) or at the queue's end (Add to queue), with its
+    metadata in the queue file."""
+    album = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800"]
+    row = where(rig, "queue", album, "Album One", paced=True)
+    hold = held(row, str(rig.base / "queue.png"))
+    out, d = rig.play("queue", [*album, *listed(f"playlist:{P01}"), f"spplay playlist:{P01} 0", "await playing 1 5000",
+                                hold, "wait 400", "sheettap Play next", "wait 350", "dump", "wait 500",
+                                hold, "wait 400", "sheettap Add to queue", "wait 350", "dump", "queue",
+                                "np", "wait 400", "dump"], paced=True)
+    assert re.findall(r"^queued: \d+ spotify:track:(\w+)", out, re.M) == [T(i) for i in (1, 2, 3, 5, 2)], out
+    first, last, playing = dumps(out)
+    assert "Playing next: Album One" in first and "Added to queue: Album One" in last, out
+    assert "Album One · Tester" in playing, out
+    saved = (d / "spotify/queue").read_text().splitlines()
+    assert f"spotify:track:{T(2)}\tAlbum One\tTester\tAlbum Vorbis\t3000\t" + "a1" * 20 + f"\t{A01}" in saved, saved
+    return "a held song goes next or last with its metadata"
+
+
+def check_saved_albums(rig):
+    """The save button flips before the fake's reply, rolls back on failure and follows a second tap during a write."""
+    save = "tap 424 338"
+    read = ["dump", "wait 500", "dump", "splist albums", "wait 500"]
+    out, _ = rig.play("saved", [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800",
+                                "dump", save, *read, "spfake list-fail save-album", save, *read,
+                                "spfake list-ok", save, *read, save, save, "wait 1000", "splist albums", "dump"], paced=True)
+    initial, removing, removed, saving, failed, retry, saved, twice = dumps(out)
+    assert all(glyph("check-circle") in d for d in (initial, saving, retry, saved, twice)), out
+    assert all(glyph("plus-circle") in d for d in (removing, removed, failed)), out
+    assert "Album removed" in removed and "Couldn't save the album" in failed and "Album saved" in saved, out
+    assert [[t for _, t, _ in rows] for _, _, rows in splists(out)] == [["Mono"], ["Mono"], ["Album Vorbis", "Mono"], ["Album Vorbis", "Mono"]], out
+    return "the album button follows taps immediately, including a reversal and a failed write"
+
+
+def check_queue_lists(rig):
+    """A hold fetches an unloaded album; the playlist's menu queues its songs together."""
+    recent = [*WIFI, "go spotify", "wait 800", "tapon Recently Played", "wait 800"]
+    hold = held(where(rig, "bulk", recent, "Album Vorbis", paced=True), str(rig.base / "bulk.png"))
+    add = [hold, "wait 400", "sheettap Add to queue", "wait 600"]
+    out, d = rig.play("bulk", [*recent, f"spfake list-fail album:{A01}", *add, "dump", "spfake list-ok",
+                               *listed(f"playlist:{P01}"), f"spplay playlist:{P01} 0", "await playing 1 5000",
+                               *add, "tapon Road", "wait 700", "tap 444 86", "wait 400", "sheettap Play next",
+                               "wait 600", "queue"], paced=True)
+    assert "Couldn't load the songs" in dumps(out)[0], out
+    assert re.findall(r"^queued: \d+ spotify:track:(\w+)", out, re.M) == [T(i) for i in (1, 1, 3, 5, 3, 5, 2, 3, 4)], out
+    assert "Album Three" in (d / "spotify/queue").read_text(), out
+    return "a failed album load toasts, then the album and playlist queue in order"
+
+
+def check_album_holds(rig):
+    """Both views of Albums queue the album, starting playback when the queue was empty."""
+    grid = held("tap 114 220", str(rig.base / "grid.png"))
+    row = held("tap 220 172", str(rig.base / "row.png"))
+    out, _ = rig.play("album_holds", [*WIFI, "go spotify", "wait 800", "tapon Albums", "wait 800",
+                                      grid, "wait 400", "sheettap Add to queue", "await playing 1 5000",
+                                      "key play down", "key play up", "tap 444 86", "wait 500",
+                                      row, "wait 400", "sheettap Add to queue", "wait 500", "queue"],
+                      settings="ui.np_on_play=0\n", paced=True)
+    assert re.findall(r"^queued: \d+ spotify:track:(\w+)", out, re.M) == [T(i) for i in (2, 3, 4)] * 2, out
+    return "Albums queues from the grid and the list"
+
+
+def check_np_album(rig, page, playlist, index, song, album, last, **kw):
+    """The playing song's title hold jumps from a playlist to the album in the queue metadata."""
+    playing = [*page, "wait 800", *listed(playlist), f"spplay {playlist} {index}", "await playing 1 5000",
+               "key play down", "key play up", "np", "wait 600"]
+    title = where(rig, "np_album", playing, song, paced=True, **kw)
+    hold = held(title, str(rig.base / "np_album.png"))
+    out, _ = rig.play("np_album", [*playing, hold, "wait 400", "dump", "sheettap Go to album", "wait 900", "dump"],
+                      paced=True, **kw)
+    sheet, page = dumps(out)
+    assert "Go to album" in sheet and album in page and last in page and "Shuffle" in page, out
+    return "Now Playing opens the queued song's album from a playlist"
+
+
+def check_now_playing_album(rig):
+    return check_np_album(rig, [*WIFI, "go spotify"], f"playlist:{P01}", 1, "Album Two", "Album Vorbis", "Album Three")
+
+
+def check_go_album(rig):
+    """Go to album opens the song's album and is absent there."""
+    road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
+    hold = held(where(rig, "go_album", road, "Album Two", paced=True), str(rig.base / "go_album.png"))
+    out, _ = rig.play("go_album", [*road, hold, "wait 400", "sheettap Go to album", "wait 800", "dump",
+                                   hold, "wait 400", "dump"], paced=True)
+    album, sheet = dumps(out)
+    assert "Album Vorbis" in album and "Album Three" in album and "Play next" in sheet and "Go to album" not in sheet, out
+    return "Go to album opens the album once"
 
 
 def check_likes(rig):
@@ -692,7 +802,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_refresh, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

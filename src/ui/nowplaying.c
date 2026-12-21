@@ -612,34 +612,42 @@ static void on_place_chosen(void *ud, int choice) {
 	if (!origin_open(route)) ui_toast(tr("Not available"));
 }
 
-/* The Spotify song the hold sheet's radio row opens, kept from its opening as place is. */
+/* The streamed song and its album, kept while the sheet is up as place is. */
 static struct {
 	sp_service_t svc;
-	char id[64], title[sizeof np.title_text];
-} radio_seed;
+	char path[sizeof np.path], title[sizeof np.title_text];
+	ui_sp_item_t album;
+} stream_song;
 
-static void on_radio_chosen(void *ud, int choice) {
+static void on_stream_chosen(void *ud, int choice) {
 	(void)ud;
 	if (choice == 0) {
-		char path[96];
-		snprintf(path, sizeof path, "%s%s", sp_track_prefix(radio_seed.svc), radio_seed.id);
 		nowplaying_close();
-		sp_pladd_open(path);
-	} else if (choice == 1) {
-		sp_radio_open(radio_seed.id, radio_seed.title, true);
+		sp_pladd_open(stream_song.path);
+	} else if (choice == 1 && stream_song.svc == SVC_SPOTIFY) {
+		sp_radio_open(stream_song.path + strlen(sp_track_prefix(stream_song.svc)), stream_song.title, true);
+	} else if (choice >= 0 && stream_song.album.id[0]) {
+		char key[64];
+		snprintf(key, sizeof key, "%salbum:%s", stream_song.svc == SVC_TIDAL ? "tidal:" : "", stream_song.album.id);
+		sp_list_jump(key, stream_song.album.cover, stream_song.album.title[0] ? stream_song.album.title : tr("Album"));
 	}
 }
 
-/* A hold on the title and artist lines: the sheet to the track's artist or album (a library track; a book hides the
- * target), or, for a Spotify song, to add it to a playlist or go to its radio. */
+/* A hold on the title and artist lines: a library track's artist and album, or a streamed song's playlist
+ * picker, radio (Spotify) and album when known. */
 static void on_lines_hold(lv_event_t *e) {
 	(void)e;
 	if (sp_service_of(np.path) != SVC_COUNT) {
-		radio_seed.svc = sp_service_of(np.path);
-		snprintf(radio_seed.id, sizeof radio_seed.id, "%s", np.path + strlen(sp_track_prefix(radio_seed.svc)));
-		snprintf(radio_seed.title, sizeof radio_seed.title, "%s", np.title_text);
-		const char *const options[] = {tr("Add to playlist"), tr("Go to song radio")};
-		sheet_open(np.title_text, options, radio_seed.svc == SVC_TIDAL ? 1 : 2, on_radio_chosen, NULL);
+		const ui_actions_t *a = ui_actions();
+		stream_song.svc = sp_service_of(np.path);
+		snprintf(stream_song.path, sizeof stream_song.path, "%s", np.path);
+		snprintf(stream_song.title, sizeof stream_song.title, "%s", np.title_text);
+		const char *options[3] = {tr("Add to playlist")};
+		size_t n = 1;
+		if (stream_song.svc == SVC_SPOTIFY) options[n++] = tr("Go to song radio");
+		stream_song.album.id[0] = '\0';
+		if (a && a->sp_track_album && a->sp_track_album(np.path, &stream_song.album)) options[n++] = tr("Go to album");
+		sheet_open(np.title_text, options, n, on_stream_chosen, NULL);
 		return;
 	}
 	if (!library_track_place(ui_library(), np.path, &place.album, &place.artist, place.artist_name, sizeof place.artist_name)) {

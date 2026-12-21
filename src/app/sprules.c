@@ -58,14 +58,15 @@ static void put_field(char *dst, size_t cap, const char *src) {
 }
 
 size_t sp_meta_format(const sp_meta_t *m, char *out, size_t cap) {
-	char path[96], title[128], artist[128], album[128], cover[41];
+	char path[96], title[128], artist[128], album[128], cover[41], album_id[23];
 	put_field(path, sizeof path, m->path);
 	put_field(title, sizeof title, m->title);
 	put_field(artist, sizeof artist, m->artist);
 	put_field(album, sizeof album, m->album);
 	put_field(cover, sizeof cover, m->cover);
-	int n = snprintf(out, cap, "%s\t%s\t%s\t%s\t%llu\t%s\n", path, title, artist, album,
-					 (unsigned long long)m->duration_ms, cover);
+	put_field(album_id, sizeof album_id, m->album_id);
+	int n = snprintf(out, cap, "%s\t%s\t%s\t%s\t%llu\t%s\t%s\n", path, title, artist, album,
+					 (unsigned long long)m->duration_ms, cover, album_id);
 	return n > 0 && (size_t)n < cap ? (size_t)n : 0;
 }
 
@@ -96,6 +97,8 @@ bool sp_meta_parse(char *line, sp_meta_t *m) {
 	snprintf(m->album, sizeof m->album, "%s", f[3]);
 	m->duration_ms = strtoull(f[4], NULL, 10);
 	snprintf(m->cover, sizeof m->cover, "%s", f[5]);
+	const char *album_id = next_field(&p); /* absent in older queues */
+	if (album_id && strlen(album_id) < sizeof m->album_id) snprintf(m->album_id, sizeof m->album_id, "%s", album_id);
 	return true;
 }
 

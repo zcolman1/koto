@@ -32,6 +32,7 @@ typedef struct {
 #define PAL_REMOVE 0xBD3829
 #define PAL_REMOVE_PRESSED 0x9C2C21
 #define PAL_SPOTIFY 0x21D763 /* Spotify's green, 0x1ED760, as the panel can show it */
+#define PAL_SPOTIFY_PRESSED 0x18AC4D /* pressed: a darker green */
 #define PAL_BAT_OK 0x39BE5A
 #define PAL_BAT_LOW 0xDE3C31
 

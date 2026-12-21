@@ -27,6 +27,7 @@
 #define ICON_CELL_SIGNAL_MEDIUM "\xEE\x85\x88" /* U+E148 */
 #define ICON_CHART_BAR "\xEE\x85\x90" /* U+E150 */
 #define ICON_CHECK "\xEE\x86\x82" /* U+E182 */
+#define ICON_CHECK_CIRCLE "\xEE\x86\x84" /* U+E184 */
 #define ICON_CIRCLE_HALF "\xEE\x86\x8C" /* U+E18C */
 #define ICON_CLOCK_COUNTER_CLOCKWISE "\xEE\x86\xA0" /* U+E1A0 */
 #define ICON_CLOUD_RAIN "\xEE\x86\xB4" /* U+E1B4 */
@@ -65,6 +66,7 @@
 #define ICON_PLAY "\xEE\x8F\x90" /* U+E3D0 */
 #define ICON_PLAYLIST "\xEE\x9A\xAA" /* U+E6AA */
 #define ICON_PLUS "\xEE\x8F\x94" /* U+E3D4 */
+#define ICON_PLUS_CIRCLE "\xEE\x8F\x96" /* U+E3D6 */
 #define ICON_POWER "\xEE\x8F\x9A" /* U+E3DA */
 #define ICON_QUEUE "\xEE\x9A\xAC" /* U+E6AC */
 #define ICON_RADIO "\xEE\x9D\xBE" /* U+E77E */

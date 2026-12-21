@@ -56,7 +56,7 @@ fn offset(r: &Request<Incoming>) -> usize {
 
 fn song(id: usize) -> Value {
     json!({"type": "track", "item": {"id": id, "title": "Song", "version": "Live", "duration": 61, "streamReady": true,
-        "allowStreaming": id != 3, "artist": {"name": "Ann"}, "album": {"title": "Al", "cover": UUID}}})
+        "allowStreaming": id != 3, "artist": {"name": "Ann"}, "album": {"id": 9, "title": "Al", "cover": UUID}}})
 }
 
 #[tokio::test]
@@ -155,7 +155,7 @@ async fn lists_page_and_map() {
     assert_eq!(ids[249], ["249"]);
     let liked = library::list(&t, &s, "liked").await.unwrap();
     assert_eq!(liked.len(), 250);
-    assert_eq!(liked[1], ["1", "Song (Live)", "Ann", "Al", "61000", UUID, "1"]);
+    assert_eq!(liked[1], ["1", "Song (Live)", "Ann", "Al", "61000", UUID, "1", "9"]);
     assert_eq!(liked[3][6], "0", "not streamable");
     assert!(liked.iter().enumerate().all(|(i, r)| r[0] == i.to_string()), "the pages keep their order");
     assert_eq!(library::list(&t, &s, "albums").await.unwrap(), [["9", "Al", "Ann", UUID]]);

@@ -46,6 +46,7 @@ static uint32_t role_rgb(const palette_t *p, role_t r) {
 	case ROLE_BLACK: return PAL_BLACK;
 	case ROLE_HEART: return PAL_HEART;
 	case ROLE_SPOTIFY: return PAL_SPOTIFY;
+	case ROLE_SPOTIFY_PRESSED: return PAL_SPOTIFY_PRESSED;
 	case ROLE_REMOVE: return PAL_REMOVE;
 	case ROLE_REMOVE_PRESSED: return PAL_REMOVE_PRESSED;
 	case ROLE_BAT_OK: return PAL_BAT_OK;

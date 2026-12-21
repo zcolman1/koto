@@ -54,13 +54,6 @@ bool spotify_path(const char *path);
  * only the image's kind and size, the same for every album); "" when the id is shorter. */
 void sp_cover_key(const char *image_hex, char out[17]);
 
-/* A queued track's metadata as the queue file keeps it; cover is the image id ("" none). */
-typedef struct {
-	char path[96];
-	char title[128], artist[128], album[128];
-	uint64_t duration_ms;
-	char cover[41];
-} sp_meta_t;
 /* One line of the queue file, with its newline (tabs and newlines inside a field become spaces); 0 when it
  * does not fit cap. */
 size_t sp_meta_format(const sp_meta_t *m, char *out, size_t cap);
@@ -116,6 +109,12 @@ void spotify_ui_cover(const char *cover_key);
 bool spotify_ui_refresh(const char *key);
 bool spotify_ui_refreshing(const char *key);
 ui_sp_like_t spotify_ui_liked(const char *path);
+bool spotify_ui_track_album(const char *path, ui_sp_item_t *out);
+bool spotify_ui_track(const char *key, size_t i, sp_meta_t *out);
+void spotify_ui_queue_list(const char *key, bool next);
+void spotify_ui_queue(const sp_meta_t *track, bool next);
+ui_sp_like_t spotify_ui_saved(const char *id);
+void spotify_ui_save_album(const char *id, bool on);
 bool spotify_ui_like(const char *path, bool on);
 bool spotify_ui_pl_edit(const char *path, const char *playlist_id, bool add);
 bool spotify_ui_pl_create(const char *path, const char *name);

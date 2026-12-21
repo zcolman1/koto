@@ -1,4 +1,4 @@
-//! LIST, COVER, LIKE, PL_EDIT and PL_CREATE from the app channel: the account's library over Spotify's internal
+//! LIST, COVER, LIKE, SAVE_ALBUM, PL_EDIT and PL_CREATE from the app channel: the account's library over Spotify's internal
 //! spclient API. `list(ctx, f)` / `cover(ctx, f)` / `like(ctx, f)` / `pl_edit(ctx, f)` / `pl_create(ctx, f)` are
 //! called by app.rs on the main thread and answer from a spawned task.
 //! With `--fake` the canned account of fake.rs answers instead.
@@ -65,10 +65,11 @@ pub fn cover(ctx: &Arc<Ctx>, f: Frame) {
 }
 
 /// LIKE `<track id> FS 1|0`: the song is added to Liked Songs (1) or taken out (0). OK with no payload.
+/// SAVE_ALBUM: the same for an album id and the saved albums.
 pub fn like(ctx: &Arc<Ctx>, f: Frame) {
     let c = ctx.clone();
     tokio::spawn(async move {
-        let reply = match do_like(&c, &f.payload).await {
+        let reply = match do_like(&c, &f.payload, f.ty == proto::Type::SaveAlbum as u8).await {
             Ok(()) => proto::ok(f.id, Vec::new()),
             Err((code, msg)) => proto::err(f.id, code.as_str(), &msg),
         };
@@ -84,8 +85,11 @@ fn like_fields(payload: &[u8]) -> Option<(String, bool)> {
     }
 }
 
-async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
+async fn do_like(ctx: &Arc<Ctx>, payload: &[u8], album: bool) -> Result<(), Failure> {
     if let Some(t) = &ctx.tidal {
+        if album {
+            return Err((ErrCode::BadRequest, "bad request".into()));
+        }
         return crate::tidal::library::like(t, &ctx.sessions, payload).await;
     }
     let Some((id, on)) = like_fields(payload) else {
@@ -93,6 +97,15 @@ async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
     };
     if ctx.fake.is_some() {
         fake_account::check(ctx).map_err(|c| (c, String::new()))?;
+        if album {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            if ctx.fake_account.failing("save-album") {
+                return Err((ErrCode::Server, "save-album-fail".into()));
+            }
+            let a = fake::ALBUMS.iter().find(|a| a.id == id).ok_or((ErrCode::BadRequest, "no such album".into()))?;
+            ctx.fake_account.save_album(a, on);
+            return Ok(());
+        }
         if ctx.fake_account.failing("like") {
             return Err((ErrCode::Server, "like-fail".into()));
         }
@@ -102,7 +115,7 @@ async fn do_like(ctx: &Arc<Ctx>, payload: &[u8]) -> Result<(), Failure> {
     }
     ctx.sessions.recheck();
     let s = ctx.sessions.session().await.map_err(|c| (c, String::new()))?;
-    write_like(&s, &id, on).await.map_err(|e| map_err(&e))
+    write_like(&s, &id, album, on).await.map_err(|e| map_err(&e))
 }
 
 /// PL_EDIT `<playlist id> FS <track id> FS 1|0`: the song is added to the end of the playlist (1) or taken out of it,
@@ -403,6 +416,7 @@ fn track_record(t: &Track, alts_playable: &HashMap<String, bool>) -> Option<Vec<
         t.duration().to_string(),
         cover_of(&t.album.cover_group.image),
         if playable { "1" } else { "0" }.to_string(),
+        SpotifyId::from_raw(t.album.gid()).map(|id| id.to_base62()).unwrap_or_default(),
     ])
 }
 
@@ -535,17 +549,18 @@ async fn collection(s: &Session) -> Result<Vec<CollectionItem>, Error> {
     }
 }
 
-/// The write that adds a song to the `collection` set (Liked Songs) or marks it removed, as Spotify's own apps do.
-fn like_request(user: String, id: &str, on: bool, now_s: i32, update_id: String) -> WriteRequest {
-    let item = CollectionItem { uri: format!("spotify:track:{id}"), added_at: if on { now_s } else { 0 }, is_removed: !on, ..Default::default() };
+/// The write that adds a song or album to the `collection` set or marks it removed, as Spotify's own apps do.
+fn like_request(user: String, id: &str, album: bool, on: bool, now_s: i32, update_id: String) -> WriteRequest {
+    let kind = if album { "album" } else { "track" };
+    let item = CollectionItem { uri: format!("spotify:{kind}:{id}"), added_at: if on { now_s } else { 0 }, is_removed: !on, ..Default::default() };
     WriteRequest { username: user, set: "collection".into(), items: vec![item], client_update_id: update_id, ..Default::default() }
 }
 
-async fn write_like(s: &Session, id: &str, on: bool) -> Result<(), Error> {
+async fn write_like(s: &Session, id: &str, album: bool, on: bool) -> Result<(), Error> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let mut nonce = [0u8; 8];
     let _ = getrandom::getrandom(&mut nonce);
-    let req = like_request(s.username(), id, on, now.as_secs() as i32, hex(&nonce));
+    let req = like_request(s.username(), id, album, on, now.as_secs() as i32, hex(&nonce));
     s.spclient().request(&http::Method::POST, "/collection/v2/write", Some(collection_headers()), Some(&req.write_to_bytes()?)).await?;
     Ok(())
 }
@@ -751,15 +766,16 @@ pub(super) async fn fetch_cover(s: &Session, req: Request<Bytes>) -> Result<Vec<
 const SINGLES_COVER: &str = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0";
 
 fn fake_track_record(t: &fake::Track) -> Vec<String> {
-    let cover = fake::ALBUMS.iter().find(|a| a.title == t.album).map(|a| a.cover).unwrap_or(SINGLES_COVER);
+    let album = fake::ALBUMS.iter().find(|a| a.title == t.album);
     vec![
         t.id.into(),
         t.title.into(),
         t.artist.into(),
         t.album.into(),
         t.duration_ms.to_string(),
-        cover.into(),
+        album.map_or(SINGLES_COVER, |a| a.cover).into(),
         if t.file.is_some() { "1" } else { "0" }.into(),
+        album.map_or("", |a| a.id).into(),
     ]
 }
 
@@ -787,7 +803,7 @@ fn fake_list(key: &str, st: &fake_account::State) -> Option<Vec<Vec<String>>> {
             });
             Some(made.chain(canned).collect())
         }
-        "albums" => Some(fake::ALBUMS.iter().map(|a| vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]).collect()),
+        "albums" => Some(st.albums().iter().map(|a| vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]).collect()),
         "liked" => Some(fake_tracks(&liked.iter().map(String::as_str).collect::<Vec<_>>())),
         "likes" => Some(liked.iter().map(|id| vec![id.clone()]).collect()),
         _ => {
@@ -1024,6 +1040,7 @@ mod tests {
         t.artist.push(librespot_protocol::metadata::Artist { name: Some("Band".into()), ..Default::default() });
         let a = t.album.mut_or_insert_default();
         a.name = Some("Disc".into());
+        a.gid = Some(vec![3; 16]);
         let mut img = librespot_protocol::metadata::Image::default();
         img.file_id = Some(vec![0xcd; 20]);
         img.size = Some(librespot_protocol::metadata::image::Size::DEFAULT.into());
@@ -1040,7 +1057,8 @@ mod tests {
         let mut have = HashMap::new();
         have.insert(alt_id.clone(), true);
         let rec = track_record(&t, &have).unwrap();
-        assert_eq!(rec[1..], ["Song", "Band", "Disc", "2500", &"cd".repeat(20), "1"]);
+        assert_eq!(rec[7], SpotifyId::from_raw(&[3; 16]).unwrap().to_base62());
+        assert_eq!(rec[1..7], ["Song", "Band", "Disc", "2500", &"cd".repeat(20), "1"]);
         assert_eq!(rec[0].len(), 22);
         // An alternative that has no files: not playable.
         have.insert(alt_id, false);
@@ -1132,13 +1150,30 @@ mod tests {
 
     #[test]
     fn like_writes() {
-        let w = like_request("ada".into(), "0000000000000000000t01", true, 1700000000, "ab".into());
+        let w = like_request("ada".into(), "0000000000000000000t01", false, true, 1700000000, "ab".into());
         assert_eq!((w.username.as_str(), w.set.as_str(), w.client_update_id.as_str()), ("ada", "collection", "ab"));
         assert_eq!(w.items.len(), 1);
         assert_eq!(w.items[0].uri, "spotify:track:0000000000000000000t01");
         assert_eq!((w.items[0].added_at, w.items[0].is_removed), (1700000000, false));
-        let w = like_request("ada".into(), "0000000000000000000t01", false, 1700000000, "ab".into());
+        let w = like_request("ada".into(), "0000000000000000000t01", false, false, 1700000000, "ab".into());
         assert_eq!((w.items[0].added_at, w.items[0].is_removed), (0, true));
+    }
+
+    #[test]
+    fn album_writes() {
+        let st = fake_account::State::default();
+        let a = &fake::ALBUMS[1];
+        for on in [false, true] {
+            let w = like_request("ada".into(), a.id, true, on, 42, "ab".into());
+            assert_eq!(w.set, "collection");
+            assert_eq!(w.items[0].uri, format!("spotify:album:{}", a.id));
+            assert_eq!(w.items[0].is_removed, !on);
+            assert_eq!(w.items[0].added_at, if on { 42 } else { 0 });
+            st.save_album(a, on);
+            let saved = fake_list("albums", &st).unwrap();
+            assert_eq!(saved.iter().position(|r| r[0] == a.id), on.then_some(0));
+            assert!(fake_list(&format!("album:{}", a.id), &st).is_some());
+        }
     }
 
     #[test]

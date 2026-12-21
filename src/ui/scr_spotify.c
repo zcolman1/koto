@@ -68,7 +68,8 @@ typedef struct {
 	bool retry;   /* a tap on the card asks the helper again (signed out: for a new code) */
 	bool liked_asked; /* the Liked Songs list was asked for (its count): once per show, so a failure is no loop */
 	char line[N_ROWS][96]; /* what each row shows, so a refresh that changes nothing sets nothing */
-	sp_refresh_t refresh;  /* the bar's: every list asked for again, Liked Songs (its count) at once */
+	lv_obj_t *header, *refresh_button, *refresh_status;
+	bool refreshing; /* Liked Songs (its count) asked for again */
 } page_t;
 
 static page_t pages[SVC_COUNT];
@@ -94,39 +95,32 @@ void sp_family_hide(void) {
 
 /* ---- the refresh button --------------------------------------------------------------- */
 
-#define REFRESH_STATUS_W (480 - 4 * KIT_BAR_TARGET) /* between the back target and up to two icons, as Podcasts' */
+static void sp_refresh_update(page_t *p) {
+	const ui_actions_t *a = ui_actions();
+	bool shown = p->st.state == UI_SP_SIGNED_IN;
+	lv_obj_set_flag(p->refresh_button, LV_OBJ_FLAG_HIDDEN, !shown);
+	bool on = shown && a && a->sp_refreshing && a->sp_refreshing(services[p->svc].liked);
+	if (on == p->refreshing) return;
+	p->refreshing = on;
+	lv_obj_set_flag(p->refresh_status, LV_OBJ_FLAG_HIDDEN, !on);
+	nav_header_set_labels(p->header, !on, !on);
+}
 
 static void on_refresh(lv_event_t *e) {
-	sp_refresh_t *r = lv_event_get_user_data(e);
+	page_t *p = lv_event_get_user_data(e);
 	const ui_actions_t *a = ui_actions();
-	if (a && a->sp_refresh) a->sp_refresh(r->key());
-	sp_refresh_update(r);
+	if (a && a->sp_refresh) a->sp_refresh(services[p->svc].liked);
+	sp_refresh_update(p);
 }
 
-void sp_refresh_init(sp_refresh_t *r, lv_obj_t *header, int32_t x, const char *(*key)(void)) {
-	r->header = header;
-	r->key = key;
-	r->on = false;
-	r->button = kit_icon_button(header, ICON_ARROWS_CLOCKWISE, x, 0, on_refresh, r);
-	r->status = kit_label(header, type_secondary, ROLE_TEXT_DIM, REFRESH_STATUS_W);
-	lv_obj_set_style_text_align(r->status, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_align(r->status, LV_ALIGN_CENTER, 0, 0);
-	lv_label_set_text(r->status, tr("Refreshing\xE2\x80\xA6"));
-	lv_obj_add_flag(r->status, LV_OBJ_FLAG_HIDDEN);
-}
-
-void sp_refresh_update(sp_refresh_t *r) {
-	const ui_actions_t *a = ui_actions();
-	bool on = !lv_obj_has_flag(r->button, LV_OBJ_FLAG_HIDDEN) && a && a->sp_refreshing && a->sp_refreshing(r->key());
-	if (on == r->on) return;
-	r->on = on;
-	lv_obj_set_flag(r->status, LV_OBJ_FLAG_HIDDEN, !on);
-	nav_header_set_labels(r->header, !on, !on);
-}
-
-void sp_refresh_shown(sp_refresh_t *r, bool shown) {
-	lv_obj_set_flag(r->button, LV_OBJ_FLAG_HIDDEN, !shown);
-	sp_refresh_update(r);
+static void sp_refresh_init(page_t *p, lv_obj_t *header) {
+	p->header = header;
+	p->refresh_button = kit_icon_button(header, ICON_ARROWS_CLOCKWISE, 480 - KIT_BAR_TARGET, 0, on_refresh, p);
+	p->refresh_status = kit_label(header, type_secondary, ROLE_TEXT_DIM, 480 - 2 * KIT_BAR_TARGET);
+	lv_obj_set_style_text_align(p->refresh_status, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_align(p->refresh_status, LV_ALIGN_CENTER, 0, 0);
+	lv_label_set_text(p->refresh_status, tr("Refreshing\xE2\x80\xA6"));
+	lv_obj_add_flag(p->refresh_status, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* ---- the card ------------------------------------------------------------------------- */
@@ -278,7 +272,7 @@ static void refresh(page_t *p) {
 	if (a && a->sp_state) a->sp_state(p->svc, &p->st);
 	set_signin(p, p->st.state == UI_SP_SIGNED_OUT);
 	if (p->st.state != UI_SP_SIGNED_IN) p->liked_asked = false;
-	sp_refresh_shown(&p->refresh, p->st.state == UI_SP_SIGNED_IN);
+	sp_refresh_update(p);
 	if (p->st.state == UI_SP_SIGNED_IN) {
 		show_hidden(p->card, false);
 		spinner_set(p->spinner, false, 0);
@@ -405,14 +399,6 @@ void spotify_page_changed(void) {
 		if (p->scr.root && !lv_obj_has_flag(p->scr.root, LV_OBJ_FLAG_HIDDEN)) refresh(p);
 }
 
-static const char *spotify_key(void) {
-	return services[SVC_SPOTIFY].liked;
-}
-
-static const char *tidal_key(void) {
-	return services[SVC_TIDAL].liked;
-}
-
 /* Spotify's Liked Songs cover. Sample the current night tint on each draw. */
 static void liked_cover(lv_event_t *e) {
 	lv_draw_rect_dsc_t d;
@@ -445,7 +431,7 @@ static void create(sp_service_t svc) {
 	nav_header_set_large_title(header, true);
 	nav_header_track(header, col);
 	nav_header_set_right(header, KIT_BAR_TARGET);
-	sp_refresh_init(&p->refresh, header, 480 - KIT_BAR_TARGET, svc == SVC_TIDAL ? tidal_key : spotify_key);
+	sp_refresh_init(p, header);
 	lv_obj_t *title = kit_large_title(col, name, 0);
 	int mark_w = services[svc].mark.w;
 	lv_obj_t *mark = kit_icon(col, services[svc].mark.font, services[svc].mark.glyph, services[svc].mark.role);

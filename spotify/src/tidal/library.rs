@@ -173,7 +173,7 @@ fn artist(v: &Value) -> String {
     if one.is_empty() { text(&v["artists"][0]["name"]) } else { one }
 }
 
-/// id, title, artist, album, duration_ms, cover, playable.
+/// id, title, artist, album, duration_ms, cover, playable, album id.
 fn track(entry: &Value) -> Option<Vec<String>> {
     if entry["type"].as_str().is_some_and(|t| t != "track") {
         return None;
@@ -188,6 +188,7 @@ fn track(entry: &Value) -> Option<Vec<String>> {
         (v["duration"].as_u64().unwrap_or(0) * 1000).to_string(),
         text(&v["album"]["cover"]),
         if playable { "1" } else { "0" }.to_string(),
+        v["album"]["id"].as_u64().map(|id| id.to_string()).unwrap_or_default(),
     ])
 }
 

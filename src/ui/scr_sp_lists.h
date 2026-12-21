@@ -18,6 +18,8 @@ void sp_lists_changed(void);
  * cover key ("": the first song's cover); all three copied into the route's state, so each history entry shows its
  * own list. */
 void sp_list_open(const char *key, const char *cover, const char *title);
+/* As sp_list_open, from Now Playing: close it and jump to the list. */
+void sp_list_jump(const char *key, const char *cover, const char *title);
 /* Opens a Spotify song's radio (radio:<track id>) as sp_list_open does, under "<title> Radio" ("Song Radio" for no
  * title). from_now_playing: Now Playing closes and the list replaces the page under it, as its "Go to album" does. */
 void sp_radio_open(const char *track_id, const char *title, bool from_now_playing);

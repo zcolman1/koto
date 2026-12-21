@@ -701,6 +701,14 @@ msgstr ""
 msgid "Album pages"
 msgstr ""
 
+#. TR: Removed from Spotify's saved albums.
+msgid "Album removed"
+msgstr ""
+
+#. TR: Added to Spotify's saved albums.
+msgid "Album saved"
+msgstr ""
+
 msgid "Albums"
 msgstr ""
 
@@ -1250,6 +1258,10 @@ msgstr ""
 msgid "Couldn't load"
 msgstr ""
 
+#. TR: Play next or Add to queue could not load an album or playlist.
+msgid "Couldn't load the songs"
+msgstr ""
+
 msgid "Couldn't load. Tap to retry"
 msgstr ""
 
@@ -1291,7 +1303,15 @@ msgstr ""
 msgid "Couldn't remove from the playlist"
 msgstr ""
 
+#. TR: Spotify could not remove an album from the library.
+msgid "Couldn't remove the album"
+msgstr ""
+
 msgid "Couldn't rename it"
+msgstr ""
+
+#. TR: Spotify could not add an album to the library.
+msgid "Couldn't save the album"
 msgstr ""
 
 msgid "Couldn't save the equalizer"
@@ -2304,6 +2324,10 @@ msgid "No new episodes"
 msgstr ""
 
 msgid "No output"
+msgstr ""
+
+#. TR: An album or playlist has nothing available to queue.
+msgid "No playable songs"
 msgstr ""
 
 msgid "No playlists yet. Tap + to make one."

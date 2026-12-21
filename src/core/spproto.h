@@ -5,6 +5,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* A queued track's metadata as the queue file keeps it; cover is the image id ("" none). */
+typedef struct {
+	char path[96];
+	char title[128], artist[128], album[128];
+	uint64_t duration_ms;
+	char cover[41], album_id[23];
+} sp_meta_t;
+
 /* The frames r1player and its Spotify helper (r1spot) speak on both channels
  * (the plan's protocol table). Pure: no I/O, callable from any thread.
  *
@@ -17,7 +25,7 @@
  *
  * All integers are little-endian. */
 
-enum { SP_HELLO = 0x01, SP_ADVERTISE, SP_SIGN_OUT, SP_LIST, SP_COVER, SP_PREPARE, SP_QUALITY, SP_LIKE, SP_PL_EDIT, SP_PL_CREATE, SP_FAKE = 0x7F,
+enum { SP_HELLO = 0x01, SP_ADVERTISE, SP_SIGN_OUT, SP_LIST, SP_COVER, SP_PREPARE, SP_QUALITY, SP_LIKE, SP_PL_EDIT, SP_PL_CREATE, SP_SAVE_ALBUM, SP_FAKE = 0x7F,
 	   SP_OPEN = 0x10, SP_READ, SP_CLOSE, SP_OK = 0x40, SP_ERR = 0x41, SP_ACCOUNT = 0x81 };
 
 #define SP_MAX_PAYLOAD (1u << 20)

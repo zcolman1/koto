@@ -23,6 +23,8 @@ pub struct State {
     free: AtomicBool,
     /// The liked songs' ids, newest first, once a LIKE has changed them (None: fake::LIKED).
     liked: Mutex<Option<Vec<String>>>,
+    /// Saved albums, newest first (None: all the canned albums).
+    albums: Mutex<Option<Vec<&'static fake::Album>>>,
     /// The songs of the playlists a PL_EDIT has changed or a PL_CREATE made, by playlist id.
     playlists: Mutex<HashMap<String, Vec<String>>>,
     /// The playlists PL_CREATE made (id, name), oldest first.
@@ -71,6 +73,19 @@ impl State {
             l.insert(0, id.to_string());
         }
         *self.liked.lock().unwrap() = Some(l);
+    }
+
+    pub fn albums(&self) -> Vec<&'static fake::Album> {
+        self.albums.lock().unwrap().clone().unwrap_or_else(|| fake::ALBUMS.iter().collect())
+    }
+
+    pub fn save_album(&self, album: &'static fake::Album, on: bool) {
+        let mut saved = self.albums.lock().unwrap();
+        let albums = saved.get_or_insert_with(|| fake::ALBUMS.iter().collect());
+        albums.retain(|a| a.id != album.id);
+        if on {
+            albums.insert(0, album);
+        }
     }
 
     /// A playlist's songs now; None for no such playlist.
