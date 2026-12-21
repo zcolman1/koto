@@ -1,5 +1,5 @@
 //! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, list-fail, list-ok,
-//! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too, `list-fail edit` PL_EDIT. The liked
+//! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too, `list-fail edit` PL_EDIT and PL_CREATE. The liked
 //! songs start as fake::LIKED and follow the LIKEs; a playlist's songs start as fake.rs's and follow the PL_EDITs. `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
 //! library.rs. `check` is the fake's `Sessions::session()`: what a LIST, COVER or OPEN finds the account in.
 use std::{
@@ -23,8 +23,10 @@ pub struct State {
     free: AtomicBool,
     /// The liked songs' ids, newest first, once a LIKE has changed them (None: fake::LIKED).
     liked: Mutex<Option<Vec<String>>>,
-    /// The songs of the playlists a PL_EDIT has changed, by playlist id.
+    /// The songs of the playlists a PL_EDIT has changed or a PL_CREATE made, by playlist id.
     playlists: Mutex<HashMap<String, Vec<String>>>,
+    /// The playlists PL_CREATE made (id, name), oldest first.
+    created: Mutex<Vec<(String, String)>>,
 }
 
 /// The account as a request finds it, like `Sessions::session()`: an Offline account is reconnected first (signed in
@@ -77,6 +79,25 @@ impl State {
             return Some(t.clone());
         }
         fake::PLAYLISTS.iter().find(|p| p.id == id).map(|p| p.tracks.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// The playlists PL_CREATE made, newest first (as they go first in the account's list): id, name.
+    pub fn created(&self) -> Vec<(String, String)> {
+        self.created.lock().unwrap().iter().rev().cloned().collect()
+    }
+
+    /// A new playlist of the account's, named `name`, holding the song; its id.
+    pub fn create_playlist(&self, name: &str, track: &str) -> String {
+        let mut c = self.created.lock().unwrap();
+        let id = format!("{:0>22}", format!("n{:02}", c.len() + 1));
+        c.push((id.clone(), name.to_string()));
+        self.playlists.lock().unwrap().insert(id.clone(), vec![track.to_string()]);
+        id
+    }
+
+    /// Whether the account can change the playlist: its own, from fake.rs or made by PL_CREATE.
+    pub fn owns(&self, id: &str) -> bool {
+        fake::PLAYLISTS.iter().any(|p| p.id == id && p.owner == fake::USER) || self.created.lock().unwrap().iter().any(|(c, _)| c == id)
     }
 
     /// A song added goes last, as Spotify adds; one removed leaves every place it had. False for no such playlist.

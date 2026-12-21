@@ -643,6 +643,7 @@ msgid_plural "Added %zu to %s"
 msgstr[0] ""
 msgstr[1] ""
 
+#. TR: %s is a Spotify playlist's name.
 #. TR: %s is the playlist's name (library data).
 #, c-format
 msgid "Added to %s"
@@ -1220,6 +1221,9 @@ msgstr ""
 msgid "Couldn't copy '%s'"
 msgstr ""
 
+msgid "Couldn't create the playlist"
+msgstr ""
+
 #, c-format
 msgid "Couldn't delete %zu file"
 msgid_plural "Couldn't delete %zu files"
@@ -1304,6 +1308,11 @@ msgid "Cover tint"
 msgstr ""
 
 msgid "Create"
+msgstr ""
+
+#. TR: %s is the name of a Spotify playlist being made.
+#, c-format
+msgid "Creating %s…"
 msgstr ""
 
 msgid "Crossfade"
@@ -2281,9 +2290,6 @@ msgid "No output"
 msgstr ""
 
 msgid "No playlists yet. Tap + to make one."
-msgstr ""
-
-msgid "No playlists you can add to"
 msgstr ""
 
 msgid "No profiles saved"

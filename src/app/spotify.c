@@ -69,8 +69,8 @@ typedef struct {
 } list_t;
 
 /* PK_LIKES: the LIST of the liked songs' ids; PK_LIKE: a LIKE, its key "1<id>" (liked) or "0<id>"; PK_EDIT: a
- * PL_EDIT, its key "1<playlist id><track id>" (added) or "0...". */
-typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_EDIT, PK_OTHER } pend_kind_t;
+ * PL_EDIT, its key "1<playlist id><track id>" (added) or "0..."; PK_CREATE: a PL_CREATE, its key the song's id. */
+typedef enum { PK_NONE, PK_HELLO, PK_LIST, PK_COVER, PK_LIKES, PK_LIKE, PK_EDIT, PK_CREATE, PK_OTHER } pend_kind_t;
 typedef struct {
 	uint32_t id;
 	pend_kind_t kind;
@@ -778,6 +778,22 @@ static void on_reply(svc_t *sp, const sp_frame_t *f) {
 		} else {
 			edit_failed(add, playlist_name(sp, pl));
 			LOG("%s %s failed: %s\n", add ? "add to" : "remove from", pl, code);
+		}
+		notify();
+	} else if (r.kind == PK_CREATE) {
+		list_t *all = list_find(sp, "playlists");
+		if (all) all->fetched_ms = 0; /* the new one (or one made without its song): asked again when next shown */
+		const char *s[2];
+		size_t sl[2];
+		char name[128] = "";
+		if (ok && sp_fields(f->payload, f->len, s, sl, 2) == 2) copy_text(name, sizeof name, s[1], sl[1]);
+		if (ok && name[0]) {
+			/* TR: %s is a Spotify playlist's name. */
+			ui_toast(tr("Added to %s"), name);
+			LOG("created %.*s\n", (int)sl[0], s[0]);
+		} else {
+			ui_toast(tr("Couldn't create the playlist"));
+			LOG("create failed: %s\n", ok ? "bad reply" : code);
 		}
 		notify();
 	} else if (!ok) {
@@ -1692,6 +1708,23 @@ bool spotify_ui_pl_edit(const char *path, const char *pl, bool add) {
 	if (name[0]) ui_toast(tr("Removed from %s"), name);
 	else ui_toast(tr("Removed from the playlist"));
 	notify();
+	return true;
+}
+
+bool spotify_ui_pl_create(const char *path, const char *name) {
+	svc_t *sp = svc_of(path);
+	if (!sp || sp->d->id != SVC_SPOTIFY || !name || !name[0]) return false;
+	const char *id = path + strlen(sp_track_prefix(sp->d->id));
+	if (strlen(id) != ID_LEN) return false;
+	sp->last_use_ms = now_ms();
+	const char *f[2] = {name, id};
+	if (!helper_for_request(sp) || !request(sp, SP_PL_CREATE, f, 2, PK_CREATE, id)) {
+		ui_toast(tr("Couldn't create the playlist"));
+		return false;
+	}
+	LOG("CREATE playlist\n");
+	/* TR: %s is the name of a Spotify playlist being made. */
+	ui_toast(tr("Creating %s\xe2\x80\xa6"), name);
 	return true;
 }
 

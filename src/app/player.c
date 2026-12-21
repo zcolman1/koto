@@ -3331,6 +3331,7 @@ static const ui_actions_t ui_actions_impl = {
 	.sp_liked = spotify_ui_liked,
 	.sp_like = spotify_ui_like,
 	.sp_pl_edit = spotify_ui_pl_edit,
+	.sp_pl_create = spotify_ui_pl_create,
 	.track_meta = act_track_meta,
 	.radio_state = radio_ui_state,
 	.radio_stations = radio_ui_stations,

@@ -5,6 +5,7 @@
 //!   stream::prepare(ctx, f), stream::quality(ctx, f)   (app channel; reply on ctx.app_out)
 //!   library::list(ctx, f), library::cover(ctx, f)   LIST and COVER
 //!   library::like(ctx, f), library::pl_edit(ctx, f) LIKE and PL_EDIT
+//!   library::pl_create(ctx, f)                      PL_CREATE
 //!   signin::advertise(ctx, f)                       ADVERTISE
 //!   signin::events(ctx: Arc<Ctx>) -> impl Future    spawned by main; forwards account changes as ACCOUNT frames
 //!   SIGN_OUT is done in app.rs itself via ctx.sessions.sign_out().await
@@ -33,6 +34,8 @@ pub fn handle(ctx: &Arc<Ctx>, f: Frame) {
         library::like(ctx, f)
     } else if ty == Type::PlEdit as u8 {
         library::pl_edit(ctx, f)
+    } else if ty == Type::PlCreate as u8 {
+        library::pl_create(ctx, f)
     } else if ty == Type::Advertise as u8 {
         signin::advertise(ctx, f)
     } else if ty == Type::SignOut as u8 {

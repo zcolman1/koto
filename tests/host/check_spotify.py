@@ -353,6 +353,44 @@ def check_playlist_edits(rig):
     return "a song's hold adds it to the account's playlists (once) and takes it out of one; a failure puts it back"
 
 
+def kbd_tap(key):
+    """A tap on a letter key of the keyboard's letters page, or on its action key ("action"): kbdlogic.c's layout,
+    in the band along the screen's bottom 330 px."""
+    if key == "action":
+        return "tap 408 748"
+    for row, (letters, x0) in enumerate([("qwertyuiop", 2), ("asdfghjkl", 26), ("zxcvbnm", 74)]):
+        if key in letters:
+            return f"tap {x0 + letters.index(key) * 48 + 22} {470 + 8 + row * 78 + 36}"
+    raise ValueError(key)
+
+
+def check_playlist_create(rig):
+    """New playlist... in the picker names a Spotify playlist on the keyboard; Create makes it, first in the
+    account's list, holding the song, and goes back to where the add started. A make that fails says so."""
+    album = [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800"]
+    row = where(rig, "plcreate", album, "Album One", paced=True)
+    hold = held(row, str(rig.base / "plcreate.png"))
+    name = [kbd_tap(c) for c in "trip"]
+    out, _ = rig.play("plcreate", [*album, hold, "wait 400", "sheettap Add to playlist", "wait 800", "dump",
+                                   "tapon New playlist\u2026", "wait 600", *name, "wait 100", "dump",
+                                   kbd_tap("action"), "wait 100", "dump", "wait 600", "dump",
+                                   *listed("playlists"), "splist playlists",
+                                   "spfake list-fail edit", hold, "wait 400", "sheettap Add to playlist", "wait 800",
+                                   "tapon New playlist\u2026", "wait 600", *name, kbd_tap("action"), "wait 600", "dump"],
+                       paced=True)
+    picker, named, creating, back, failed = dumps(out)[:5]
+    assert "New playlist\u2026" in picker and "Road" in picker, f"plcreate: the picker {picker}\n{out}"
+    assert "trip" in named and "New playlist" in named, f"plcreate: the namer {named}\n{out}"
+    assert "Creating trip\u2026" in creating, f"plcreate: no word of the make {creating}\n{out}"
+    assert "Album Vorbis" in back and "Added to trip" in back, f"plcreate: not back at the album {back}\n{out}"
+    assert "CREATE playlist" in sp_log(out) and any(l.startswith("created ") for l in sp_log(out)), f"plcreate: {sp_log(out)}\n{out}"
+    pl = splists(out)[1::2][0]
+    assert pl[1] == 3 and pl[2][0][1] == "trip" and pl[2][1][1] == "Road", f"plcreate: the playlists {pl}\n{out}"
+    assert "create failed: server" in sp_log(out), f"plcreate: the failure {sp_log(out)}\n{out}"
+    assert "Couldn't create the playlist" in failed, f"plcreate: no toast for the failure {failed}\n{out}"
+    return "New playlist... makes a Spotify playlist holding the song, first in the list; a failure says so"
+
+
 def check_lists(rig):
     out, _ = rig.play("lists", [*PAGE, *listed("playlists"), "splist playlists", *listed("albums"), "splist albums",
                                 *listed(f"album:{A01}"), "splist " + f"album:{A01}", *listed("liked"), "splist liked",
@@ -637,7 +675,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_playlist_edits, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_wifi_states, check_large_cover, check_recent, check_mixes, check_song_radio, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

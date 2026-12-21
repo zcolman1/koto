@@ -618,6 +618,10 @@ typedef struct {
 	 * (nothing sent) when the playlist is held and has it; a removal takes the song out of the list held at once.
 	 * A failure toasts, and the playlist is asked for again. False when it could not be sent (toasted). */
 	bool (*sp_pl_edit)(const char *path, const char *playlist_id, bool add);
+	/* sp_pl_create makes a Spotify playlist named name, first in the account's list, holding a Spotify path's song.
+	 * It toasts "Creating <name>..." when sent, then "Added to <name>" or why not, and the playlists are asked for
+	 * again. False when it could not be sent (toasted). */
+	bool (*sp_pl_create)(const char *path, const char *name);
 	bool (*track_meta)(const char *path, lib_track_t *out);
 
 	/* LocalSend. ls_page: the page shows or hides (to_wifi: hidden by its Choose network, so Wi-Fi stays as it is).

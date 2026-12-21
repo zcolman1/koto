@@ -20,9 +20,9 @@
 #define CHIP_H 48
 #define PLUS_CHILD 5 /* the "New playlist..." chip, after the text row's five children */
 
-/* Row 0 is "New playlist...", row i the scanned playlist i - 1. For a Spotify song (spotify): row i is the account's
- * Spotify playlist sp.pl[i] that it can change; with none to show, one row says why (loading; failed, which a tap
- * asks for again; none). */
+/* Row 0 is "New playlist...", row i the scanned playlist i - 1; for a Spotify song (spotify), the account's Spotify
+ * playlist sp.pl[i - 1] that it can change, and while there are none to show for loading or a failure (a tap asks
+ * again), row 1 says so. */
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *header;
@@ -124,8 +124,10 @@ static void on_tap(lv_event_t *e) {
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
 	if (s.spotify) {
 		const ui_actions_t *a = ui_actions();
-		if (i < sp.n) {
-			if (a && a->sp_pl_edit && a->sp_pl_edit(sp.path, sp.pl[i].id, true)) nav_back(); /* toasted either way */
+		if (i == 0) {
+			plname_open_sp_create(sp.path);
+		} else if (i <= sp.n) {
+			if (a && a->sp_pl_edit && a->sp_pl_edit(sp.path, sp.pl[i - 1].id, true)) nav_back(); /* toasted either way */
 		} else if (sp.state == UI_SP_FAILED) {
 			refresh(); /* the failure was shown: this asks again */
 		}
@@ -157,17 +159,14 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
 	lv_obj_t *plus = lv_obj_get_child(row, PLUS_CHILD), *list = lv_obj_get_child(row, PLUS_CHILD + 1);
-	if (s.spotify) {
-		lv_obj_add_flag(plus, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i >= sp.n);
-		if (i < sp.n) rows_bind(row, NULL, sp.pl[i].name, ROLE_TEXT, NULL, NULL);
-		else if (sp.state == UI_SP_LOADING) rows_bind(row, NULL, tr("Loading\xe2\x80\xa6"), ROLE_TEXT_DIM, NULL, NULL);
+	lv_obj_set_flag(plus, LV_OBJ_FLAG_HIDDEN, i != 0);
+	lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i == 0 || (s.spotify && i > sp.n));
+	if (i != 0 && s.spotify) {
+		if (i <= sp.n) rows_bind(row, NULL, sp.pl[i - 1].name, ROLE_TEXT, NULL, NULL);
 		else if (sp.state == UI_SP_FAILED) rows_bind(row, NULL, tr("Couldn't load. Tap to retry"), ROLE_TEXT_DIM, NULL, NULL);
-		else rows_bind(row, NULL, tr("No playlists you can add to"), ROLE_TEXT_DIM, NULL, NULL);
+		else rows_bind(row, NULL, tr("Loading\xe2\x80\xa6"), ROLE_TEXT_DIM, NULL, NULL);
 		return;
 	}
-	lv_obj_set_flag(plus, LV_OBJ_FLAG_HIDDEN, i != 0);
-	lv_obj_set_flag(list, LV_OBJ_FLAG_HIDDEN, i == 0);
 	if (i == 0) {
 		rows_bind(row, NULL, tr("New playlist\xe2\x80\xa6"), ROLE_TEXT, NULL, NULL);
 		return;
@@ -183,7 +182,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 static void refresh(void) {
 	if (s.spotify) {
 		sp_read();
-		vlist_set_count(s.list, sp.n ? sp.n : 1);
+		vlist_set_count(s.list, 1 + (sp.n ? sp.n : sp.state != UI_SP_READY));
 		vlist_rebind(s.list); /* the same count may have other texts */
 		return;
 	}

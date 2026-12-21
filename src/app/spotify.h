@@ -118,5 +118,6 @@ bool spotify_ui_refreshing(const char *key);
 ui_sp_like_t spotify_ui_liked(const char *path);
 bool spotify_ui_like(const char *path, bool on);
 bool spotify_ui_pl_edit(const char *path, const char *playlist_id, bool add);
+bool spotify_ui_pl_create(const char *path, const char *name);
 
 #endif

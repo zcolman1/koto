@@ -33,6 +33,7 @@ static struct {
 	lv_obj_t *header, *ta, *rule, *message;
 	keyboard_t *kb;
 	bool rename;
+	char sp_path[96]; /* a Spotify playlist to make, holding this song ("" a playlist on the card) */
 	char **paths; /* create: what the new playlist holds */
 	size_t n;
 	char file[PATH_MAX_LEN]; /* rename: the playlist's file */
@@ -48,8 +49,14 @@ static void paths_free(void) {
 	s.n = 0;
 }
 
-/* What the field takes: the card's characters, and at most PL_NAME_MAX bytes. */
-static const namefield_rule_t typing = {plname_char_ok, PL_NAME_MAX};
+/* A Spotify playlist's name takes any character but a control one. */
+static bool sp_char_ok(uint32_t cp) {
+	return cp >= 0x20 && cp != 0x7F && !(cp >= 0x80 && cp < 0xA0);
+}
+
+/* What the field takes: the card's characters (Spotify's for a Spotify playlist), and at most PL_NAME_MAX bytes. Kept
+ * by the field, and set for each open. */
+static namefield_rule_t typing = {plname_char_ok, PL_NAME_MAX};
 
 /* Whether a playlist of that name (any case, .m3u or .m3u8) is in the folder the new file would go to; a rename
  * leaves its own file out. */
@@ -82,8 +89,8 @@ static bool name_taken(const char *name) {
 static void sync(void) {
 	char name[PL_NAME_MAX + 8];
 	namefield_trimmed(s.ta, name, sizeof name);
-	bool ok = plname_check(name) == PL_OK;
-	bool taken = ok && name_taken(name);
+	bool ok = s.sp_path[0] ? name[0] != '\0' : plname_check(name) == PL_OK;
+	bool taken = ok && !s.sp_path[0] && name_taken(name); /* Spotify's names need not differ */
 	if (taken) {
 		char text[PL_NAME_MAX + 160];
 		snprintf(text, sizeof text, tr("A playlist called %s exists"), name);
@@ -115,6 +122,12 @@ static void on_action(void *ud) {
 	library_t *lib = ui_library();
 	char name[PL_NAME_MAX + 8], path[PATH_MAX_LEN];
 	namefield_trimmed(s.ta, name, sizeof name);
+	if (s.sp_path[0]) {
+		const ui_actions_t *a = ui_actions();
+		if (name[0] && a && a->sp_pl_create && a->sp_pl_create(s.sp_path, name)) /* toasts */
+			nav_back_past(SCR_PLAYLIST_NAME, SCR_PLAYLIST_ADD);
+		return;
+	}
 	if (!lib || plname_check(name) != PL_OK || name_taken(name)) return;
 	if (s.rename) {
 		pl_err_t err = plfile_rename(s.file, name, path, sizeof path);
@@ -174,13 +187,24 @@ static int32_t no_scroll(void) {
 static bool available(intptr_t arg, const char *state) {
 	(void)arg;
 	(void)state;
-	return ui_library() != NULL;
+	return s.sp_path[0] || ui_library() != NULL;
 }
 
-static void prepare(bool rename) {
+/* sp_path: the Spotify song a new Spotify playlist holds; NULL for a playlist on the card. */
+static void prepare(bool rename, const char *sp_path) {
 	s.rename = rename;
 	s.fresh = true;
+	snprintf(s.sp_path, sizeof s.sp_path, "%s", sp_path ? sp_path : "");
+	typing.char_ok = sp_path ? sp_char_ok : plname_char_ok;
+	lv_obj_set_flag(s.rule, LV_OBJ_FLAG_HIDDEN, sp_path != NULL); /* the card's rule */
 	keyboard_set_action_label(s.kb, rename ? tr("Rename") : tr("Create"));
+}
+
+void plname_open_sp_create(const char *path) {
+	if (!path || !path[0] || strlen(path) >= sizeof s.sp_path) return;
+	paths_free();
+	prepare(false, path);
+	nav_go(SCR_PLAYLIST_NAME, 0);
 }
 
 void plname_open_create(const char *const *abs, size_t n) {
@@ -200,7 +224,7 @@ void plname_open_create(const char *const *abs, size_t n) {
 			s.n = i + 1;
 		}
 	}
-	prepare(false);
+	prepare(false, NULL);
 	nav_go(SCR_PLAYLIST_NAME, 0);
 }
 
@@ -209,7 +233,7 @@ void plname_open_rename(const char *abs_path, int64_t id) {
 	paths_free();
 	snprintf(s.file, sizeof s.file, "%s", abs_path);
 	s.id = id;
-	prepare(true);
+	prepare(true, NULL);
 	nav_go(SCR_PLAYLIST_NAME, 0);
 }
 
