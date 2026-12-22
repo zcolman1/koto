@@ -320,6 +320,15 @@ static void set_border(lv_obj_t *o, role_t r) {
 	else style_apply(o, PROP_BORDER, r, 0);
 }
 
+/* A card with a hairline round it. */
+static void set_card(lv_obj_t *o, role_t fill, role_t edge) {
+	set_bg(o, fill);
+	set_border(o, edge);
+	lv_obj_set_style_border_width(o, 1, 0);
+	lv_obj_set_style_border_post(o, true, 0); /* over a pressed row, which reaches the card's sides */
+	lv_obj_set_style_pad_all(o, -1, 0); /* the border counts as padding: its content stays where any sheet's is */
+}
+
 static void set_text(lv_obj_t *l, const lv_font_t *font, role_t r) {
 	if (sh.dark) style_text_dark(l, font, r);
 	else style_text(l, font, r);
@@ -367,7 +376,7 @@ static lv_obj_t *plain(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_
 static lv_obj_t *pressable_row(lv_obj_t *parent, int32_t y, lv_event_cb_t cb, void *ud) {
 	lv_obj_t *r = plain(parent, 0, y, sh.w, SHEET_ROW_H);
 	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-	set_pressed(r, ROLE_PRESSED);
+	set_pressed(r, sh.pop ? ROLE_POP_PRESSED : ROLE_PRESSED);
 	if (sh.pop) lv_obj_set_style_radius(r, KIT_R_SHEET, 0); /* the press follows the card's corners */
 	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
 	return r;
@@ -398,7 +407,7 @@ static void step_target(lv_obj_t *row, const char *glyph, int32_t x, int choice)
 	lv_obj_t *t = plain(row, x, (STEPPER_H - STEPPER_PILL_H) / 2, STEPPER_PILL_W, STEPPER_PILL_H);
 	lv_obj_set_style_radius(t, LV_RADIUS_CIRCLE, 0);
 	lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-	set_bg(t, ROLE_PRESSED);
+	set_bg(t, sh.pop ? ROLE_POP_PRESSED : ROLE_PRESSED);
 	set_pressed(t, ROLE_KEY_DOWN);
 	lv_obj_add_event_cb(t, on_step, LV_EVENT_ALL, (void *)(intptr_t)choice);
 	lv_obj_center(icon(t, &icons_r28, glyph, ROLE_TEXT));
@@ -1108,10 +1117,9 @@ static void present(const char *title, const char *text, const sheet_row_t *rows
 	lv_obj_t *p = sh.panel = plain(sh.scrim, 0, SCREEN_H, SCREEN_W, SCREEN_H);
 	lv_obj_set_style_radius(p, KIT_R_SHEET, 0);
 	if (val.on && val.clear) { /* no shade parts it from the page: a card, with a hairline round it */
-		set_bg(p, ROLE_CARD);
-		set_border(p, ROLE_SEP_CARD);
-		lv_obj_set_style_border_width(p, 1, 0);
-		lv_obj_set_style_pad_all(p, -1, 0); /* the border counts as padding: its content stays where any sheet's is */
+		set_card(p, ROLE_CARD, ROLE_SEP_CARD);
+	} else if (sh.pop) {
+		set_card(p, ROLE_POP, ROLE_POP_LINE);
 	} else {
 		set_bg(p, ROLE_SURFACE);
 	}
@@ -1278,7 +1286,7 @@ static void ghost_start(const lv_area_t *at) {
 	sh.ghost_at = *at;
 	lv_obj_t *g = sh.ghost = plain(lv_layer_top(), at->x1, at->y1, at->x2 - at->x1 + 1, at->y2 - at->y1 + 1);
 	lv_obj_set_style_radius(g, KIT_R_SHEET, 0);
-	set_bg(g, ROLE_SURFACE);
+	set_card(g, ROLE_POP, ROLE_POP_LINE);
 	lv_anim_t a;
 	lv_anim_init(&a);
 	lv_anim_set_var(&a, g);

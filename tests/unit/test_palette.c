@@ -7,11 +7,12 @@
 #include "test.h"
 
 /* Every field of a palette, for the loops below. */
-#define N_FIELDS 26
+#define N_FIELDS 29
 static void fields(const palette_t *p, uint32_t out[N_FIELDS]) {
 	const uint32_t all[N_FIELDS] = {p->bg, p->bg_grouped, p->panel, p->surface, p->card, p->pressed, p->sep,
 		p->sep_card, p->text, p->text_dim, p->text_faint, p->accent, p->accent_fill, p->accent_chip, p->accent_pressed, p->on_accent,
-		p->key, p->key_special, p->key_down, p->plain_fill, p->plain_pressed, p->on_plain, p->mini, p->np_track, p->mini_line, p->np_dim};
+		p->key, p->key_special, p->key_down, p->plain_fill, p->plain_pressed, p->on_plain, p->mini, p->np_track, p->mini_line, p->np_dim,
+		p->pop, p->pop_line, p->pop_pressed};
 	for (int i = 0; i < N_FIELDS; i++)
 		out[i] = all[i];
 }
@@ -42,7 +43,8 @@ static void test_palette_neutral_greys(void) {
 		uint32_t f[N_FIELDS];
 		fields(palette_get((appearance_t)a, ACCENT_DEFAULT), f);
 		/* bg .. text_faint are the first eleven fields, then the five accent roles (not grey), the keys, the plain controls,
-		 * the mini player, the seek track (dark's has a cast, as before), the mini player's line and Now Playing's dim. */
+		 * the mini player, the seek track (dark's has a cast, as before), the mini player's line, Now Playing's dim
+		 * and the pop-up menus'. */
 		for (int i = 0; i < N_FIELDS; i++) {
 			if ((i >= 11 && i < 16) || i == 23) continue;
 			unsigned r5 = (f[i] >> 16 & 0xFF) >> 3;
@@ -62,6 +64,8 @@ static void test_palette_contrast(void) {
 			CHECK(palette_contrast(p->text, p->surface) >= 4.5);
 			CHECK(palette_contrast(p->text_dim, p->bg) >= 4.5);
 			CHECK(palette_contrast(p->text_dim, p->surface) >= 4.5);
+			CHECK(palette_contrast(p->text, p->pop_pressed) >= 4.5 && palette_contrast(p->text_dim, p->pop) >= 4.5);
+			CHECK(palette_contrast(p->accent, p->pop) >= 4.0);
 			CHECK(palette_contrast(p->accent, p->bg) >= 4.5);
 			CHECK(palette_contrast(p->accent, p->surface) >= 4.5);
 			CHECK(palette_contrast(p->on_accent, p->accent_fill) >= 3.0);

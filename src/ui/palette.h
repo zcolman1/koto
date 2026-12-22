@@ -15,6 +15,7 @@ typedef uint16_t accent_t;
 
 typedef struct {
 	uint32_t bg, bg_grouped, panel, surface, card, pressed, sep, sep_card,
+		pop, pop_line, pop_pressed, /* a menu over the dimmed page: its card, the line round it, a row or pill on it */
 		text, text_dim, text_faint, accent, accent_fill, accent_chip, accent_pressed,
 		on_accent, /* text and glyphs on accent_fill and accent_pressed */
 		key, key_special, key_down, /* the on-screen keyboard's keys (on panel): characters, the others, any pressed */

@@ -30,6 +30,9 @@ static uint32_t role_rgb(const palette_t *p, role_t r) {
 	case ROLE_PRESSED: return p->pressed;
 	case ROLE_SEP: return p->sep;
 	case ROLE_SEP_CARD: return p->sep_card;
+	case ROLE_POP: return p->pop;
+	case ROLE_POP_LINE: return p->pop_line;
+	case ROLE_POP_PRESSED: return p->pop_pressed;
 	case ROLE_TEXT: return p->text;
 	case ROLE_TEXT_DIM: return p->text_dim;
 	case ROLE_TEXT_FAINT: return p->text_faint;
