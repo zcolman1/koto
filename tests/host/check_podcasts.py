@@ -214,6 +214,29 @@ def case_refresh_new(rig):
     return "refresh: 1 new in Fork Talk, \"Bad Show: couldn't check\", Checking 1 of 2"
 
 
+def case_latest_button(rig):
+    """An older download must never take over the show header's action."""
+    fork_show(rig.srv)
+    rig.subscribe("fork")
+    older = rig.episode_id("f2")
+    show = ["go podcasts", "wait 400", "tapon Fork Talk", "wait 400", "dumpg"]
+    out = rig.run([*WIFI, f"pod download {older}", "podwait idle 20000", *show,
+                   "tapon Download latest", "podwait idle 20000", "wait 400", "dumpg"])
+    assert "Download latest" in out and "Play latest" in out and "tapon: none" not in out, out
+    assert rig.db("SELECT guid FROM episodes WHERE file != '' ORDER BY guid") == [("f2",), ("f3",)]
+    with sqlite3.connect(rig.base / "db/user.db") as db:
+        db.execute("UPDATE episodes SET pos_ms = 1000 WHERE guid = 'f3'")
+    # The Continue card repeats the show title. Open the show row via its count.
+    show[2] = "tapon 2 downloaded"
+    out = rig.run(show)
+    assert "Resume latest" in out, out
+    with sqlite3.connect(rig.base / "db/user.db") as db:
+        db.execute("UPDATE episodes SET played = 1 WHERE guid = 'f3'")
+    out = rig.run(show)
+    assert "Replay latest" in out, out
+    return "show header follows the newest episode through download, play, resume and replay"
+
+
 def case_download(rig):
     """A download: the file under Podcasts/<Show>/ (a safe name), no .part left, episodes.file set; standby held
     off meanwhile."""
@@ -339,7 +362,7 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_download, case_cancel,
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_download, case_cancel,
                                   case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]

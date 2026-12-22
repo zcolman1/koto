@@ -1492,6 +1492,13 @@ msgstr ""
 msgid "Download failed"
 msgstr ""
 
+msgid "Download latest"
+msgstr ""
+
+#. TR: Short actions for the newest episode of a podcast.
+msgid "Downloading"
+msgstr ""
+
 msgid "Duotone"
 msgstr ""
 
@@ -2304,6 +2311,10 @@ msgstr ""
 msgid "No disc number"
 msgstr ""
 
+#. TR: A podcast whose feed lists no episodes.
+msgid "No episodes yet. Tap to check again"
+msgstr ""
+
 #. TR: %s is a genre's name (library data).
 #, c-format
 msgid "No favourite albums in %s"
@@ -2344,6 +2355,10 @@ msgstr ""
 msgid "No lyrics for this track"
 msgstr ""
 
+#. TR: Made For You, or Mixes & Radio, before the streaming service has made any.
+msgid "No mixes yet"
+msgstr ""
+
 msgid ""
 "No music found on the card. Connect the R1 to a computer and copy your music "
 "onto it. It's added when you disconnect."
@@ -2357,6 +2372,10 @@ msgstr ""
 
 #. TR: An album or playlist has nothing available to queue.
 msgid "No playable songs"
+msgstr ""
+
+#. TR: The account's playlists on the streaming service: it has none.
+msgid "No playlists yet"
 msgstr ""
 
 msgid "No playlists yet. Tap + to make one."
@@ -2380,6 +2399,9 @@ msgstr ""
 msgid "No shows yet. Tap + to search or import."
 msgstr ""
 
+msgid "No songs yet"
+msgstr ""
+
 msgid "No stations found"
 msgstr ""
 
@@ -2387,6 +2409,9 @@ msgid "No stations yet"
 msgstr ""
 
 msgid "No text files here"
+msgstr ""
+
+msgid "No time zones found"
 msgstr ""
 
 msgid "No tracks of this playlist are on the card"
@@ -2487,6 +2512,7 @@ msgstr ""
 msgid "Nothing played yet"
 msgstr ""
 
+#. TR: A playlist, an album or Liked Songs on the streaming service, with nothing in it.
 msgid "Nothing to play here"
 msgstr ""
 
@@ -2657,6 +2683,9 @@ msgid "Plain"
 msgstr ""
 
 msgid "Play"
+msgstr ""
+
+msgid "Play latest"
 msgstr ""
 
 msgid "Play next"
@@ -2917,6 +2946,9 @@ msgstr ""
 msgid "Replace"
 msgstr ""
 
+msgid "Replay latest"
+msgstr ""
+
 msgid "ReplayGain"
 msgstr ""
 
@@ -2948,6 +2980,9 @@ msgid "Restart into stock player"
 msgstr ""
 
 msgid "Restarting Bluetooth DAC"
+msgstr ""
+
+msgid "Resume latest"
 msgstr ""
 
 msgid "Resume on plug in"
