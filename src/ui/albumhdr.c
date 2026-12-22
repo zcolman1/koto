@@ -61,7 +61,7 @@ album_layout_t album_page_layout(void) {
 	const char *v = prefs_get("ui.album_layout", "");
 	for (int l = 0; l < ALBUM_LAYOUTS; l++)
 		if (strcmp(v, layout_names[l]) == 0) return (album_layout_t)l;
-	return ALBUM_CENTRED;
+	return ALBUM_POSTER;
 }
 
 /* The layout an album gets: one without a cover has no poster. */
