@@ -13,6 +13,7 @@
 
 #include "lvgl.h"
 #include "src/library/library.h"
+#include "src/ui/heromorph.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/style.h"
 #include "src/ui/vlist.h"
@@ -80,6 +81,10 @@ int32_t albumhdr_wait_y(const albumhdr_t *h);
 void albumhdr_bind_bg(albumhdr_t *h, const char *key, uint32_t color, bool line);
 /* The list scrolled. */
 void albumhdr_scrolled(albumhdr_t *h);
+/* The page's hero_begin and hero_end (nav.h): the cover flies from where it was tapped. A poster's is the backdrop, with
+ * none to fly: false, and the page slides. */
+bool albumhdr_hero_begin(albumhdr_t *h, hero_target_t *out);
+void albumhdr_hero_end(albumhdr_t *h);
 /* The role of an icon in the page's own button at rest. */
 role_t albumhdr_own_role(const albumhdr_t *h);
 

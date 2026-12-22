@@ -67,6 +67,15 @@ static bool visible(const view_t *v) {
 	return v->scr.root && !lv_obj_has_flag(v->scr.root, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* An album's cover flies between its page and the one under it, both hidden meanwhile (nav's hero): what comes then (late:
+ * songs, covers, another track playing) is shown once it has landed. */
+static bool flying, late;
+
+static bool landed(void) {
+	if (flying) late = true;
+	return !flying;
+}
+
 /* A cover key as the art binds it; the picture is asked for when it is not there yet. */
 static lib_album_t album_of(const ui_sp_item_t *it) {
 	lib_album_t a = {0};
@@ -146,7 +155,7 @@ static void set_count(view_t *v, size_t items) {
 }
 
 static void rebind(view_t *v) {
-	if (visible(v)) vlist_rebind(v->list);
+	if (landed() && visible(v)) vlist_rebind(v->list);
 }
 
 /* ---- Playlists --------------------------------------------------------------------------------- */
@@ -208,6 +217,8 @@ static void queue_sheet(const char *key, const char *title) {
 	sheet_open(title, options, 2, queue_chosen, NULL);
 }
 
+static void list_open(const char *key, const char *cover, const char *title, lv_obj_t *from);
+
 static void item_action(lv_event_t *e, sp_service_t svc, const char *list_key, const char *prefix, size_t index) {
 	const ui_sp_item_t *it;
 	size_t n;
@@ -220,7 +231,10 @@ static void item_action(lv_event_t *e, sp_service_t svc, const char *list_key, c
 	snprintf(title, sizeof title, "%s", name);
 	if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
 		if (strcmp(list_key, "artists") && strncmp(it[index].id, "artist:", 7)) queue_sheet(key, title);
-	} else sp_list_open(key, cover, title);
+	} else {
+		bool album = !strcmp(prefix, "album:") || !strncmp(it[index].id, "album:", 6);
+		list_open(key, cover, title, album ? lv_obj_get_child(lv_event_get_current_target(e), 0) : NULL); /* a row's art, or a cell's */
+	}
 }
 
 /* A press on an album: its page's backdrop starts building, from what the list knows of it. */
@@ -468,6 +482,9 @@ static void al_create(void) {
 
 /* ---- A list: Liked Songs, a playlist, an album or a song's radio ---------------------------------- */
 
+/* A track row's five children, then an album's number and, last, a section's name. */
+enum { TL_ART, TL_TITLE, TL_SUB, TL_RIGHT, TL_LINE, TL_NUMBER, TL_HEADING };
+
 /* The page is two copies, SCR_SP_LIST and SCR_SP_LIST2, as Folders' are: a list opened from a list (a song's radio)
  * goes to the copy not showing, so the two slide as any two pages do. Each history entry carries its own key, cover
  * and title as the route's state (nav_go_state), restored into its copy before it shows, so going back through any
@@ -518,9 +535,16 @@ static screen_id_t free_copy(void) {
 	return nav_route_now(&top, &arg, state, sizeof state) && top == SCR_SP_LIST ? SCR_SP_LIST2 : SCR_SP_LIST;
 }
 
-void sp_list_open(const char *key, const char *cover, const char *title) {
+/* from: the cover tapped, for an album's page to grow out of; NULL none. */
+static void list_open(const char *key, const char *cover, const char *title, lv_obj_t *from) {
 	char state[LIST_STATE_CAP];
-	if (list_state(key, cover, title, state)) nav_go_state(free_copy(), 0, state);
+	if (!list_state(key, cover, title, state)) return;
+	if (from) nav_hero_from(from);
+	nav_go_state(free_copy(), 0, state);
+}
+
+void sp_list_open(const char *key, const char *cover, const char *title) {
+	list_open(key, cover, title, NULL);
 }
 
 void sp_list_jump(const char *key, const char *cover, const char *title) {
@@ -617,7 +641,9 @@ static void tl_tap(lv_event_t *e) {
 	size_t n;
 	i += t->skip;
 	if (read_list(t->key, &it, &n) != UI_SP_READY || i >= n) return;
-	if (t->artist && strchr(it[i].id, ':')) sp_list_open(svc_key(t->v.svc, it[i].id), it[i].cover, it[i].title);
+	if (t->artist && strchr(it[i].id, ':'))
+		list_open(svc_key(t->v.svc, it[i].id), it[i].cover, it[i].title,
+			!strncmp(it[i].id, "album:", 6) ? lv_obj_get_child(lv_event_get_current_target(e), TL_ART) : NULL);
 	else if (it[i].playable) tl_play(t, i, 0);
 }
 
@@ -749,8 +775,6 @@ static void tl_hold(lv_event_t *e) {
 	sheet_open(held.title, options, held.n, tl_hold_chosen, NULL);
 }
 
-/* A track row's five children, then an album's number and, last, a section's name. */
-enum { TL_ART, TL_TITLE, TL_SUB, TL_RIGHT, TL_LINE, TL_NUMBER, TL_HEADING };
 
 /* After the row's own size handler (rows.c): the section's name runs to the row's margin. */
 static void tl_row_size(lv_event_t *e) {
@@ -1130,13 +1154,13 @@ static void tl_refresh(tlist_t *t) {
 
 /* Shown, and not showing a failure (only its tap asks again). */
 static void tl_reread(tlist_t *t) {
-	if (!visible(&t->v) || t->v.state == UI_SP_FAILED) return;
+	if (!landed() || !visible(&t->v) || t->v.state == UI_SP_FAILED) return;
 	tl_refresh(t);
 	tl_refresh_bg(t);
 }
 
 static void tl_swipe_cancelled(tlist_t *t) {
-	if (visible(&t->v)) tl_refresh_bg(t);
+	if (landed() && visible(&t->v)) tl_refresh_bg(t);
 }
 
 static void tl_show(tlist_t *t, int32_t scroll_y) {
@@ -1182,6 +1206,19 @@ static void tl_appearance(void) {
 	for (int k = 0; k < 2; k++) tl_swipe_cancelled(&tls[k]); /* the backdrop is painted again, and the picture's corners into it */
 }
 
+static bool tl_hero_begin(tlist_t *t, hero_target_t *out) {
+	flying = t->album && albumhdr_hero_begin(&t->ahdr, out);
+	return flying;
+}
+
+static void tl_hero_end(tlist_t *t) {
+	albumhdr_hero_end(&t->ahdr);
+	flying = false;
+	if (!late) return;
+	late = false;
+	sp_lists_changed();
+}
+
 /* Signed in; a list gone on the server shows the page's own error. */
 static bool tl_available(intptr_t arg, const char *state) {
 	(void)arg;
@@ -1205,6 +1242,8 @@ static bool tl_available(intptr_t arg, const char *state) {
 	static void tl_playing##k(void) { rebind(&tls[k].v); }                                                       \
 	static void tl_restore##k(const char *state) { tl_restore(&tls[k], state); }                                 \
 	static void tl_cancelled##k(void) { tl_swipe_cancelled(&tls[k]); }                                           \
+	static bool tl_hero_begin##k(hero_target_t *out) { return tl_hero_begin(&tls[k], out); }                     \
+	static void tl_hero_end##k(void) { tl_hero_end(&tls[k]); }                                                   \
 	static void tl_retry##k(void) {                                                                              \
 		tl_refresh(&tls[k]);                                                                                 \
 		tl_refresh_bg(&tls[k]);                                                                              \
@@ -1221,7 +1260,8 @@ static void tl_create(int k) {
 #define H(k)                                                                                                         \
 	{{.show = tl_show##k, .scroll_y = tl_scroll_y##k, .hide = tl_hide##k, .art_ready = tl_art##k,                   \
 		.now_playing_changed = tl_playing##k, .restore_state = tl_restore##k, .available = tl_available,        \
-		.swipe_cancelled = tl_cancelled##k, .backdrop = true},                                                  \
+		.swipe_cancelled = tl_cancelled##k, .backdrop = true, .hero_begin = tl_hero_begin##k,                   \
+		.hero_end = tl_hero_end##k},                                                                            \
 		tl_retry##k}
 		H(0), H(1)
 #undef H
@@ -1291,6 +1331,7 @@ void sp_lists_create(void) {
 
 /* A screen showing the failure does not ask again by itself (sp_list would): only its tap does. */
 void sp_lists_changed(void) {
+	if (!landed()) return;
 	if (visible(&pl) && pl.state != UI_SP_FAILED) pl_refresh();
 	if (visible(&al) && al.state != UI_SP_FAILED) al_refresh();
 	for (int k = 0; k < 2; k++) tl_reread(&tls[k]);

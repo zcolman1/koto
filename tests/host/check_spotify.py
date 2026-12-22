@@ -405,6 +405,30 @@ def check_album_layouts(rig):
     return "the album page follows the album layouts, each with its save"
 
 
+def check_album_zoom(rig):
+    """Zoom from cover: an album's page grows out of the cover tapped, among the saved albums and an artist's, and folds
+    back into it. The songs, which come while it is on its way (slowed down here), are there once it has landed, and
+    after a swipe back that is let go early. A poster has no cover to fly: it slides."""
+    zoom = {"R1_HERO_SLOWMO": "8"}
+    albums = [*WIFI, "go spotify", "wait 800", "tapon Albums", "wait 800", "pageslide 1"]
+    flights = lambda out: re.findall(r"^heromorph: (\S+) ", out, re.M)  # noqa: E731
+    out, _ = rig.play("zoom", [*albums, "tap 114 260", "wait 300", "dump", "wait 3000", "dump",
+                               "drag 60 400 130 400 900", "wait 3000", "dump", "tap 40 86", "wait 3000", "dump"],
+                      settings="nav.hero_morph=1\nui.album_layout=centred\nalbums.view=grid\n", env=zoom)
+    page, stayed, back = dumps(out)[1:]
+    assert flights(out) == ["open", "swipe-cancel", "close"], out
+    assert "Album One" in page and "Play" in page and "Album One" in stayed and "Mono" in back, out
+    artist = [*WIFI, "go spotify", "wait 800", "splistopen artist:0000000000000000000r01 Tester", "wait 800", "pageslide 1"]
+    out, _ = rig.play("zoom_artist", [*artist, "tapon Album Vorbis", "wait 3000", "dump", "tap 40 86", "wait 3000", "dump"],
+                      settings="nav.hero_morph=1\nui.album_layout=compact\n", env=zoom)
+    page, back = dumps(out)
+    assert flights(out) == ["open", "close"] and "Album One" in page and "Album Vorbis" in back, out
+    out, _ = rig.play("zoom_poster", [*albums, "tap 114 260", "wait 1500", "dump"],
+                      settings="nav.hero_morph=1\nui.album_layout=poster\nalbums.view=grid\n", env=zoom)
+    assert flights(out) == [] and "Album One" in dumps(out)[0], out
+    return "an album zooms out of its cover and back, its songs in place; a poster slides"
+
+
 def check_queue_lists(rig):
     """A hold fetches an unloaded album; the playlist's menu queues its songs together."""
     recent = [*WIFI, "go spotify", "wait 800", "tapon Recently Played", "wait 800"]
@@ -915,7 +939,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_album_zoom, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

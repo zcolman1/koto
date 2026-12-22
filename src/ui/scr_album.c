@@ -296,32 +296,11 @@ static bool available(intptr_t arg, const char *state) {
 }
 
 static bool hero_begin(hero_target_t *out) {
-	if (!s.hdr.art) return false; /* the poster's cover is the backdrop, none to fly: the page slides */
-	out->scrolled = vlist_scroll_y(s.list) != 0;
-	out->dst = (hero_rect_t){s.hdr.at.art_x, PAGEBG_LIST_Y + s.hdr.at.art_y, s.hdr.at.art};
-	out->bg_px = s.bg.px;
-	out->bg_scroll = s.bg.scroll;
-	out->fill_rgb = s.album.id && s.album.color ? s.album.color : style_rgb(ROLE_PRESSED);
-	if (s.album.id && s.album.cover[0]) {
-		/* The 220 px one first when the cover is no larger at either end (not from the Cover Flow's 280): a third of
-		 * the pixels to copy, tint and halve before the first frame. */
-		static const int large[] = {400, 220, 160, 64}, small[] = {220, 400, 160, 64};
-		const int *sizes = out->dst.size <= 220 && out->from_size <= 220 ? small : large;
-		for (size_t i = 0; i < sizeof large / sizeof large[0]; i++) {
-			const uint16_t *px = thumbs_cached(s.album.cover, sizes[i]);
-			if (px) {
-				out->src_px = px;
-				out->src_size = sizes[i];
-				break;
-			}
-		}
-	}
-	if (!out->scrolled) lv_obj_add_flag(s.hdr.art, LV_OBJ_FLAG_HIDDEN);
-	return true;
+	return albumhdr_hero_begin(&s.hdr, out);
 }
 
 static void hero_end(void) {
-	if (s.hdr.art) lv_obj_remove_flag(s.hdr.art, LV_OBJ_FLAG_HIDDEN);
+	albumhdr_hero_end(&s.hdr);
 }
 
 void album_create(void) {

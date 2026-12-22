@@ -427,3 +427,32 @@ void albumhdr_scrolled(albumhdr_t *h) {
 	pagebg_view_scroll(h->bg, vlist_scroll_y(h->list));
 	ink_bar(h);
 }
+
+bool albumhdr_hero_begin(albumhdr_t *h, hero_target_t *out) {
+	if (!h->built || !h->art) return false;
+	out->scrolled = vlist_scroll_y(h->list) != 0;
+	out->dst = (hero_rect_t){h->at.art_x, PAGEBG_LIST_Y + h->at.art_y, h->at.art};
+	out->bg_px = h->bg->px;
+	out->bg_scroll = h->bg->scroll;
+	out->fill_rgb = h->known && h->album.color ? h->album.color : style_rgb(ROLE_PRESSED);
+	if (h->known && h->album.cover[0]) {
+		/* The 220 px one first when the cover is no larger at either end (not from the Cover Flow's 280): a third of
+		 * the pixels to copy, tint and halve before the first frame. */
+		static const int large[] = {400, 220, 160, 64}, small[] = {220, 400, 160, 64};
+		const int *sizes = out->dst.size <= 220 && out->from_size <= 220 ? small : large;
+		for (size_t i = 0; i < sizeof large / sizeof large[0]; i++) {
+			const uint16_t *px = thumbs_cached(h->album.cover, sizes[i]);
+			if (px) {
+				out->src_px = px;
+				out->src_size = sizes[i];
+				break;
+			}
+		}
+	}
+	if (!out->scrolled) lv_obj_add_flag(h->art, LV_OBJ_FLAG_HIDDEN);
+	return true;
+}
+
+void albumhdr_hero_end(albumhdr_t *h) {
+	if (h->art) lv_obj_remove_flag(h->art, LV_OBJ_FLAG_HIDDEN);
+}
