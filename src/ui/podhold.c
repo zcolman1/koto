@@ -26,21 +26,6 @@ void podhold_date(char *out, size_t cap, int64_t at, int64_t now) {
 	else snprintf(out, cap, tr("%1$d %2$s %3$d"), ta.tm_mday, lang_month_in_date(ta.tm_mon, true), ta.tm_year + 1900);
 }
 
-void podhold_minutes(char *out, size_t cap, uint64_t ms) {
-	if (ms == 0) {
-		snprintf(out, cap, "%s", "");
-		return;
-	}
-	unsigned long long min = (ms + 30000) / 60000;
-	if (min < 1) min = 1;
-	/* TR: minutes only, "12 min". */
-	if (min < 60) snprintf(out, cap, tr("%llu min"), min);
-	/* TR: whole hours, "2 h". */
-	else if (min % 60 == 0) snprintf(out, cap, tr("%llu h"), min / 60);
-	/* TR: hours then minutes, "1 h 5 min". */
-	else snprintf(out, cap, tr("%1$llu h %2$llu min"), min / 60, min % 60);
-}
-
 /* Whether e's file is the one loaded: the player's "pod:<id>" outlives its row, and the id may be another's now. */
 static bool file_loaded(const ud_episode_t *e) {
 	library_t *l = ui_library();

@@ -728,12 +728,8 @@ static void sleep_shown(void) {
 	if (a && a->sleep_state) a->sleep_state(&st);
 	char t[96], part[64];
 	if (st.kind == 1) {
-		uint64_t min = (st.left_ms + 59999) / 60000;
-		if (!min) min = 1;
-		/* TR: the Sleep timer caption's part after the "·": time left, "1 h 5 min left". */
-		if (min >= 60) snprintf(part, sizeof part, tr("%1$llu h %2$llu min left"), (unsigned long long)(min / 60), (unsigned long long)(min % 60));
-		/* TR: time left on the sleep timer, "12 min left". */
-		else snprintf(part, sizeof part, tr("%llu min left"), (unsigned long long)min);
+		uint64_t min = (st.left_ms + 59999) / 60000; /* "30 min left" until a minute has gone */
+		fmt_left(part, sizeof part, (min ? min : 1) * 60000);
 	} else if (st.kind == 2) snprintf(part, sizeof part, "%s", w.np_episode ? tr("End of episode") : tr("End of chapter"));
 	else if (st.kind == 3) snprintf(part, sizeof part, "%s", tr("End of queue"));
 	else snprintf(part, sizeof part, "%s", trc("switch", "Off"));

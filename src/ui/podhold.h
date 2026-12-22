@@ -11,8 +11,6 @@
 
 /* "12 Oct": the local date of at (wall-clock seconds), with the year when it is not now's ("3 Mar 2025"). */
 void podhold_date(char *out, size_t cap, int64_t at, int64_t now);
-/* A length to the nearest minute, at least 1: "54 min", "1 h 5 min", "2 h"; "" for 0. */
-void podhold_minutes(char *out, size_t cap, uint64_t ms);
 
 /* Whether the episode is the one loaded (ui_playing_book is "pod:<id>" and its row names the file loaded), playing
  * or paused. */

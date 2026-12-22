@@ -36,6 +36,29 @@ void fmt_listen(char *out, size_t cap, uint64_t ms) {
 	else snprintf(out, cap, tr("%llu h"), h);
 }
 
+void fmt_minutes(char *out, size_t cap, uint64_t ms) {
+	if (ms == 0) {
+		snprintf(out, cap, "%s", "");
+		return;
+	}
+	unsigned long long min = (ms + 30000) / 60000;
+	if (min < 1) min = 1;
+	/* TR: minutes only, "12 min". */
+	if (min < 60) snprintf(out, cap, tr("%llu min"), min);
+	/* TR: whole hours, "2 h". */
+	else if (min % 60 == 0) snprintf(out, cap, tr("%llu h"), min / 60);
+	/* TR: hours then minutes, "1 h 5 min". */
+	else snprintf(out, cap, tr("%1$llu h %2$llu min"), min / 60, min % 60);
+}
+
+void fmt_left(char *out, size_t cap, uint64_t ms) {
+	char t[96];
+	fmt_minutes(t, sizeof t, ms);
+	/* TR: %s is a time such as "12 min" or "1 h 5 min": "12 min left". */
+	if (t[0]) snprintf(out, cap, tr("%s left"), t);
+	else snprintf(out, cap, "%s", "");
+}
+
 static void append(char *out, size_t cap, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
 static void append(char *out, size_t cap, const char *fmt, ...) {

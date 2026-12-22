@@ -7,6 +7,7 @@
 
 #include "src/app/podcasts.h"
 #include "src/core/lang.h"
+#include "src/ui/fmt.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
@@ -281,12 +282,7 @@ static void refresh_card(void) {
 	}
 	s.episode = e.id;
 	char left[192] = "";
-	if (e.duration_ms > e.pos_ms) {
-		char mins[96];
-		podhold_minutes(mins, sizeof mins, e.duration_ms - e.pos_ms);
-		/* TR: %s is a time such as "12 min" or "1 h 5 min": "12 min left". */
-		snprintf(left, sizeof left, tr("%s left"), mins);
-	}
+	if (e.duration_ms > e.pos_ms) fmt_left(left, sizeof left, e.duration_ms - e.pos_ms);
 	lv_label_set_text(s.title, e.title);
 	lv_label_set_text(s.show_name, sh.title);
 	lv_label_set_text(s.left, left);

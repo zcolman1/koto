@@ -72,12 +72,6 @@ msgstr ""
 msgid "%1$llu h %2$llu min"
 msgstr ""
 
-#. TR: time left in a book, hours then minutes: "3 h 12 min left".
-#. TR: the Sleep timer caption's part after the "·": time left, "1 h 5 min left".
-#, c-format
-msgid "%1$llu h %2$llu min left"
-msgstr ""
-
 #. TR: short month, year: "Nov 2026".
 #. TR: month name, year: "March 2026".
 #, c-format
@@ -211,11 +205,6 @@ msgstr ""
 msgid "%llu min"
 msgstr ""
 
-#. TR: time left on the sleep timer, "12 min left".
-#, c-format
-msgid "%llu min left"
-msgstr ""
-
 #. TR: a song's radio, named after the song: "Yesterday Radio".
 #, c-format
 msgid "%s Radio"
@@ -278,7 +267,6 @@ msgstr ""
 msgid "%s is full"
 msgstr ""
 
-#. TR: %s is a time such as "3:12:05"; the time left in a book.
 #. TR: %s is a time such as "12 min" or "1 h 5 min": "12 min left".
 #, c-format
 msgid "%s left"

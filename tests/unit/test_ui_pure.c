@@ -1155,9 +1155,20 @@ static void test_ui_book_progress(void) {
 	sv = (userdata_book_t){.pos_ms = 50000};
 	snprintf(sv.file, sizeof sv.file, "b/2.m4a");
 	bookprog_line(b, sizeof b, "Ann", 150000, 600000, &sv);
-	CHECK(strcmp(b, "Ann \xc2\xb7 7:30 left") == 0);
+	CHECK(strcmp(b, "Ann \xc2\xb7 8 min left") == 0);
 	bookprog_line(b, sizeof b, "Ann", 0, 600000, NULL);
-	CHECK(strcmp(b, "Ann \xc2\xb7 10:00") == 0);
+	CHECK(strcmp(b, "Ann \xc2\xb7 10 min") == 0);
+	/* a length not known: the author alone */
+	bookprog_line(b, sizeof b, "Ann", 0, 0, NULL);
+	CHECK(strcmp(b, "Ann") == 0);
+	bookprog_left_short(b, sizeof b, 60000, 60000 + 3 * 3600000, false);
+	CHECK(strcmp(b, "3 h left") == 0);
+	bookprog_left_short(b, sizeof b, 0, 11520000, false);
+	CHECK(strcmp(b, "3 h 12 min left") == 0);
+	bookprog_left_short(b, sizeof b, 600000, 600000, false); /* at its very end, not marked finished */
+	CHECK(strcmp(b, "1 min left") == 0);
+	bookprog_left_short(b, sizeof b, 0, 0, false);
+	CHECK(b[0] == 0);
 	sv.finished = true;
 	sv.played_at = time(NULL);
 	char when[32], want[64];
@@ -1168,9 +1179,9 @@ static void test_ui_book_progress(void) {
 	/* a place saved at 0 ms reads like no place: the total, not "left" (card and row agree) */
 	sv = (userdata_book_t){.pos_ms = 0};
 	bookprog_time(b, sizeof b, 0, 600000, &sv);
-	CHECK(strcmp(b, "10:00") == 0);
+	CHECK(strcmp(b, "10 min") == 0);
 	bookprog_line(b, sizeof b, "", 0, 600000, NULL);
-	CHECK(strcmp(b, "10:00") == 0);
+	CHECK(strcmp(b, "10 min") == 0);
 }
 
 /* The finished date, local (TZ=UTC here): the year only when it is not now's. */

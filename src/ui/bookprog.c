@@ -50,19 +50,16 @@ void bookprog_time(char *out, size_t cap, uint64_t done, uint64_t total, const u
 	char t[96];
 	if (saved && saved->finished) bookprog_finished(t, sizeof t, saved->played_at, (int64_t)time(NULL));
 	else if (saved && done > 0) {
-		char d[32];
-		fmt_duration(d, sizeof d, total > done ? total - done : 0);
-		/* TR: %s is a time such as "3:12:05"; the time left in a book. */
-		snprintf(t, sizeof t, tr("%s left"), d);
-	} else fmt_duration(t, sizeof t, total);
+		bookprog_left_short(t, sizeof t, done, total, false);
+	} else fmt_minutes(t, sizeof t, total);
 	snprintf(out, cap, "%s", t);
 }
 
 void bookprog_line(char *out, size_t cap, const char *author, uint64_t done, uint64_t total, const userdata_book_t *saved) {
 	char t[128];
 	bookprog_time(t, sizeof t, done, total, saved);
-	if (author && *author) snprintf(out, cap, "%s \xc2\xb7 %s", author, t);
-	else snprintf(out, cap, "%s", t);
+	bool both = author && *author && t[0];
+	snprintf(out, cap, "%s%s%s", author ? author : "", both ? " \xc2\xb7 " : "", t);
 }
 
 void bookprog_left_short(char *out, size_t cap, uint64_t done, uint64_t total, bool finished) {
@@ -74,9 +71,5 @@ void bookprog_left_short(char *out, size_t cap, uint64_t done, uint64_t total, b
 		snprintf(out, cap, "%s", "");
 		return;
 	}
-	uint64_t min = ((total > done ? total - done : 0) + 30000) / 60000;
-	if (min < 1) min = 1;
-	if (min >= 60) /* TR: time left in a book, hours then minutes: "3 h 12 min left". */
-		snprintf(out, cap, tr("%1$llu h %2$llu min left"), (unsigned long long)(min / 60), (unsigned long long)(min % 60));
-	else snprintf(out, cap, tr("%llu min left"), (unsigned long long)min);
+	fmt_left(out, cap, total > done ? total - done : 1);
 }

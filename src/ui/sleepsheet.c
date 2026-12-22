@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/ui/fmt.h"
 #include "src/ui/sheet.h"
 #include "src/ui/ui.h"
 
@@ -43,7 +44,7 @@ void sleepsheet_open(bool dark) {
 	char body[128] = "";
 	if (s.kind == 1) {
 		uint64_t min = (s.left_ms + 59999) / 60000; /* "30 min left" until a minute has gone */
-		snprintf(body, sizeof body, tr("%llu min left"), (unsigned long long)(min ? min : 1));
+		fmt_left(body, sizeof body, (min ? min : 1) * 60000);
 	} else if (s.kind == 2 && episode) {
 		snprintf(body, sizeof body, "%s", tr("Ends with this episode"));
 	} else if (s.kind == 2) {

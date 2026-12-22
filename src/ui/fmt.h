@@ -11,6 +11,10 @@
 void fmt_duration(char *out, size_t cap, uint64_t ms);
 /* Listening time: "45 min", "3 h", "3 h 10 min"; minutes truncated, over 0 is at least "1 min", 0 is "None". */
 void fmt_listen(char *out, size_t cap, uint64_t ms);
+/* A book's or an episode's length: "45 min", "3 h", "3 h 10 min"; to the nearest minute, over 0 at least "1 min", 0 is "". */
+void fmt_minutes(char *out, size_t cap, uint64_t ms);
+/* What is left of one, or of the sleep timer: "3 h 10 min left"; "" for 0. */
+void fmt_left(char *out, size_t cap, uint64_t ms);
 /* "Artist · 2019 · 12 tracks"; the year is left out when 0, "1 track" alone. */
 void fmt_album_line(char *out, size_t cap, const lib_album_t *a);
 /* "2019 · 12 tracks" (the year left out when 0): a header row in an artist's grouped tracks. */

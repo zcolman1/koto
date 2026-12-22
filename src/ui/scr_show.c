@@ -209,12 +209,7 @@ static void bind_icon(lv_obj_t *icon, const ep_t *e) {
 
 /* "23 min left" of an episode begun; "" when its length is not known. */
 static void time_left(char *out, size_t cap, const ep_t *e) {
-	char len[96];
-	out[0] = '\0';
-	if (e->duration_ms <= e->pos_ms) return;
-	podhold_minutes(len, sizeof len, e->duration_ms - e->pos_ms);
-	/* TR: %s is a time such as "12 min" or "1 h 5 min": "12 min left". */
-	snprintf(out, cap, tr("%s left"), len);
+	fmt_left(out, cap, e->duration_ms > e->pos_ms ? e->duration_ms - e->pos_ms : 0);
 }
 
 /* The title and its line ("12 Oct · 54 min", or "12 Oct · 23 min left" over a bar once begun), then the state at the
@@ -237,7 +232,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 	char date[64], left[128], line[256];
 	podhold_date(date, sizeof date, e->published, (int64_t)time(NULL));
 	if (begun) time_left(left, sizeof left, e);
-	else podhold_minutes(left, sizeof left, e->duration_ms);
+	else fmt_minutes(left, sizeof left, e->duration_ms);
 	snprintf(line, sizeof line, left[0] ? "%s \xc2\xb7 %s" : "%s", date, left);
 	kit_label_set(title, e->title);
 	/* Playing: the accent. Not downloaded is not greyed: it plays too, once down; the icon at the right says so. */
