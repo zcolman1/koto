@@ -490,6 +490,28 @@ static void test_rows_art_skips_unchanged(void) {
 	uint16_t before = px[0];
 	rows_art_round_over(art, frame, 100, 100, 50, 50);
 	CHECK(px[0] == before);
+	rows_art_bind(art, &a);
+
+	/* A page gone back to, its cover out of the cache meanwhile: in at once, without the loader's round; one scrolled out
+	 * of sight is left to the loader. */
+	lv_obj_t *page = lv_obj_create(lv_screen_active());
+	lv_obj_remove_style_all(page);
+	lv_obj_set_size(page, 480, 2000);
+	lv_obj_t *seen = rows_art_create(page, 64), *below = rows_art_create(page, 64);
+	lv_obj_set_y(seen, 300);
+	lv_obj_set_y(below, 1200);
+	rows_art_bind(seen, &a);
+	rows_art_bind(below, &a);
+	rows_art_release_under(page);
+	thumbs_forget();
+	rows_art_restore_under(page);
+	const lv_image_dsc_t *in = lv_image_get_src(seen), *out = lv_image_get_src(below);
+	CHECK(memcmp(in->data, shown, sizeof shown) != 0);
+	thumbs_forget(); /* nor from what the restore asked for */
+	rows_art_load_under(page);
+	in = lv_image_get_src(seen);
+	CHECK(memcmp(in->data, shown, sizeof shown) == 0 && memcmp(out->data, shown, sizeof shown) != 0);
+	lv_obj_delete(page);
 
 	lv_obj_delete(art);
 	thumbs_shutdown();

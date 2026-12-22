@@ -270,6 +270,7 @@ typedef struct art {
 	bool circle;
 	uint8_t corners; /* the corners rounded: bit 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right */
 	char cover[17]; /* the cover key shown (or last shown before release); "" for a fill */
+	char want[17];  /* the cover key last bound, whether it is in or not; "" none */
 	uint32_t fill;  /* the fill colour, when cover is "" */
 	uint16_t *px;   /* RGB565, alloc_side x alloc_side (NULL until bound, or after release) */
 	uint16_t *raw;  /* the four corner squares as copied, before rounding (raw_r x raw_r each), after px */
@@ -277,6 +278,7 @@ typedef struct art {
 	bool solid;     /* drawn as a native rounded rect (a large placeholder): px not used */
 } art_t;
 
+#define ART_LOAD_MS 40 /* rows_art_load_under takes no longer than this and one cover */
 #define NO_RGB 0xFFFFFFFFu /* never a 0xRRGGBB */
 
 static art_t *art_lists[3]; /* [ART_LIST_LIVE] and [ART_LIST_RELEASED] */
@@ -591,10 +593,11 @@ void rows_art_set_shown(lv_obj_t *art, int shown) {
 }
 
 /* The size thumbnail into px at the shown size: a copy when that is the size, else a scale through one buffer the UI
- * thread keeps for it (as large as the largest thumbnail scaled). */
-static bool art_copy(art_t *d, const char *key) {
+ * thread keeps for it (as large as the largest thumbnail scaled). now: read here if it is not in the cache. */
+static bool art_copy(art_t *d, const char *key, bool now) {
+	bool (*copy)(const char *key, int size, uint16_t *px) = now ? thumbs_load_now : thumbs_copy;
 	int shown = (int)d->dsc.header.w;
-	if (shown == d->size) return thumbs_copy(key, d->size, d->px);
+	if (shown == d->size) return copy(key, d->size, d->px);
 	static uint16_t *scratch;
 	static int scratch_size;
 	if (scratch_size < d->size) {
@@ -603,9 +606,18 @@ static bool art_copy(art_t *d, const char *key) {
 		scratch = p;
 		scratch_size = d->size;
 	}
-	if (!thumbs_copy(key, d->size, scratch)) return false;
+	if (!copy(key, d->size, scratch)) return false;
 	pxscale_565(scratch, d->size, d->px, shown);
 	return true;
+}
+
+/* What art_copy put in px, a cover of this key, is shown. */
+static void art_show_cover(lv_obj_t *art, art_t *d, const char *key) {
+	if (key != d->cover) snprintf(d->cover, sizeof d->cover, "%s", key);
+	int shown = (int)d->dsc.header.w;
+	nighttint_buf(d->px, shown, shown, shown);
+	art_round(d);
+	art_show_image(art, d);
 }
 
 /* What already shows, on the background it was rounded against, is neither copied nor redrawn
@@ -615,6 +627,7 @@ bool rows_art_bind(lv_obj_t *art, const lib_album_t *a) {
 	art_t *d = lv_obj_get_user_data(art);
 	if (!d) return false;
 	bool cover = a && a->cover[0];
+	snprintf(d->want, sizeof d->want, "%s", cover ? a->cover : "");
 	bool same_bg = d->px && d->baked == art_bg(d) && d->warmth == nighttint_warmth();
 	if (cover && same_bg && strcmp(d->cover, a->cover) == 0) return false;
 	/* The same cover on another background (an album page's backdrop came in): only its corners are rounded again. */
@@ -625,13 +638,9 @@ bool rows_art_bind(lv_obj_t *art, const lib_album_t *a) {
 	}
 	bool had_px = d->px != NULL;
 	if (!art_ensure_px(d)) return false;
-	if (cover && art_copy(d, a->cover)) {
-		snprintf(d->cover, sizeof d->cover, "%s", a->cover);
+	if (cover && art_copy(d, a->cover, false)) {
 		if (a->color) d->fill = a->color;
-		int shown = (int)d->dsc.header.w;
-		nighttint_buf(d->px, shown, shown, shown);
-		art_round(d);
-		art_show_image(art, d);
+		art_show_cover(art, d, a->cover);
 	} else if (had_px && cover && strcmp(d->cover, a->cover) == 0) {
 		return false; /* this cover again, under another tint or background, but out of the cache: it shows as it was
 			 * until the load's art_ready binds it again (not the placeholder for a moment) */
@@ -681,10 +690,8 @@ void rows_art_restore_under(lv_obj_t *root) {
 		next = a->next;
 		if (a->solid || !art_visible_under(a->img, root)) continue;
 		if (!art_ensure_px(a)) continue;
-		if (a->cover[0] && art_copy(a, a->cover)) {
-			int shown = (int)a->dsc.header.w;
-			nighttint_buf(a->px, shown, shown, shown);
-			art_round(a);
+		if (a->cover[0] && art_copy(a, a->cover, false)) {
+			art_show_cover(a->img, a, a->cover);
 		} else if (can_solid(a)) {
 			art_show_solid(a->img, a, a->fill);
 		} else {
@@ -693,6 +700,32 @@ void rows_art_restore_under(lv_obj_t *root) {
 		lv_image_cache_drop(&a->dsc);
 		lv_obj_invalidate(a->img);
 	}
+}
+
+static bool art_on_screen(const art_t *a) {
+	lv_area_t c;
+	lv_obj_get_coords(a->img, &c);
+	return c.y2 >= KIT_STATUS_H + KIT_TOPBAR_H && c.y1 < KIT_MINI_Y && c.x2 >= 0 && c.x1 < W;
+}
+
+void rows_art_load_under(lv_obj_t *root) {
+	if (!root) return;
+	lv_obj_update_layout(root);
+	uint32_t t0 = lv_tick_get();
+	int n = 0;
+	for (int list = ART_LIST_LIVE; list <= ART_LIST_RELEASED; list++)
+		for (art_t *a = art_lists[list], *next; a; a = next) {
+			next = a->next;
+			if (!a->want[0] || (a->px && strcmp(a->cover, a->want) == 0) || !art_visible_under(a->img, root) ||
+				!art_on_screen(a) || thumbs_failed(a->want, a->size)) continue;
+			if (n && lv_tick_elaps(t0) >= ART_LOAD_MS) return; /* the rest come from the loader, as they do on a new page */
+			if (!art_ensure_px(a) || !art_copy(a, a->want, true)) continue;
+			n++;
+			art_show_cover(a->img, a, a->want);
+			lv_image_cache_drop(&a->dsc);
+			lv_obj_invalidate(a->img);
+		}
+	if (n) printf("rows: %d covers loaded at show in %u ms\n", n, (unsigned)lv_tick_elaps(t0));
 }
 
 #define CHEV_CHILD 5               /* an album row's chevron, after the hairline (rows_album_set_chevron) */

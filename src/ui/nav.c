@@ -226,6 +226,7 @@ static void show_top(int direction) {
 	bool hero_close = slide && nav.hero_morph && direction == SLIDE_BACK && back_hero && left->hero_begin && left->hero_end;
 	if (!hero_open && !hero_close) lv_obj_remove_flag(s->root, LV_OBJ_FLAG_HIDDEN);
 	if (!already_prepared) prepare(top);
+	if (!already_prepared && direction == SLIDE_BACK) rows_art_load_under(s->root);
 	nav.slide_coming = false;
 	if (slide) {
 		nav.bar_prev = bar_now();
@@ -961,6 +962,7 @@ static void drag_begin(int32_t dx, int32_t dy) {
 	if (!nav.same_root) bars_follow(dest);
 	if (nav.prev) {
 		prepare(entry); /* bind once, before moving either page */
+		rows_art_load_under(dest->root);
 		nav.bar_prev = bar_now();
 		place_order(nav.cur, nav.prev, direction);
 		if (direction > 0 && nav.hero_morph && !cur->up && leaving->has_hero && cur->hero_begin && cur->hero_end) {

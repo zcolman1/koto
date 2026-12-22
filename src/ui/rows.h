@@ -110,6 +110,9 @@ void rows_art_set_shown(lv_obj_t *art, int shown);
  * under root whose show() did not rebind them. */
 void rows_art_release_under(lv_obj_t *root);
 void rows_art_restore_under(lv_obj_t *root);
+/* For a page gone back to: its covers on the screen that left the cache meanwhile (an album page's large one takes the
+ * place of several) are read now, so that they are in its first frame, for a bounded time. */
+void rows_art_load_under(lv_obj_t *root);
 
 /* A 5 px progress bar (ROLE_ACCENT on ROLE_PRESSED); rows_bar_set fills done of total. */
 lv_obj_t *rows_bar_create(lv_obj_t *parent, int x, int y, int w);
