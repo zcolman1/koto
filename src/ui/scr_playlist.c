@@ -23,18 +23,17 @@
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/pagehdr.h"
-#include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_plname.h"
 #include "src/ui/sheet.h"
 #include "src/ui/theme.h"
 #include "src/ui/thumbs.h"
+#include "src/ui/touch.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 #include "src/ui/wallhdr.h"
 
 #define COVER_SCAN 64 /* entries looked at for the mosaic or the wall; a list that stays in fewer albums shows fewer */
-#define FAV_PAGE 64
 #define EDIT_PAD 14 /* the header's Edit / Done text to each side of its target, never under KIT_BAR_TARGET wide */
 #define HANDLE_W KIT_TOUCH_MIN
 #define REMOVE_W KIT_TOUCH_MIN
@@ -44,8 +43,16 @@
 #define LIST_TOP (KIT_STATUS_H + KIT_TOPBAR_H) /* where the list is on the screen */
 #define AUTOSCROLL_MS 16
 #define FILE_CAP 1100
-#define TOTAL_SLICE 128 /* tracks whose durations are read in one go for the header's total */
-#define TOTAL_MS 20     /* between two such reads */
+/* The entries are looked up a slice at a time (a playlist may have thousands): the first of them before the page shows,
+ * the rest behind it, WORK_MS of every WORK_TICK_MS, or of every WORK_HOLD_MS while the page moves. */
+#define SLICE 32
+#define WORK_TICK_MS 20
+#define WORK_MS 8
+#define WORK_HOLD_MS 500
+#define STILL_MS 100
+#define SHOW_MS 60 /* the longest the page waits for the entries in view (each file looked for on the card takes a while) */
+
+typedef enum { NONE, PLAY, SHUFFLE, PLAY_ROW, ROW_SHEET, EDIT, NEXT, QUEUE } action_t;
 
 /* One screen for Favourites (arg 0) and for a file playlist (arg = its id). */
 static struct {
@@ -55,18 +62,27 @@ static struct {
 	wallhdr_t wall;   /* Favourites' header in hdr's place, when any of them has a cover */
 	pagebg_view_t bg; /* the backdrop, from the mosaic's first cover, or the wall */
 	vlist_t *list;
-	rowcache_t *cache; /* Favourites' rows */
 	bool favourites;
 	char name[128];
-	char **paths; /* a file playlist's entries that are on the card */
+	char **paths; /* the entries, in order: those that are there up to `checked`, and all that were read past it */
 	size_t n;
+	size_t checked;  /* entries looked up so far; one that is not on the card (a favourite: not in the library) goes */
+	size_t missing;  /* that went */
+	bool found[SLICE]; /* database answers awaiting a possible stat, starting at checked */
+	size_t at, batch;
+	action_t pending; /* last request waiting for validation, cancelled on leaving the page */
+	size_t top;       /* first visible row at the start of a tick, adjusted for entries removed above it */
+	size_t target;    /* for PLAY_ROW and ROW_SHEET, follows this occurrence through compaction */
+	bool notify;     /* a toast says how many, once all are looked up */
 	size_t listed; /* a file playlist's entries in its file when over PL_MAX_ENTRIES (only those were read), else 0 */
 	lib_album_t covers[PAGEBG_WALL]; /* the first distinct albums among the tracks (a file playlist's: MOSAIC_COVERS at
 	                                  * most; Favourites': those with a cover); title is the album's */
 	size_t n_covers;
-	/* The tracks' total time: read TOTAL_SLICE at a time (a playlist may have thousands), so a long list's comes in
-	 * after the page is up. */
-	lv_timer_t *total_timer;
+	lv_timer_t *work; /* looks up the rest of the entries, then reads their durations */
+	uint32_t work_from, work_at; /* the ticks it began at, and did some at last */
+	bool refresh_due; /* a scan changed Favourites during a press or while its action was waiting */
+	/* The tracks' total time, read once every entry is looked up, so a long list's comes in after the page is up. */
+	bool total_due;
 	size_t total_at;     /* tracks read so far */
 	uint64_t total_sum;  /* theirs */
 	uint64_t total_ms;   /* shown in the header; 0 while it is not known, or not for every track */
@@ -88,35 +104,34 @@ static int64_t now_ms(void) {
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static size_t fetch(void *ud, size_t offset, size_t limit, void *out) {
-	(void)ud;
-	return ui_library() ? library_favourite_tracks(ui_library(), ui_userdata(), offset, limit, out) : 0;
+static bool on_card(const char *path) {
+#ifdef R1_HOST
+	/* The host check simulates a cold directory lookup on the card. */
+	const char *delay = getenv("R1_PLAYLIST_STAT_MS");
+	if (delay) usleep((unsigned)atoi(delay) * 1000);
+#endif
+	struct stat st;
+	return stat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* Favourites' paths, newest first, in a malloc'd array (NULL when none). */
-static size_t favourite_paths(char ***out) {
-	*out = NULL;
-	lib_track_t *page = malloc(FAV_PAGE * sizeof *page);
-	char **v = NULL;
-	size_t n = 0, got;
-	bool ok = page != NULL;
-	do {
-		got = ok ? library_favourite_tracks(ui_library(), ui_userdata(), n, FAV_PAGE, page) : 0;
-		char **nv = got ? realloc(v, (n + got) * sizeof *nv) : v;
-		if (got && !nv) ok = false;
-		else v = nv;
-		for (size_t i = 0; ok && i < got; i++)
-			if (!(v[n] = strdup(page[i].path))) ok = false;
-			else n++;
-	} while (ok && got == FAV_PAGE);
-	free(page);
-	if (!ok) {
-		library_free_paths(v, n);
-		return 0;
+/* Keeps those of the n entries at v that are there, in order, and frees the others: a file playlist's that are on the card
+ * (one the library has counts as there, unread: a stat of a file in an album folder not read since the cache dropped
+ * costs ~5 ms on the card; only the others are stat'ed), Favourites' that are music in the library. Their count. */
+static size_t keep_there(char **v, size_t n, bool favourites) {
+	size_t kept = 0;
+	for (size_t at = 0; at < n; at += SLICE) {
+		size_t m = LV_MIN(n - at, SLICE);
+		bool found[SLICE];
+		library_has_paths(ui_library(), (const char *const *)&v[at], m, favourites, found);
+		for (size_t i = at; i < at + m; i++) {
+			if (found[i - at] || (!favourites && on_card(v[i]))) v[kept++] = v[i];
+			else free(v[i]);
+		}
 	}
-	*out = v;
-	return n;
+	return kept;
 }
+
+static void request(action_t action, size_t target);
 
 /* Plays the list from start (shuffle as for ui_actions_t.play). */
 static void play_from(size_t start, int shuffle) {
@@ -124,48 +139,41 @@ static void play_from(size_t start, int shuffle) {
 	if (!act || !act->play || !ui_library()) return;
 	char origin[600];
 	origin_now(origin, sizeof origin);
-	if (!s.favourites) {
-		if (start >= s.n) return;
-		act->play((const char *const *)s.paths, s.n, start, shuffle, s.name, origin);
-		char rel[FILE_CAP]; /* for Playlists' Recently played */
-		if (library_rel(ui_library(), s.file, rel, sizeof rel)) userdata_playlist_played(ui_userdata(), rel, (int64_t)time(NULL));
-		return;
-	}
-	char **paths;
-	size_t n = favourite_paths(&paths);
-	if (n) act->play((const char *const *)paths, n, start < n ? start : 0, shuffle, s.name, origin);
-	library_free_paths(paths, n);
+	if (start >= s.n) return;
+	act->play((const char *const *)s.paths, s.n, start, shuffle, s.name, origin);
+	char rel[FILE_CAP]; /* for Playlists' Recently played */
+	if (!s.favourites && library_rel(ui_library(), s.file, rel, sizeof rel))
+		userdata_playlist_played(ui_userdata(), rel, (int64_t)time(NULL));
 }
 
 static void on_tap(lv_event_t *e) {
 	if (s.editing) return;
-	play_from(vlist_index_of(lv_event_get_current_target(e)), 0);
+	request(PLAY_ROW, vlist_index_of(lv_event_get_current_target(e)));
 }
 
 static void on_play(lv_event_t *e) {
 	(void)e;
-	play_from(0, 0);
+	request(PLAY, 0);
 }
 
 static void on_shuffle(lv_event_t *e) {
 	(void)e;
-	if (s.n) play_from((size_t)rand() % s.n, 1);
+	request(SHUFFLE, 0);
 }
 
-static void refresh(void);
+static void refresh(int32_t scroll_y);
 
 static void refresh_bg(void);
 
 /* A favourite was added or removed from the sheet. */
 static void after_favourite(void) {
 	if (!s.favourites) return;
-	refresh();
+	refresh(vlist_scroll_y(s.list));
 	refresh_bg();
 }
 
-/* The track at a row: Favourites' from the cache, a file entry's when it is in the library. */
+/* The track at a row, when the library has it. */
 static const lib_track_t *track_at(size_t i, lib_track_t *buf) {
-	if (s.favourites) return rowcache_get(s.cache, i);
 	return i < s.n && ui_library() && library_track_by_path(ui_library(), s.paths[i], buf) ? buf : NULL;
 }
 
@@ -173,7 +181,11 @@ static void remove_entry(void);
 
 static void on_long(lv_obj_t *row) {
 	if (s.editing) return;
-	s.sheet_pos = vlist_index_of(row);
+	request(ROW_SHEET, vlist_index_of(row));
+}
+
+static void open_row_sheet(size_t pos) {
+	s.sheet_pos = pos;
 	lib_track_t t;
 	const lib_track_t *tr = track_at(s.sheet_pos, &t);
 	if (!tr) return; /* an entry the library does not have: no sheet */
@@ -247,7 +259,7 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 static void bind_entry(lv_obj_t *row, size_t i) {
 	lib_track_t buf;
 	const lib_track_t *t = track_at(i, &buf);
-	const char *path = t ? t->path : i < s.n && !s.favourites ? s.paths[i] : NULL;
+	const char *path = i < s.n ? s.paths[i] : NULL;
 	if (!path) {
 		rows_clear(row);
 		return;
@@ -305,38 +317,31 @@ static size_t add_cover(lib_album_t *albums, size_t n, const lib_track_t *t) {
 	return n + 1;
 }
 
-/* The covers of the favourites added last, a cover once. */
-static size_t favourite_covers(lib_album_t out[PAGEBG_WALL]) {
-	size_t n = 0;
-	lib_track_t *page = ui_library() ? malloc(COVER_SCAN * sizeof *page) : NULL;
-	size_t got = page ? library_favourite_tracks(ui_library(), ui_userdata(), 0, COVER_SCAN, page) : 0;
-	for (size_t i = 0; i < got && n < PAGEBG_WALL; i++)
-		if (page[i].cover[0]) n = add_cover(out, n, &page[i]);
-	free(page);
-	return n;
+/* The first `max` distinct albums among the first COVER_SCAN of n entries, in their order (one the library does not know
+ * has none); with `art`, only those with a cover. */
+static size_t covers_of(char *const *paths, size_t n, bool art, size_t max, lib_album_t *out) {
+	size_t k = 0;
+	lib_track_t t;
+	for (size_t i = 0; ui_library() && i < n && i < COVER_SCAN && k < max; i++)
+		if (library_track_by_path(ui_library(), paths[i], &t) && (t.cover[0] || !art)) k = add_cover(out, k, &t);
+	return k;
 }
 
 void playlist_favourites_prepare(void) {
+	char **paths = NULL;
+	size_t n = ui_library() ? library_favourite_paths(ui_library(), COVER_SCAN, &paths) : 0;
+	n = keep_there(paths, n, true);
 	lib_album_t *albums = malloc(PAGEBG_WALL * sizeof *albums);
-	for (size_t n = albums ? favourite_covers(albums) : 0; n-- > 0;)
-		thumbs_prefetch(albums[n].cover, PAGEBG_W / PAGEBG_WALL_SIDE);
+	for (size_t k = albums ? covers_of(paths, n, true, PAGEBG_WALL, albums) : 0; k-- > 0;)
+		thumbs_prefetch(albums[k].cover, PAGEBG_W / PAGEBG_WALL_SIDE);
 	free(albums);
+	library_free_paths(paths, n);
 }
 
-/* A file playlist's first MOSAIC_COVERS distinct albums, in track order, for the mosaic (an entry the
- * library does not know has none), from its first COVER_SCAN entries; Favourites' for the wall. */
+/* The albums for a file playlist's mosaic; for Favourites' wall, those with a cover. */
 static void pick_covers(void) {
-	s.n_covers = 0;
-	if (s.favourites) {
-		s.n_covers = favourite_covers(s.covers);
-		wallhdr_covers(&s.wall, s.covers, s.n_covers);
-		return;
-	}
-	library_t *lib = ui_library();
-	for (size_t i = 0; lib && i < s.n && i < COVER_SCAN && s.n_covers < MOSAIC_COVERS; i++) {
-		lib_track_t t;
-		if (library_track_by_path(lib, s.paths[i], &t)) s.n_covers = add_cover(s.covers, s.n_covers, &t);
-	}
+	s.n_covers = covers_of(s.paths, s.n, s.favourites, s.favourites ? PAGEBG_WALL : MOSAIC_COVERS, s.covers);
+	if (s.favourites) wallhdr_covers(&s.wall, s.covers, s.n_covers);
 }
 
 static void set_name(void);
@@ -411,8 +416,10 @@ static void set_meta(const char *empty) {
 		/* TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each). */
 		snprintf(text + k, sizeof text - k, tr("The first %1$s of %2$s"), max, all);
 	}
-	if (s.wall.on) wallhdr_set(&s.wall, s.name, text, s.n > 0, false); /* it is on only with tracks */
-	kit_label_set(s.meta, s.n ? text : empty);
+	const char *meta = s.n ? text : empty;
+	if (s.pending && s.checked < s.n) meta = tr("Loading\xe2\x80\xa6");
+	if (s.wall.on) wallhdr_set(&s.wall, s.name, meta, s.n > 0, false);
+	kit_label_set(s.meta, meta);
 	lv_obj_t *b[] = {s.play, s.shuffle};
 	for (int k = 0; k < 2; k++) lv_obj_set_flag(b[k], LV_OBJ_FLAG_HIDDEN, !s.n);
 }
@@ -425,39 +432,74 @@ static void set_name(void) {
 	lv_obj_set_height(s.meta, (MOSAIC_TOP + PAGEHDR_ART - y) / lh * lh);
 }
 
-/* ---- the total time ------------------------------------------------------------------ */
+/* ---- the entries looked up, and the total time ---------------------------------------- */
 
-static void total_stop(void) {
-	if (s.total_timer) lv_timer_delete(s.total_timer);
-	s.total_timer = NULL;
+static void sync_bar(void);
+
+static const char *empty_text(void) {
+	if (s.favourites) return tr("Long-press a track to add it here");
+	return s.missing ? tr("No tracks of this playlist are on the card") : tr("No tracks yet. Long-press a track or album to add it.");
+}
+
+/* Keep a batch's database answers across ticks. Even a single stat can take most of a frame. Never hold a
+ * read transaction while waiting for the card. A row action must follow the exact occurrence, even with duplicates. */
+static void check(int64_t deadline) {
+	char **paths = s.paths + s.checked;
+	if (s.at == s.batch) {
+		s.at = 0;
+		s.batch = library_lookup_paths_until(ui_library(), (const char *const *)paths, LV_MIN(s.n - s.checked, SLICE),
+		                                     s.favourites, NULL, s.found, deadline);
+	}
+	size_t kept = 0, gone = 0;
+	while (s.at < s.batch) {
+		char *path = paths[kept + gone];
+		bool keep = s.found[s.at];
+		if (!keep && !s.favourites) {
+			if (now_ms() >= deadline) break;
+			keep = on_card(path);
+		}
+		s.at++;
+		if (keep) {
+			paths[kept++] = path;
+		} else {
+			size_t pos = s.checked + kept;
+			if (pos < s.top) s.top--;
+			if (s.pending == PLAY_ROW || s.pending == ROW_SHEET) {
+				if (s.target == pos) s.pending = NONE;
+				else if (s.target > pos) s.target--;
+			}
+			free(path);
+			gone++;
+		}
+	}
+	s.checked += kept;
+	if (!gone) return;
+	memmove(&s.paths[s.checked], &s.paths[s.checked + gone], (s.n - gone - s.checked) * sizeof *s.paths);
+	s.n -= gone;
+	s.missing += gone;
+}
+
+/* Every entry is looked up: the header has their number, and their time is next. */
+static void all_checked(void) {
+	if (s.missing && s.notify && !s.favourites)
+		ui_toast(trn("%zu track not found", "%zu tracks not found", (long)s.missing), s.missing);
+	s.notify = false;
+	s.total_due = s.n > 0;
+	set_meta(empty_text());
 }
 
 /* Adds the next tracks' durations. True when there is nothing more to read: all are in, or one has no known length
  * (not in the library yet, or its file has none), and then no total is right. */
-static bool total_slice(void) {
-	size_t want = s.n - s.total_at, got = 0;
-	bool ok = true;
-	if (s.favourites) {
-		if (want > FAV_PAGE) want = FAV_PAGE;
-		lib_track_t *page = malloc(FAV_PAGE * sizeof *page);
-		if (page) got = library_favourite_tracks(ui_library(), ui_userdata(), s.total_at, want, page);
-		for (size_t i = 0; i < got; i++) {
-			s.total_sum += page[i].duration_ms;
-			ok = ok && page[i].duration_ms;
-		}
-		free(page);
-		ok = ok && got == want;
-	} else {
-		uint64_t ms[TOTAL_SLICE];
-		bool found[TOTAL_SLICE];
-		if (want > TOTAL_SLICE) want = TOTAL_SLICE;
-		library_tracks_durations(ui_library(), (const char *const *)&s.paths[s.total_at], want, ms, found);
-		for (; got < want; got++) {
-			s.total_sum += ms[got];
-			ok = ok && found[got] && ms[got];
-		}
+static bool total_slice(int64_t deadline) {
+	uint64_t ms[SLICE];
+	bool found[SLICE], ok = true;
+	size_t n = LV_MIN(s.n - s.total_at, SLICE);
+	n = library_lookup_paths_until(ui_library(), (const char *const *)&s.paths[s.total_at], n, false, ms, found, deadline);
+	for (size_t i = 0; i < n; i++) {
+		s.total_sum += ms[i];
+		ok = ok && found[i] && ms[i];
 	}
-	s.total_at += got;
+	s.total_at += n;
 	if (ok && s.total_at < s.n) return false;
 	uint64_t total = ok ? s.total_sum : 0;
 	if (total != s.total_ms) {
@@ -467,27 +509,166 @@ static bool total_slice(void) {
 	return true;
 }
 
-static void total_tick(lv_timer_t *t) {
-	(void)t;
-	if (!ui_library() || total_slice()) total_stop();
+/* The next slice of what is left to look up. False when nothing is. */
+static bool work_slice(int64_t deadline) {
+	if (!ui_library()) return false;
+	if (s.checked < s.n) {
+		check(deadline);
+		if (s.checked == s.n) all_checked();
+	} else if (s.total_due) {
+		s.total_due = !total_slice(deadline);
+	}
+	return s.checked < s.n || s.total_due;
 }
 
-/* The total for the entries now; the one shown stays until it is known (a scan's progress asks again and again). */
-static void total_start(void) {
-	total_stop();
+static void work_stop(void) {
+	if (s.work) lv_timer_delete(s.work);
+	s.work = NULL;
+}
+
+static void work_tick(lv_timer_t *t) {
+	(void)t;
+	/* Do not change the row under a finger between press and release, even during a long press. */
+	uint32_t still = touch_still_ms();
+	if (!still && (s.checked < s.n || s.refresh_due)) return;
+	if (s.refresh_due && !s.pending) {
+		refresh(vlist_scroll_y(s.list));
+		refresh_bg();
+		return;
+	}
+	/* Give the page slide and scrolling priority, but not a continuously scrolling title. */
+	bool moving = still < STILL_MS || lv_obj_is_scrolling(vlist_scroller(s.list)) ||
+		(lv_anim_count_running() > 0 && lv_tick_elaps(s.work_from) < WORK_HOLD_MS);
+	if (!s.pending && moving && lv_tick_elaps(s.work_at) < WORK_HOLD_MS) return;
+	int64_t t0 = now_ms();
+	int32_t y = vlist_scroll_y(s.list);
+	int32_t rows_y = y - lv_obj_get_height(vlist_header(s.list));
+	size_t was = s.n, top = (size_t)LV_MAX(0, rows_y) / KIT_ROW_H;
+	s.top = top;
+	bool more = true, checking = s.checked < s.n;
+	while (more && now_ms() - t0 < WORK_MS) {
+		more = work_slice(t0 + WORK_MS);
+		if (s.pending && s.checked == s.n) break;
+	}
+	s.work_at = lv_tick_get();
+	if (was != s.n) {
+		vlist_set_count(s.list, s.n);
+		/* Keep the same rows under the viewport and clamp at the new end, even after a fast scroll. */
+		if (y > 0) {
+			int32_t shift = (int32_t)(top - s.top) * KIT_ROW_H;
+			int32_t bottom = lv_obj_get_scroll_bottom(vlist_scroller(s.list));
+			vlist_scroll_to(s.list, LV_MAX(0, y - LV_MAX(shift, -bottom)));
+		}
+		if (s.checked < s.n) set_meta(empty_text());
+		if (!s.n) sync_bar();
+	}
+	if (checking && s.checked == s.n && s.missing) { /* the first entries, for the covers, may be others now */
+		pick_covers();
+		pick_header();
+		set_meta(empty_text());
+		refresh_bg();
+	}
+	if (!more && !s.refresh_due) work_stop();
+	if (s.pending && s.checked == s.n) {
+		action_t action = s.pending;
+		s.pending = NONE;
+		if (nav_current() == &s.scr && !sheet_is_open() && !ui_now_playing_open() && !ui_control_panel_open())
+			request(action, s.target);
+	}
+}
+
+static void work_on(void) {
+	if (s.work) return;
+	s.work = lv_timer_create(work_tick, WORK_TICK_MS, NULL);
+	s.work_from = s.work_at = lv_tick_get();
+}
+
+/* Starts on the entries just read into s.paths, for a page to be shown at scroll_y: as many as WORK_MS takes, and those
+ * in view and the covers' whatever that takes, to SHOW_MS. The rest is the timer's. */
+static void work_start(int32_t scroll_y) {
+	work_stop();
+	s.checked = s.missing = s.total_at = s.at = s.batch = s.top = 0;
+	s.total_sum = 0;
+	s.total_due = false;
+	size_t need = LV_MAX(COVER_SCAN, (size_t)(LV_MAX(scroll_y, 0) + kit_content_bottom()) / KIT_ROW_H + 1);
+	int64_t t0 = now_ms();
+	if (!s.n) all_checked();
+	bool more = s.n > 0;
+	while (more) {
+		int64_t deadline = t0 + (s.checked < LV_MIN(need, s.n) ? SHOW_MS : WORK_MS);
+		if (now_ms() >= deadline) break;
+		more = work_slice(deadline);
+	}
+	if (more) work_on();
+}
+
+/* The total for the entries again; the one shown stays until it is known (a scan's progress asks again and again). */
+static void total_again(void) {
 	s.total_at = 0;
 	s.total_sum = 0;
-	if (s.n && ui_library() && !total_slice()) s.total_timer = lv_timer_create(total_tick, TOTAL_MS, NULL);
+	if (s.checked < s.n || !s.n) return; /* it comes after them */
+	s.total_due = true;
+	work_on();
 }
 
-static void refresh(void) {
-	rowcache_clear(s.cache);
-	s.n = ui_library() ? library_favourite_count(ui_library(), ui_userdata()) : 0;
+static void cancel_request(void) {
+	if (!s.pending) return;
+	s.pending = NONE;
+	set_meta(empty_text());
+}
+
+/* Play and Edit need the whole list. A track sheet also needs a stable position for Remove. Let the same
+ * bounded timer finish checking the entries before doing any of these, without waiting for the total. */
+static void request(action_t action, size_t target) {
+	if (s.checked < s.n && !(action == ROW_SHEET && target < s.checked)) {
+		s.pending = action;
+		s.target = target;
+		set_meta(empty_text());
+		return;
+	}
+	cancel_request();
+	if (!s.n) {
+		if (action == NEXT || action == QUEUE) ui_toast(tr("Nothing to play here"));
+		return;
+	}
+	const ui_actions_t *act = ui_actions();
+	switch (action) {
+	case PLAY: play_from(0, 0); break;
+	case SHUFFLE: play_from((size_t)rand() % s.n, 1); break;
+	case PLAY_ROW: play_from(target, 0); break;
+	case ROW_SHEET: open_row_sheet(target); break;
+	case EDIT:
+		s.editing = true;
+		s.dirty = false;
+		sync_bar();
+		vlist_rebind(s.list);
+		break;
+	case NEXT:
+	case QUEUE:
+		if (act && act->queue_add) act->queue_add((const char *const *)s.paths, s.n, action == NEXT, s.name);
+		break;
+	case NONE: break;
+	}
+}
+
+static void free_paths(void) {
+	work_stop();
+	s.pending = NONE;
+	s.refresh_due = false;
+	library_free_paths(s.paths, s.n);
+	s.paths = NULL;
+	s.n = s.checked = s.missing = 0;
+}
+
+/* Favourites as they are now, for the page at scroll_y. */
+static void refresh(int32_t scroll_y) {
+	free_paths();
+	s.n = ui_library() ? library_favourite_paths(ui_library(), 0, &s.paths) : 0;
+	work_start(scroll_y);
 	pick_covers();
 	pick_header();
 	vlist_set_count(s.list, s.n);
-	set_meta(tr("Long-press a track to add it here"));
-	total_start();
+	set_meta(empty_text());
 }
 
 /* The playlist file whole, NUL-terminated (len bytes before the NUL); NULL with why when it
@@ -520,14 +701,11 @@ static char *read_file(const char *path, size_t *len, const char **why) {
 	return buf;
 }
 
-/* A file playlist's entries that are on the card, in order (an entry the library has counts as there, unread: a stat
- * of a file in an album folder not read since the cache dropped costs ~5 ms on the card; only the others are stat'ed): *out is a malloc'd array of *kept paths (NULL when none),
- * *total how many entries were read (PL_MAX_ENTRIES at most), *listed how many the file lists, *len its size. False
- * with *why set when it cannot be read. */
-static bool file_entries(const lib_playlist_t *p, char ***out, size_t *kept, size_t *total, size_t *listed, size_t *len,
-						 const char **why) {
+/* A file playlist's entries, in order, whether on the card or not: *out is a malloc'd array of *n paths (NULL when none,
+ * PL_MAX_ENTRIES at most), *listed how many the file lists, *len its size. False with *why set when it cannot be read. */
+static bool file_entries(const lib_playlist_t *p, char ***out, size_t *n, size_t *listed, size_t *len, const char **why) {
 	*out = NULL;
-	*kept = *total = *listed = 0;
+	*n = *listed = 0;
 	plfile_recover(p->path); /* a save cut short by a power cut left it as its backup */
 	char *text = read_file(p->path, len, why);
 	if (!text) return false;
@@ -535,19 +713,8 @@ static bool file_entries(const lib_playlist_t *p, char ***out, size_t *kept, siz
 	snprintf(dir, sizeof dir, "%s", p->path);
 	char *slash = strrchr(dir, '/');
 	if (slash) *slash = '\0';
-	char **all;
-	size_t n = m3u_parse_listed(text, *len, dir, library_root(ui_library()), listed, &all);
+	*n = m3u_parse_listed(text, *len, dir, library_root(ui_library()), listed, out);
 	free(text);
-	size_t k = 0;
-	library_t *lib = ui_library();
-	for (size_t i = 0; i < n; i++) {
-		struct stat st;
-		if (library_has_path(lib, all[i]) || (stat(all[i], &st) == 0 && S_ISREG(st.st_mode))) all[k++] = all[i];
-		else free(all[i]);
-	}
-	*out = all;
-	*kept = k;
-	*total = n;
 	return true;
 }
 
@@ -555,33 +722,31 @@ size_t playlist_paths(int64_t id, char ***out) {
 	*out = NULL;
 	if (!ui_library()) return 0;
 	lib_playlist_t p;
-	size_t kept, total, listed, len;
+	size_t n, listed, len;
 	const char *why;
-	if (!library_playlist(ui_library(), id, &p) || !file_entries(&p, out, &kept, &total, &listed, &len, &why)) return 0;
-	return kept;
+	if (!library_playlist(ui_library(), id, &p) || !file_entries(&p, out, &n, &listed, &len, &why)) return 0;
+	return keep_there(*out, n, false);
 }
 
-/* Reads and resolves a file playlist, keeping the entries that are on the card. */
-static void load_file(const lib_playlist_t *p, bool notify) {
+/* Reads a file playlist, for the page to be shown at scroll_y. */
+static void load_file(const lib_playlist_t *p, bool notify, int32_t scroll_y) {
 	int64_t t0 = now_ms();
-	size_t len = 0, kept, n, listed;
+	size_t len = 0, n, listed;
 	const char *why;
-	char **all;
 	s.listed = 0;
-	if (!file_entries(p, &all, &kept, &n, &listed, &len, &why)) {
+	if (!file_entries(p, &s.paths, &n, &listed, &len, &why)) {
 		if (notify) ui_toast("%s", why);
 		set_meta(why);
 		return;
 	}
-	s.paths = all;
-	s.n = kept;
+	s.n = n;
 	s.listed = listed > n ? listed : 0;
-	size_t missing = n - kept;
-	printf("playlist: %s: %zu bytes, %zu entries (of %zu), %zu not found, %lld ms\n", p->name, len, n, listed, missing,
-		   (long long)(now_ms() - t0));
-	if (missing && notify) ui_toast(trn("%zu track not found", "%zu tracks not found", (long)missing), missing);
-	set_meta(n ? tr("No tracks of this playlist are on the card") : tr("No tracks yet. Long-press a track or album to add it."));
-	total_start();
+	s.notify = notify;
+	int64_t t1 = now_ms();
+	work_start(scroll_y);
+	set_meta(empty_text());
+	printf("playlist: %s: %zu bytes, %zu entries (of %zu) read in %lld ms, %zu looked up in %lld ms, %zu not found\n", p->name,
+		   len, n, listed, (long long)(t1 - t0), s.checked + s.missing, (long long)(now_ms() - t1), s.missing);
 }
 
 /* The bar's own controls, for a file playlist: Edit (Done while editing), when it has tracks, and at the edge More,
@@ -605,11 +770,13 @@ static void sync_bar(void) {
 static void reload(void) {
 	int32_t y = vlist_scroll_y(s.list);
 	lib_playlist_t p;
-	m3u_free(s.paths, s.n);
-	s.paths = NULL;
-	s.n = 0;
-	if (ui_library() && library_playlist(ui_library(), s.id, &p)) load_file(&p, false);
+	free_paths();
+	if (ui_library() && library_playlist(ui_library(), s.id, &p)) load_file(&p, false, y);
 	else set_meta(tr("This playlist is gone"));
+	if (s.editing && s.checked < s.n) {
+		s.editing = false; /* no drag handles until every row has its final position */
+		request(EDIT, 0);
+	}
 	if (!s.n) s.editing = false; /* the last one was removed: nothing to edit */
 	pick_covers();
 	vlist_set_count(s.list, s.n);
@@ -807,13 +974,11 @@ static void on_edit(lv_event_t *e) {
 	(void)e;
 	if (s.favourites) return;
 	if (!s.editing) {
-		s.editing = true;
-		s.dirty = false;
-	} else if (!end_edit(true)) {
+		request(EDIT, 0);
 		return;
-	} else {
-		reload(); /* what the file holds now, the gained entries too */
 	}
+	if (!end_edit(true)) return;
+	reload();
 	sync_bar();
 	vlist_rebind(s.list);
 }
@@ -835,10 +1000,8 @@ enum { MORE_NEXT, MORE_QUEUE, MORE_RENAME, MORE_DELETE, MORE_CANCEL, MORE_N };
 
 static void on_more_chosen(void *ud, int choice) {
 	(void)ud;
-	const ui_actions_t *act = ui_actions();
 	if (choice == MORE_NEXT || choice == MORE_QUEUE) {
-		if (!s.n) ui_toast(tr("Nothing to play here"));
-		else if (act && act->queue_add) act->queue_add((const char *const *)s.paths, s.n, choice == MORE_NEXT, s.name);
+		request(choice == MORE_NEXT ? NEXT : QUEUE, 0);
 	} else if (choice == MORE_RENAME) {
 		plname_open_rename(s.file, s.id);
 	} else if (choice == MORE_DELETE) {
@@ -851,6 +1014,7 @@ static void on_more_chosen(void *ud, int choice) {
 
 static void on_more(lv_event_t *e) {
 	(void)e;
+	cancel_request();
 	sheet_row_t rows[MORE_N] = {
 		[MORE_NEXT] = {.kind = SHEET_ROW_ACTION, .text = tr("Play next")},
 		[MORE_QUEUE] = {.kind = SHEET_ROW_ACTION, .text = tr("Add to queue")},
@@ -870,11 +1034,8 @@ static void hide(void) {
 	 * changed first. */
 	const nav_screen_t *next = nav_current();
 	if (moved && next && next != &s.scr && next->library_changed) next->library_changed();
-	total_stop();
 	pagebg_view_hide(&s.bg);
-	m3u_free(s.paths, s.n);
-	s.paths = NULL;
-	s.n = 0;
+	free_paths();
 	vlist_set_count(s.list, 0);
 }
 
@@ -885,13 +1046,10 @@ static bool owns_touch(int32_t x, int32_t y) {
 static void show(intptr_t arg, int32_t scroll_y) {
 	bool notify = nav_preview() != &s.scr;
 	if (notify) ui_toast_hide(); /* previews must not change the current page's toast */
-	m3u_free(s.paths, s.n);
-	s.paths = NULL;
-	s.n = 0;
-	s.listed = 0;
-	total_stop();
-	s.total_ms = 0;
 	drop(false);
+	free_paths();
+	s.listed = 0;
+	s.total_ms = 0;
 	s.editing = s.dirty = false;
 	s.favourites = arg == 0;
 	s.id = arg;
@@ -900,15 +1058,14 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	if (s.favourites) {
 		snprintf(s.name, sizeof s.name, "%s", tr("Favourites"));
 		set_name();
-		refresh();
+		refresh(scroll_y);
 	} else {
 		bool found = ui_library() && library_playlist(ui_library(), (int64_t)arg, &p);
 		snprintf(s.name, sizeof s.name, "%s", found ? p.name : tr("Playlist"));
 		set_name();
-		rowcache_clear(s.cache);
 		if (found) {
 			snprintf(s.file, sizeof s.file, "%s", p.path);
-			load_file(&p, notify);
+			load_file(&p, notify, scroll_y);
 		}
 		else set_meta(tr("This playlist is gone"));
 		pick_covers();
@@ -928,13 +1085,18 @@ static int32_t scroll_y(void) {
 static void library_changed(void) {
 	if (!visible()) return;
 	if (s.favourites) {
-		refresh();
+		if (s.pending || !touch_still_ms()) {
+			s.refresh_due = true;
+			work_on();
+			return;
+		}
+		refresh(vlist_scroll_y(s.list));
 		refresh_bg();
 	} else {
 		pick_covers();
 		refresh_bg();
 		vlist_rebind(s.list);
-		total_start();
+		total_again();
 	}
 }
 
@@ -945,9 +1107,7 @@ static void rebind(void) {
 /* The entry the mark just left or came to: a bind reads the library for each row, and only these two change. */
 static bool mark_moved(void *ud, size_t i) {
 	(void)ud;
-	lib_track_t buf;
-	const lib_track_t *t = s.favourites ? track_at(i, &buf) : NULL;
-	const char *path = t ? t->path : i < s.n && !s.favourites ? s.paths[i] : NULL;
+	const char *path = i < s.n ? s.paths[i] : NULL;
 	return path && (strcmp(path, ui_playing_path()) == 0 || strcmp(path, ui_playing_was()) == 0);
 }
 
@@ -982,7 +1142,6 @@ void playlist_create(void) {
 						   .now_playing_changed = now_playing_changed, .art_ready = art_ready, .available = available,
 						   .hide = hide, .owns_touch = owns_touch, .swipe_cancelled = swipe_cancelled, .backdrop = true};
 	s.header = nav_header(root, tr("Playlist"), true);
-	s.cache = rowcache_create(sizeof(lib_track_t), 32, 4, fetch, NULL);
 	s.list = vlist_create(rows_body(root), KIT_ROW_H, PAGEHDR_H, make_row, bind_row, NULL);
 	vlist_set_fastscroll(s.list, NULL, NULL);
 	s.row_w = 480;

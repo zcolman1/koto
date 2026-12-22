@@ -116,7 +116,9 @@ static void env_free(env_t *e) {
 static bool has_rel(const env_t *e, const char *rel) {
 	char p[256];
 	path_in(e, rel, p, sizeof p);
-	return library_has_path(e->lib, p);
+	bool has;
+	library_has_paths(e->lib, (const char *const[]){p}, 1, false, &has);
+	return has;
 }
 
 /* The playlist at rel parsed again: exactly the one entry want (relative to the root). */

@@ -865,7 +865,7 @@ static void test_checkpoints(void) {
 		CHECK(library_attach_userdata(l, ud));
 		CHECK(userdata_set_favourite(ud, "A/a.flac", true, 100));
 		CHECK(file_size(ud_wal) > 0);
-		CHECK(library_favourite_count(l, ud) == 0); /* a read through the attached user.db (no track) */
+		CHECK(!library_has_favourites(l)); /* a read through the attached user.db (no track) */
 		CHECK(userdata_checkpoint(ud));
 		CHECK(file_size(ud_wal) == 0);
 		CHECK(library_checkpoint(l));

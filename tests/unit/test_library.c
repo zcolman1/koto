@@ -82,6 +82,25 @@ static bool put(library_writer_t *w, const char *rel, const media_tags_t *t, uin
 	return ok;
 }
 
+static bool has_path(library_t *l, const char *abs) {
+	bool has;
+	library_has_paths(l, &abs, 1, false, &has);
+	return has;
+}
+
+/* The favourites the library has, books not. */
+static size_t fav_count(library_t *l) {
+	char **v;
+	size_t n = library_favourite_paths(l, 0, &v), k = 0;
+	for (size_t i = 0; i < n; i++) {
+		bool has;
+		library_has_paths(l, (const char *const *)&v[i], 1, true, &has);
+		k += has;
+	}
+	library_free_paths(v, n);
+	return k;
+}
+
 static void test_library_album_identity(void) {
 	env_t e;
 	env_init(&e);
@@ -1035,12 +1054,12 @@ static void test_library_paging_and_order(void) {
 	lib_track_t one;
 	CHECK(library_track_by_path(l, tr[5].path, &one) && one.id == tr[5].id && strcmp(one.title, tr[5].title) == 0 && strcmp(one.format, "FLAC 16/44.1") == 0);
 	CHECK(!library_track_by_path(l, "/elsewhere/P/000.flac", &one));
-	/* library_has_path: the same lookup without the row */
-	CHECK(library_has_path(l, tr[5].path));
-	CHECK(!library_has_path(l, "/elsewhere/P/000.flac"));
+	/* library_has_paths: the same lookup without the row */
+	CHECK(has_path(l, tr[5].path));
+	CHECK(!has_path(l, "/elsewhere/P/000.flac"));
 	char gone[600];
 	snprintf(gone, sizeof gone, "%s.missing", tr[5].path);
-	CHECK(!library_has_path(l, gone));
+	CHECK(!has_path(l, gone));
 	/* Batched brief & duration lookups match library_track_by_path and report misses cleanly. */
 	{
 		const char *batch[4] = {tr[0].path, gone, "/elsewhere/P/000.flac", tr[5].path};
@@ -1053,6 +1072,13 @@ static void test_library_paging_and_order(void) {
 		      briefs[0].duration_ms == tr[0].duration_ms);
 		CHECK(strcmp(briefs[3].title, tr[5].title) == 0 && strcmp(briefs[3].artist, tr[5].artist) == 0 &&
 		      briefs[3].duration_ms == tr[5].duration_ms);
+		/* An expired deadline still makes progress, leaving the suffix for the next frame. */
+		durs[1] = 123;
+		found_d[1] = true;
+		CHECK(library_lookup_paths_until(l, batch, 4, false, durs, found_d, 1) == 1);
+		CHECK(found_d[0] && durs[0] == tr[0].duration_ms && found_d[1] && durs[1] == 123);
+		CHECK(library_lookup_paths_until(l, batch + 1, 3, false, NULL, found_d + 1, 1) == 1);
+		CHECK(!found_d[1]);
 		library_tracks_durations(l, batch, 4, durs, found_d);
 		CHECK(found_d[0] && !found_d[1] && !found_d[2] && found_d[3]);
 		CHECK(durs[0] == tr[0].duration_ms && durs[1] == 0 && durs[2] == 0 && durs[3] == tr[5].duration_ms);
@@ -2833,11 +2859,10 @@ static void test_library_attach_userdata_failures(void) {
 	library_writer_t *w;
 	library_t *l = sort_fixture(&e, &w);
 	lib_album_t al[8];
-	lib_track_t tr[4];
 	lib_album_query_t q = {.sort = LIB_SORT_TITLE, .favourites = true};
 	CHECK(!library_attach_userdata(l, NULL));
 	CHECK(library_album_count(l, &q) == 0 && library_albums(l, &q, 0, 8, al) == 0);
-	CHECK(library_favourite_count(l, NULL) == 0 && library_favourite_tracks(l, NULL, 0, 4, tr) == 0);
+	CHECK(!library_has_favourites(l) && fav_count(l) == 0);
 	/* A user.db that is gone by the time of the attach. */
 	char dir[160], path[200];
 	snprintf(dir, sizeof dir, "%s/state", e.dir);
@@ -2852,7 +2877,7 @@ static void test_library_attach_userdata_failures(void) {
 	unlink(wal);
 	CHECK(!library_attach_userdata(l, ud));
 	CHECK(library_album_count(l, &q) == 0 && library_albums(l, &q, 0, 8, al) == 0);
-	CHECK(library_favourite_count(l, ud) == 0 && library_favourite_tracks(l, ud, 0, 4, tr) == 0);
+	CHECK(!library_has_favourites(l) && fav_count(l) == 0);
 	CHECK(library_album_count(l, NULL) == 5); /* the library itself still works */
 	userdata_close(ud);
 	library_writer_close(w);
@@ -2860,31 +2885,44 @@ static void test_library_attach_userdata_failures(void) {
 	env_free(&e);
 }
 
-static void test_library_favourite_tracks(void) {
+static void test_library_favourite_paths(void) {
 	env_t e;
 	env_init(&e);
 	library_writer_t *w;
 	library_t *l = sort_fixture(&e, &w);
-	CHECK(library_favourite_count(l, NULL) == 0);
+	CHECK(!library_has_favourites(l) && fav_count(l) == 0);
 	userdata_t *ud = open_user(&e, l);
-	lib_track_t tr[4];
-	CHECK(library_favourite_count(l, ud) == 0 && library_favourite_tracks(l, ud, 0, 4, tr) == 0);
-	/* a, missing, then c; set through userdata, seen through the library. */
+	char **v = NULL;
+	CHECK(!library_has_favourites(l) && library_favourite_paths(l, 0, &v) == 0 && v == NULL);
+	/* Neither a file that is gone nor a book is one to show. */
+	CHECK(userdata_set_favourite(ud, "gone/x.flac", true, 5));
+	CHECK(userdata_set_favourite(ud, "Audiobooks/s/01.m4a", true, 6));
+	CHECK(!library_has_favourites(l) && fav_count(l) == 0);
+	/* a, missing, then c, then a book; set through userdata, seen through the library. */
 	CHECK(userdata_set_favourite(ud, "a/01.flac", true, 10));
 	CHECK(userdata_set_favourite(ud, "gone/x.flac", true, 20));
 	CHECK(userdata_set_favourite(ud, "c/01.flac", true, 30));
-	CHECK(library_favourite_count(l, ud) == 2);
-	CHECK(library_favourite_tracks(l, ud, 0, 4, tr) == 2);
-	CHECK(strcmp(tr[0].title, "h1") == 0 && strcmp(tr[1].title, "Song") == 0);
-	CHECK(tr[0].path[0] == '/' && strcmp(tr[0].path + strlen(tr[0].path) - 9, "c/01.flac") == 0);
-	CHECK(strncmp(tr[1].path, e.root, strlen(e.root)) == 0);
-	CHECK(library_favourite_tracks(l, ud, 1, 4, tr) == 1 && strcmp(tr[0].title, "Song") == 0);
-	/* Books are not listed. */
 	CHECK(userdata_set_favourite(ud, "Audiobooks/s/01.m4a", true, 40));
-	CHECK(library_favourite_count(l, ud) == 2);
+	CHECK(library_has_favourites(l) && fav_count(l) == 2);
+	size_t n = library_favourite_paths(l, 0, &v);
+	static const char *const want[] = {"Audiobooks/s/01.m4a", "c/01.flac", "gone/x.flac", "a/01.flac"};
+	CHECK(n == 4);
+	for (size_t i = 0; i < n && i < 4; i++) {
+		CHECK(strncmp(v[i], e.root, strlen(e.root)) == 0 && strcmp(v[i] + strlen(e.root) + 1, want[i]) == 0);
+	}
+	bool music[4], any[4];
+	library_has_paths(l, (const char *const *)v, n, true, music);
+	library_has_paths(l, (const char *const *)v, n, false, any);
+	CHECK(!music[0] && music[1] && !music[2] && music[3]);
+	CHECK(any[0] && any[1] && !any[2] && any[3]);
+	library_free_paths(v, n);
+	/* The newest only. */
+	n = library_favourite_paths(l, 2, &v);
+	CHECK(n == 2 && strcmp(v[1] + strlen(e.root) + 1, "c/01.flac") == 0);
+	library_free_paths(v, n);
 	/* Off again. */
 	CHECK(userdata_set_favourite(ud, "c/01.flac", false, 50));
-	CHECK(library_favourite_count(l, ud) == 1);
+	CHECK(fav_count(l) == 1);
 	userdata_close(ud);
 	library_writer_close(w);
 	library_close(l);
@@ -3550,14 +3588,14 @@ static void test_userdata_favourite_hidden_then_back(void) {
 	library_t *l = sort_fixture(&e, &w);
 	userdata_t *ud = open_user(&e, l);
 	CHECK(userdata_set_favourite(ud, "a/01.flac", true, 10));
-	CHECK(library_favourite_count(l, ud) == 1);
+	CHECK(fav_count(l) == 1);
 	/* The file goes: a scan that sees only the others removes its row. */
 	CHECK(library_writer_begin(w));
 	uint32_t scan = library_writer_new_scan_id(w);
 	CHECK(library_writer_check(w, "b/01.flac", 1, 100, scan) == 1);
 	CHECK(library_writer_remove_unseen(w, scan, NULL));
 	CHECK(library_writer_commit(w));
-	CHECK(library_favourite_count(l, ud) == 0);
+	CHECK(fav_count(l) == 0);
 	char **rels = NULL;
 	size_t n = userdata_favourites(ud, &rels);
 	CHECK(n == 1 && strcmp(rels[0], "a/01.flac") == 0);
@@ -3567,7 +3605,7 @@ static void test_userdata_favourite_hidden_then_back(void) {
 	CHECK(library_writer_begin(w));
 	put(w, "a/01.flac", &t, library_writer_new_scan_id(w));
 	CHECK(library_writer_commit(w));
-	CHECK(library_favourite_count(l, ud) == 1);
+	CHECK(fav_count(l) == 1);
 	userdata_close(ud);
 	library_writer_close(w);
 	library_close(l);
@@ -4308,7 +4346,7 @@ static library_t *moved_fixture(env_t *e, const char *const *rels, size_t n, con
 static bool has_rel(library_t *l, const env_t *e, const char *rel) {
 	char abs[300];
 	snprintf(abs, sizeof abs, "%s/%s", e->root, rel);
-	return library_has_path(l, abs);
+	return has_path(l, abs);
 }
 
 /* A folder's tracks, at it and below, follow it; a sibling sharing its name's start does not. A scan holding the
@@ -4908,7 +4946,7 @@ void run_library_tests(void) {
 	RUN(test_library_open_rebuilds_newer_version);
 	RUN(test_library_albums_favourites);
 	RUN(test_library_attach_userdata_failures);
-	RUN(test_library_favourite_tracks);
+	RUN(test_library_favourite_paths);
 	RUN(test_library_artist_tracks_sorts);
 	RUN(test_library_artist_album_groups_compilation);
 	RUN(test_library_album_discs);

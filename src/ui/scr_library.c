@@ -64,8 +64,8 @@ static size_t fav_albums(void) {
 	return ui_library() ? library_album_count(ui_library(), &q) : 0;
 }
 
-static size_t fav_tracks(void) {
-	return ui_library() ? library_favourite_count(ui_library(), ui_userdata()) : 0;
+static bool fav_tracks(void) {
+	return library_has_favourites(ui_library());
 }
 
 enum { FAV_ALBUMS, FAV_TRACKS };
@@ -88,7 +88,7 @@ static void on_heart(lv_event_t *e) {
 	sheet_pop_from(lv_event_get_current_target_obj(e));
 	sheet_row_t rows[2] = {
 		[FAV_ALBUMS] = {.kind = SHEET_ROW_VALUE, .text = tr("Favourite albums"), .dim = fav_albums() == 0},
-		[FAV_TRACKS] = {.kind = SHEET_ROW_VALUE, .text = tr("Favourite tracks"), .dim = fav_tracks() == 0},
+		[FAV_TRACKS] = {.kind = SHEET_ROW_VALUE, .text = tr("Favourite tracks"), .dim = !fav_tracks()},
 	};
 	sheet_open_rows(tr("Favourites"), rows, 2, on_fav_sheet, NULL);
 	playlist_favourites_prepare();
@@ -167,7 +167,7 @@ static void on_shuffle_sheet(void *ud, int choice) {
 
 static void on_shuffle(lv_event_t *e) {
 	sheet_pop_from(lv_event_get_current_target_obj(e));
-	bool fa = fav_albums() > 0, ft = fav_tracks() > 0;
+	bool fa = fav_albums() > 0, ft = fav_tracks();
 	lib_counts_t c = {0};
 	if (ui_library()) library_counts(ui_library(), &c);
 	bool aa = c.albums > 0, at = c.tracks > 0; /* an empty card, or a first scan with nothing found yet: dim */

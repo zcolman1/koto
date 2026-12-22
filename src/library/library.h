@@ -215,14 +215,15 @@ bool library_album_identity(library_t *l, int64_t album_id, char *out, size_t ca
 bool library_album_by_identity(library_t *l, const char *identity, lib_album_t *out);
 /* ATTACHes user.db read-only as "user" on the UI connection (once; false when
  * it fails or is already attached, logged). Until then the favourites
- * filter and library_favourite_* find nothing. Writes made through ud are
+ * filter and the library_*favourite* reads below find nothing. Writes made through ud are
  * seen at once (shared WAL). */
 bool library_attach_userdata(library_t *l, userdata_t *ud);
-/* Favourite tracks present in the library, newest first (user.db's order);
- * a favourite whose file is gone is left out, and listed again when it is
- * back. */
-size_t library_favourite_tracks(library_t *l, userdata_t *ud, size_t offset, size_t limit, lib_track_t *out);
-size_t library_favourite_count(library_t *l, userdata_t *ud);
+/* Whether any favourite is a music track of the library's: no count of them, which reads them all. */
+bool library_has_favourites(library_t *l);
+/* The favourites' absolute paths, newest first (user.db's order), the first `limit` of them (0: all), in a malloc'd
+ * array (library_free_paths; NULL when none). A favourite whose file is gone, and a book, is among them: library_has_paths
+ * (music) tells, a slice at a time where there are thousands. */
+size_t library_favourite_paths(library_t *l, size_t limit, char ***paths);
 
 /* History, from user.plays (needs library_attach_userdata; before it, nothing): only music tracks the library has
  * (a played file that is gone, or a book, is left out). RECENT is last play newest first, MOST is play count
@@ -283,11 +284,15 @@ typedef struct {
 	uint32_t color;
 } lib_track_brief_t;
 void library_tracks_brief(library_t *l, const char *const *abs_paths, size_t n, lib_track_brief_t *out, bool *found);
+/* As below, optionally reading durations, stopping between lookups at a CLOCK_MONOTONIC deadline in ms (0: all).
+ * Returns the number processed (at least one for a nonempty batch with found); only that prefix is written. */
+size_t library_lookup_paths_until(library_t *l, const char *const *abs_paths, size_t n, bool music, uint64_t *durations,
+                                  bool *found, int64_t deadline_ms);
 /* Each path's duration_ms in a batch, in one read transaction (0 and found[i]=false when not in the library). */
 void library_tracks_durations(library_t *l, const char *const *abs_paths, size_t n, uint64_t *durations, bool *found);
-/* Whether the library has a track (a book too) at an absolute path under the root: one index lookup, no file read.
- * False too on a database error (a scan holding it). */
-bool library_has_path(library_t *l, const char *abs_path);
+/* Whether the library has a track (with `music`, one that is not a book) at each absolute path under the root, in one
+ * read transaction: an index lookup each, no file read. False too on a database error (a scan holding it). */
+void library_has_paths(library_t *l, const char *const *abs_paths, size_t n, bool music, bool *found);
 /* Where the music track at an absolute path under the root belongs: its album's id, and the id and name its artist
  * has in the Artists list (the album artist, else the track's artist). False for a book or a path not in the library. */
 bool library_track_place(library_t *l, const char *abs_path, int64_t *album_id, int64_t *artist_id, char *artist, size_t cap);

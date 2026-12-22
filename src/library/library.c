@@ -272,12 +272,13 @@ enum {
 	Q_BEGIN,
 	Q_END,
 	Q_HAS_PATH,
+	Q_HAS_MUSIC_PATH,
 	Q_TRACK_PLACE,
 	Q_COUNTS,
 	Q_MUSIC_COUNTS,
 	Q_GENRE_NAME,
-	Q_FAV_TRACKS,
-	Q_FAV_TRACK_COUNT,
+	Q_FAV_PATHS,
+	Q_FAV_ANY,
 	Q_HIST_TRACKS_RECENT,
 	Q_HIST_TRACKS_MOST,
 	Q_HIST_ALBUMS_RECENT,
@@ -492,6 +493,7 @@ static const char *const ui_sql[Q_COUNT] = {
 	[Q_BEGIN] = "BEGIN",
 	[Q_END] = "COMMIT",
 	[Q_HAS_PATH] = "SELECT 1 FROM tracks WHERE path = ?1",
+	[Q_HAS_MUSIC_PATH] = "SELECT duration_ms FROM tracks WHERE path = ?1 AND is_book = 0",
 	[Q_TRACK_PLACE] = "SELECT t.album_id, t.artist_id, ar.name FROM tracks t JOIN artists ar ON ar.id = t.artist_id"
 					  " WHERE t.path = ?1 AND t.is_book = 0",
 	[Q_COUNTS] = "SELECT (SELECT count(*) FROM albums WHERE tracks > 0),"
@@ -502,11 +504,12 @@ static const char *const ui_sql[Q_COUNT] = {
 	 * without reading the tracks. */
 	[Q_MUSIC_COUNTS] = "SELECT count(*), coalesce(sum(tracks), 0) FROM albums WHERE tracks > 0",
 	[Q_GENRE_NAME] = GENRE_NAME("?1"),
-	/* user.db's favourites (ATTACHed as user), newest first as userdata lists them. CROSS JOIN keeps the
-	 * favourites the outer loop (also in the count): the planner would otherwise walk every music track and
-	 * look each up in favourites, which stalled the start of a swipe into the Favourites page. */
-	[Q_FAV_TRACKS] = "SELECT " TRACK_FIELDS " FROM user.favourites f CROSS JOIN tracks t ON t.path = f.path"
-					 " JOIN albums a ON a.id = t.album_id WHERE t.is_book = 0 ORDER BY f.added DESC, f.rowid DESC" TRACKS_PAGE,
+	/* user.db's favourites (ATTACHed as user), newest first as userdata lists them. The library is not asked here: a
+	 * join, and a sort of what it gave, for each page of thousands took longer than a frame, many times over. */
+	[Q_FAV_PATHS] = "SELECT path FROM user.favourites ORDER BY added DESC, rowid DESC LIMIT ?1",
+	/* CROSS JOIN keeps the favourites the outer loop: the planner would otherwise walk every music track and look each
+	 * up in favourites, which stalled the start of a swipe into the Favourites page. */
+	[Q_FAV_ANY] = "SELECT 1 FROM user.favourites f CROSS JOIN tracks t ON t.path = f.path WHERE t.is_book = 0 LIMIT 1",
 	[Q_HIST_TRACKS_RECENT] = HIST_TRACKS("user.plays p") " ORDER BY p.last DESC, p.rowid DESC" TRACKS_PAGE,
 	/* Only the ?4 most played (-1 all) are looked up in the library: library_history_tracks asks again for more. */
 	[Q_HIST_TRACKS_MOST] = HIST_TRACKS("(SELECT rowid AS r FROM user.plays ORDER BY count DESC, last DESC, rowid DESC"
@@ -533,7 +536,6 @@ static const char *const ui_sql[Q_COUNT] = {
 	[Q_ALBUM_IDENTITY] = "SELECT identity FROM albums WHERE id = ?1",
 	[Q_ALBUM_BY_IDENTITY] = ALBUM_COLS " WHERE identity = ?1 AND tracks > 0",
 	[Q_PLAYLIST_FIND] = "SELECT id FROM playlists WHERE lower(name) = lower(?1) ORDER BY id LIMIT 1",
-	[Q_FAV_TRACK_COUNT] = "SELECT count(*) FROM user.favourites f CROSS JOIN tracks t ON t.path = f.path WHERE t.is_book = 0",
 	[Q_PLAYLIST_COUNT] = "SELECT count(*) FROM playlists",
 	[Q_PLAYLISTS] = "SELECT id, path, name, covers FROM playlists ORDER BY name_key, path LIMIT ?2 OFFSET ?3",
 	/* never played last, by name */
@@ -1352,24 +1354,50 @@ bool library_attach_userdata(library_t *l, userdata_t *ud) {
 	return ok;
 }
 
-size_t library_favourite_count(library_t *l, userdata_t *ud) {
-	(void)ud;
-	return l && l->user_attached ? count_of(l, Q_FAV_TRACK_COUNT, 0) : 0;
+bool library_has_favourites(library_t *l) {
+	sqlite3_stmt *s = l && l->user_attached ? query(l, Q_FAV_ANY) : NULL;
+	if (!s) return false;
+	int rc = sqlite3_step(s);
+	if (rc != SQLITE_ROW && rc != SQLITE_DONE) log_db(l->db, "favourite lookup");
+	done(s);
+	return rc == SQLITE_ROW;
 }
 
-size_t library_favourite_tracks(library_t *l, userdata_t *ud, size_t offset, size_t limit, lib_track_t *out) {
-	(void)ud;
-	if (!l || !l->user_attached || !out || limit == 0)
+size_t library_favourite_paths(library_t *l, size_t limit, char ***paths) {
+	if (!paths)
 		return 0;
-	sqlite3_stmt *s = query(l, Q_FAV_TRACKS);
+	*paths = NULL;
+	sqlite3_stmt *s = l && l->user_attached ? query(l, Q_FAV_PATHS) : NULL;
 	if (!s)
 		return 0;
-	sqlite3_bind_int64(s, 2, i64(limit));
-	sqlite3_bind_int64(s, 3, i64(offset));
-	size_t n = 0;
-	while (n < limit && sqlite3_step(s) == SQLITE_ROW)
-		read_track(l, s, &out[n++]);
+	sqlite3_bind_int64(s, 1, limit ? i64(limit) : -1);
+	char **v = NULL;
+	size_t n = 0, cap = 0;
+	bool ok = true;
+	int rc = SQLITE_DONE;
+	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
+		if (n == cap) {
+			size_t ncap = cap ? cap * 2 : 64;
+			char **nv = realloc(v, ncap * sizeof *nv);
+			if (!(ok = nv != NULL))
+				break;
+			v = nv;
+			cap = ncap;
+		}
+		const char *rel = (const char *)sqlite3_column_text(s, 0);
+		ok = (v[n] = join_path(l->root, rel ? rel : "")) != NULL;
+		n += ok;
+	}
+	if (ok && rc != SQLITE_DONE) {
+		log_db(l->db, "favourite paths");
+		ok = false;
+	}
 	done(s);
+	if (!ok || n == 0) {
+		library_free_paths(v, n);
+		return 0;
+	}
+	*paths = v;
 	return n;
 }
 
@@ -2471,48 +2499,43 @@ void library_tracks_brief(library_t *l, const char *const *abs_paths, size_t n, 
 		read_tx_end(l);
 }
 
-void library_tracks_durations(library_t *l, const char *const *abs_paths, size_t n, uint64_t *durations, bool *found) {
-	if (!durations || !found)
-		return;
-	for (size_t i = 0; i < n; i++) {
-		durations[i] = 0;
-		found[i] = false;
+size_t library_lookup_paths_until(library_t *l, const char *const *abs_paths, size_t n, bool music, uint64_t *durations,
+                                  bool *found, int64_t deadline_ms) {
+	if (!found || !n) return 0;
+	int which = music ? Q_HAS_MUSIC_PATH : durations ? Q_TRACK_DURATION : Q_HAS_PATH;
+	sqlite3_stmt *s = l && abs_paths ? query(l, which) : NULL;
+	if (!s) {
+		memset(found, 0, n * sizeof *found);
+		if (durations) memset(durations, 0, n * sizeof *durations);
+		return n;
 	}
-	if (!l || !abs_paths || n == 0)
-		return;
-	sqlite3_stmt *s = query(l, Q_TRACK_DURATION);
-	if (!s)
-		return;
-	size_t rl = strlen(l->root);
+	size_t rl = strlen(l->root), i = 0;
 	bool tx = n > 1 && read_tx_begin(l);
-	for (size_t i = 0; i < n; i++) {
-		const char *p = abs_paths[i];
-		if (!p || strncmp(p, l->root, rl) != 0 || p[rl] != '/')
-			continue;
-		sqlite3_bind_text(s, 1, p + rl + 1, -1, SQLITE_STATIC);
-		if (sqlite3_step(s) == SQLITE_ROW) {
-			durations[i] = (uint64_t)sqlite3_column_int64(s, 0);
-			found[i] = true;
+	for (; i < n; i++) {
+		if (deadline_ms && i) {
+			struct timespec ts;
+			clock_gettime(CLOCK_MONOTONIC, &ts);
+			if ((int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000 >= deadline_ms) break;
 		}
+		found[i] = false;
+		if (durations) durations[i] = 0;
+		const char *p = abs_paths[i];
+		if (!p || strncmp(p, l->root, rl) != 0 || p[rl] != '/') continue;
+		sqlite3_bind_text(s, 1, p + rl + 1, -1, SQLITE_STATIC);
+		found[i] = sqlite3_step(s) == SQLITE_ROW;
+		if (durations && found[i]) durations[i] = (uint64_t)sqlite3_column_int64(s, 0);
 		done(s);
 	}
-	if (tx)
-		read_tx_end(l);
+	if (tx) read_tx_end(l);
+	return i;
 }
 
-bool library_has_path(library_t *l, const char *abs_path) {
-	if (!l || !abs_path)
-		return false;
-	size_t rl = strlen(l->root);
-	if (strncmp(abs_path, l->root, rl) != 0 || abs_path[rl] != '/')
-		return false;
-	sqlite3_stmt *s = query(l, Q_HAS_PATH);
-	if (!s)
-		return false;
-	sqlite3_bind_text(s, 1, abs_path + rl + 1, -1, SQLITE_STATIC);
-	bool found = sqlite3_step(s) == SQLITE_ROW;
-	done(s);
-	return found;
+void library_tracks_durations(library_t *l, const char *const *abs_paths, size_t n, uint64_t *durations, bool *found) {
+	if (durations) library_lookup_paths_until(l, abs_paths, n, false, durations, found, 0);
+}
+
+void library_has_paths(library_t *l, const char *const *abs_paths, size_t n, bool music, bool *found) {
+	library_lookup_paths_until(l, abs_paths, n, music, NULL, found, 0);
 }
 
 bool library_track_place(library_t *l, const char *abs_path, int64_t *album_id, int64_t *artist_id, char *artist, size_t cap) {
