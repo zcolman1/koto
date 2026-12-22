@@ -241,20 +241,21 @@ def check_refresh(rig):
     return check_home_refresh(rig, [*WIFI, "go spotify"], "spotify", P01)
 
 
-def artist_links(rig, page, playlist, title, name, **kw):
+def artist_links(rig, page, playlist, source_list, title, name, **kw):
     """Song hold and Now Playing both open the first artist, even away from the source playlist."""
     road = [*page, "wait 800", f"splistopen {playlist} Road", "wait 800"]
-    row = held(where(rig, "artist_row", road, title, **kw), str(rig.base / "artist_row.png"))
+    songs = [*page, "wait 800", f"splistopen {source_list}", "wait 800"]
+    row = held(where(rig, "artist_row", songs, title, **kw), str(rig.base / "artist_row.png"))
     playing = [*road, "tapon Play", "await playing 1 5000", "key play down", "key play up", "np", "wait 700"]
     np = held(where(rig, "artist_np", playing, title, paced=True, **kw), str(rig.base / "artist_np.png"))
-    for source, script, hold in [("artist_row", road, row), ("artist_np", playing, np)]:
+    for source, script, hold in [("artist_row", songs, row), ("artist_np", playing, np)]:
         out, _ = rig.play(source, [*script, hold, "wait 400", "sheettap Go to artist", "wait 900", "dump"], paced=True, **kw)
         assert {name, "Follow", "Popular", title} <= set(dumps(out)[0]), out
     return "Go to artist from a song and Now Playing"
 
 
 def check_artist_links(rig):
-    return artist_links(rig, [*WIFI, "go spotify"], f"playlist:{P01}", "Forty-Four", "Tester")
+    return artist_links(rig, [*WIFI, "go spotify"], f"playlist:{P01}", "liked Liked Songs", "Forty-Four", "Tester")
 
 
 def check_artist(rig):
@@ -491,9 +492,9 @@ def check_np_service_logo(rig):
 
 def check_go_album(rig):
     """Go to album opens the song's album and is absent there."""
-    road = [*WIFI, "go spotify", "wait 800", f"splistopen playlist:{P01} Road", "wait 800"]
-    hold = held(where(rig, "go_album", road, "Album Two", paced=True), str(rig.base / "go_album.png"))
-    out, _ = rig.play("go_album", [*road, hold, "wait 400", "sheettap Go to album", "wait 800", "dump",
+    liked = [*WIFI, "go spotify", "wait 800", "splistopen liked Liked Songs", "wait 800"]
+    hold = held(where(rig, "go_album", liked, "Album Two", paced=True), str(rig.base / "go_album.png"))
+    out, _ = rig.play("go_album", [*liked, hold, "wait 400", "sheettap Go to album", "wait 800", "dump",
                                    hold, "wait 400", "dump"], paced=True)
     album, sheet = dumps(out)
     assert "Album Vorbis" in album and "Album Three" in album and "Play next" in sheet and "Go to album" not in sheet, out
@@ -592,7 +593,9 @@ def check_playlist_edits(rig):
                                      *listed(f"playlist:{P01}"), f"splist playlist:{P01}"], paced=True)
     ls = splists(out)
     sheet, removed, sheet2, failed = dumps(out)[:4]
-    assert "Remove from this playlist" in sheet, f"pledit: Road's sheet {sheet}\n{out}"
+    assert sheet[-6:] == ["Play next", "Add to queue", "Add to playlist", "Remove from Liked Songs",
+                          "Go to song radio", "Remove from this playlist"], sheet
+    assert not {"Go to artist", "Go to album", "Cancel"}.intersection(sheet), sheet
     assert ls[0][1] == 2 and T(3) not in [i for i, _, _ in ls[0][2]], f"pledit: not taken out at once {ls[0]}\n{out}"
     assert "Removed from Road" in removed, f"pledit: no word of the removal {removed}\n{out}"
     assert ls[2][1] == 2 and f"removed from {P01}" in sp_log(out), f"pledit: Road after the removal {ls[2]}\n{out}"
@@ -611,7 +614,8 @@ def check_playlist_edits(rig):
                                         "hold 424 513 800 " + str(rig.base / "pledit_np.png"), "wait 800", "dump"],
                        paced=True)
     sheet, picker = dumps(out)[0], dumps(out)[-1]
-    assert "Add to playlist" in sheet and "Remove from this playlist" not in sheet, f"pledit: Shared's sheet {sheet}\n{out}"
+    assert {"Add to playlist", "Go to song radio"} <= set(sheet), sheet
+    assert not {"Remove from this playlist", "Go to artist", "Go to album", "Cancel"}.intersection(sheet), sheet
     assert "Add to playlist" in picker and "Road" in picker and "Shared" not in picker, f"pledit: the heart's picker {picker}\n{out}"
     return "a song's hold adds it to the account's playlists (\"again\" for a repeat) and takes it out of one; a failure puts it back"
 

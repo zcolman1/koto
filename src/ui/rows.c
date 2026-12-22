@@ -1437,7 +1437,7 @@ static void qs_open(const char *title) {
 	}
 	if (qs.del[0]) QS_ROW(QA_DELETE, .text = tr("Delete"), .red = true);
 	if (qs.remove) QS_ROW(QA_REMOVE, .text = tr("Remove from playlist"), .red = true);
-	QS_ROW(QA_CANCEL, .text = tr("Cancel"));
+	else QS_ROW(QA_CANCEL, .text = tr("Cancel"));
 #undef QS_ROW
 	sheet_open_rows(title, rows, n, qs_chosen, NULL);
 }
@@ -1511,7 +1511,6 @@ void rows_playlist_track_sheet(const lib_track_t *t, void (*changed)(void), void
 	snprintf(qs.key, sizeof qs.key, "%s", rel);
 	qs.changed = changed;
 	qs.remove = remove;
-	qs_track_places(t);
 	char *p = (char *)t->path;
 	if (qs_set_paths(&p, 1)) qs_open(t->title);
 }

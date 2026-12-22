@@ -153,7 +153,7 @@ void rows_on_long_press(lv_obj_t *row, void (*fn)(lv_obj_t *row));
  * sheet closed. */
 void rows_track_sheet(const lib_track_t *t, void (*changed)(void));
 void rows_album_sheet(const lib_album_t *a, void (*changed)(void));
-/* rows_track_sheet for a track of a file playlist: a red "Remove from playlist" (under the others, above Cancel)
+/* A file playlist's track omits the Go to rows and Cancel. The last row, "Remove from playlist",
  * calls remove() with the sheet closed. */
 void rows_playlist_track_sheet(const lib_track_t *t, void (*changed)(void), void (*remove)(void));
 /* A track in Folders: rows_track_sheet's rows and a red "Delete" (under them) for the file at abs_path. */

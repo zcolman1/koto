@@ -647,7 +647,7 @@ static void tl_tap(lv_event_t *e) {
 	else if (it[i].playable) tl_play(t, i, 0);
 }
 
-/* The rows a song's hold sheet can have, in their order. */
+/* The actions a song's hold sheet can offer. */
 typedef enum { HOLD_LIKE, HOLD_ADD, HOLD_REMOVE, HOLD_RADIO, HOLD_NEXT, HOLD_QUEUE, HOLD_ALBUM, HOLD_ARTIST, HOLD_COUNT } hold_row_t;
 
 /* The song a row's hold sheet is about, kept from its opening: the list may change while it is up. rows: the
@@ -705,7 +705,7 @@ static void tl_hold_chosen(void *ud, int choice) {
 	}
 }
 
-/* A song's hold: likes, playlists, radio (Spotify only) and, for playable songs, the queue. */
+/* A song's hold: playlists put the queue first and removal last, as on the card. */
 static void tl_hold(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
 	size_t i = vlist_index_of(lv_event_get_current_target(e));
@@ -717,14 +717,16 @@ static void tl_hold(lv_event_t *e) {
 		if (!strncmp(it[i].id, "album:", 6)) queue_sheet(svc_key(t->v.svc, it[i].id), it[i].title);
 		return;
 	}
-	held.svc = t->v.svc;
+	const char *key;
+	held.svc = sp_key_service(t->key, &key);
+	bool playlist = !strncmp(key, "playlist:", 9);
 	held.artist_key[0] = '\0';
-	if (it[i].artist_id[0]) {
+	if (!playlist && it[i].artist_id[0]) {
 		snprintf(held.artist_key, sizeof held.artist_key, "%sartist:%s", held.svc == SVC_TIDAL ? "tidal:" : "", it[i].artist_id);
 		snprintf(held.artist, sizeof held.artist, "%s", it[i].sub);
 	}
 	held.album_key[0] = '\0';
-	if (it[i].album_id[0]) {
+	if (!playlist && it[i].album_id[0]) {
 		snprintf(held.album_key, sizeof held.album_key, "%salbum:%s", held.svc == SVC_TIDAL ? "tidal:" : "", it[i].album_id);
 		snprintf(held.album, sizeof held.album, "%s", it[i].album[0] ? it[i].album : tr("Album"));
 		snprintf(held.cover, sizeof held.cover, "%s", it[i].cover);
@@ -737,42 +739,35 @@ static void tl_hold(lv_event_t *e) {
 	bool playable = a && a->sp_track && a->sp_track(t->key, i, &held.track);
 	ui_sp_like_t like = a && a->sp_liked ? a->sp_liked(path) : UI_SP_LIKE_NONE;
 	held.liked = like == UI_SP_LIKE_YES;
-	held.pl[0] = '\0';
-	const char *key;
-	sp_key_service(t->key, &key);
-	if (strncmp(key, "playlist:", 9) == 0 && pl_editable(key + 9)) snprintf(held.pl, sizeof held.pl, "%s", key + 9);
-	const char *options[HOLD_COUNT];
-	held.n = 0;
-	if (like != UI_SP_LIKE_NONE) {
-		options[held.n] = held.svc == SVC_TIDAL ? (held.liked ? tr("Remove from Tracks") : tr("Add to Tracks")) :
-		                  held.liked ? tr("Remove from Liked Songs") : tr("Add to Liked Songs");
-		held.rows[held.n++] = HOLD_LIKE;
-	}
-	options[held.n] = tr("Add to playlist");
-	held.rows[held.n++] = HOLD_ADD;
-	if (held.pl[0]) {
-		options[held.n] = tr("Remove from this playlist");
-		held.rows[held.n++] = HOLD_REMOVE;
-	}
-	if (held.svc == SVC_SPOTIFY) {
-		options[held.n] = tr("Go to song radio");
-		held.rows[held.n++] = HOLD_RADIO;
-	}
+	const char *labels[HOLD_COUNT] = {[HOLD_ADD] = tr("Add to playlist")};
 	if (playable) {
-		options[held.n] = tr("Play next");
-		held.rows[held.n++] = HOLD_NEXT;
-		options[held.n] = tr("Add to queue");
-		held.rows[held.n++] = HOLD_QUEUE;
+		labels[HOLD_NEXT] = tr("Play next");
+		labels[HOLD_QUEUE] = tr("Add to queue");
 	}
-	if (held.album_key[0] && strcmp(held.album_key, t->key)) {
-		options[held.n] = tr("Go to album");
-		held.rows[held.n++] = HOLD_ALBUM;
+	if (like != UI_SP_LIKE_NONE)
+		labels[HOLD_LIKE] = held.svc == SVC_TIDAL ? (held.liked ? tr("Remove from Tracks") : tr("Add to Tracks")) :
+		                    held.liked ? tr("Remove from Liked Songs") : tr("Add to Liked Songs");
+	if (held.svc == SVC_SPOTIFY) labels[HOLD_RADIO] = tr("Go to song radio");
+	if (playlist && pl_editable(key + 9)) {
+		snprintf(held.pl, sizeof held.pl, "%s", key + 9);
+		labels[HOLD_REMOVE] = tr("Remove from this playlist");
 	}
-	if (held.artist_key[0] && strcmp(held.artist_key, t->key)) {
-		options[held.n] = tr("Go to artist");
-		held.rows[held.n++] = HOLD_ARTIST;
+	if (held.album_key[0] && strcmp(held.album_key, t->key)) labels[HOLD_ALBUM] = tr("Go to album");
+	if (held.artist_key[0] && strcmp(held.artist_key, t->key)) labels[HOLD_ARTIST] = tr("Go to artist");
+
+	static const hold_row_t playlist_order[] = {HOLD_NEXT, HOLD_QUEUE, HOLD_ADD, HOLD_LIKE, HOLD_RADIO, HOLD_REMOVE};
+	static const hold_row_t other_order[] = {HOLD_LIKE, HOLD_ADD, HOLD_RADIO, HOLD_NEXT, HOLD_QUEUE, HOLD_ALBUM, HOLD_ARTIST};
+	const hold_row_t *order = playlist ? playlist_order : other_order;
+	size_t count = playlist ? sizeof playlist_order / sizeof *playlist_order : sizeof other_order / sizeof *other_order;
+	sheet_row_t rows[HOLD_COUNT];
+	held.n = 0;
+	for (size_t j = 0; j < count; j++) {
+		hold_row_t action = order[j];
+		if (!labels[action]) continue;
+		held.rows[held.n] = action;
+		rows[held.n++] = (sheet_row_t){.kind = SHEET_ROW_ACTION, .text = labels[action], .red = action == HOLD_REMOVE};
 	}
-	sheet_open(held.title, options, held.n, tl_hold_chosen, NULL);
+	sheet_open_rows(held.title, rows, held.n, tl_hold_chosen, NULL);
 }
 
 

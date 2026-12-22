@@ -61,7 +61,10 @@ def slow_card(rig):
     # The last two rows stay visible while checks remove the ones above. Hold the second copy of song 0.
     out = rig.run(*page, "reveal Song 00001", "wait 120", "finger 175 650", "wait 850", "finger up",
                   "wait 2500", "dump", "depth", "tapon Remove from playlist", "wait 300")
-    assert "Remove from playlist" in out and rig.entries() == [0, 1], out[-1500:]
+    sheet = [t for _, t in dumps(out)[0]]
+    assert sheet[-5:] == ["Play next", "Add to queue", "Add to playlist…", "Remove from Favourites", "Remove from playlist"], sheet
+    assert not {"Go to artist", "Go to album", "Cancel"}.intersection(sheet), sheet
+    assert rig.entries() == [0, 1], out[-1500:]
     assert file.read_text().count("absent/") == 96
     del rig.env["R1_PLAYLIST_STAT_MS"]
     print("ok: removing the selected duplicate after compaction preserves the other copy and missing entries")
