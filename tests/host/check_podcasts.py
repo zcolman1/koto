@@ -214,30 +214,35 @@ def case_refresh_new(rig):
     return "refresh: 1 new in Fork Talk, \"Bad Show: couldn't check\", Checking 1 of 2"
 
 
-def case_latest_button(rig):
-    """The show header's Play is the newest episode's, never an older download's: not downloaded, one tap downloads
-    it (the button counts the download) and plays it once it is down."""
+def case_resume_button(rig):
+    """The show header's button: the subscription alone while no episode is begun, whatever is downloaded; Resume for
+    the one begun last, not the newest, with the time left, which plays it and then pauses it."""
     fork_show(rig.srv)
     rig.subscribe("fork")
-    older = rig.episode_id("f2")
-    show = ["go podcasts", "wait 400", "tapon Fork Talk", "wait 400", "dumpg"]
-    out = rig.run([*WIFI, f"pod download {older}", "podwait idle 20000", *show,
-                   "tapon Play latest", "dump", "podwait idle 20000", "await playing 1 5000", "wait 400"])
-    assert "Play latest" in out and "tapon: none" not in out, out
-    assert re.search(r"^dump: \d+ Downloading", out, re.M), out
-    assert "await: timed out" not in out, out
-    assert rig.db("SELECT guid FROM episodes WHERE file != '' ORDER BY guid") == [("f2",), ("f3",)]
-    with sqlite3.connect(rig.base / "db/user.db") as db:
-        db.execute("UPDATE episodes SET pos_ms = 1000, played = 0 WHERE guid = 'f3'")
+    ids = [rig.episode_id(g) for g in ("f2", "f3")]
     # The Continue card repeats the show title. Open the show row via its count.
-    show[2] = "tapon 2 downloaded"
+    show = ["go podcasts", "wait 400", "tapon 2 downloaded", "wait 400", "dump"]
+    out = rig.run([*WIFI, *(f"pod download {i}" for i in ids), "podwait idle 20000", *show])
+    assert re.search(r"^dump: \d+ Subscribed$", out, re.M) and "Resume" not in out, out
+
+    def begun(played):
+        with sqlite3.connect(rig.base / "db/user.db") as db:
+            db.execute("UPDATE episodes SET pos_ms = 1000, placed = 1, duration_ms = 1500000 WHERE guid = 'f3'")
+            db.execute("UPDATE episodes SET pos_ms = 1000, placed = 2, duration_ms = 1381000, played = ?"
+                       " WHERE guid = 'f2'", (played,))
+    begun(0)
     out = rig.run(show)
-    assert "Resume latest" in out, out
-    with sqlite3.connect(rig.base / "db/user.db") as db:
-        db.execute("UPDATE episodes SET played = 1 WHERE guid = 'f3'")
-    out = rig.run(show)
-    assert "Replay latest" in out, out
-    return "show header plays the newest episode, downloading it first, and resumes or replays it"
+    assert "Resume \u00b7 23 min left" in out and not re.search(r"^dump: \d+ Subscribed$", out, re.M), out
+    begun(1)  # played: the one begun before it
+    fifo = PacedFifo(rig.base / "pcm", 44100 * 4)  # in real time: the null PCM is at the episode's end at once
+    try:
+        out = rig.run([*show, "tapon Resume \u00b7 25 min left", "await playing 1 5000", *show, "tapon Pause",
+                       "await playing 0 5000", "wait 400", "dump"], env={"R1_PCM": fifo.pcm})
+    finally:
+        fifo.close()
+    assert "tapon: none" not in out and "await: timed out" not in out, out
+    assert "Resume" in out[out.rindex("tapon:"):], out
+    return "show header resumes the episode begun last and pauses it, and is the subscription with none begun"
 
 
 def case_download(rig):
@@ -365,7 +370,7 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_download, case_cancel,
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_resume_button, case_download, case_cancel,
                                   case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]

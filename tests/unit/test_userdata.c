@@ -1600,6 +1600,17 @@ static void test_episode_continue(void) {
 		CHECK(userdata_episode_continue(ud, &got) && got.id == a.id && got.pos_ms == 1000);
 		CHECK(userdata_episode_set_place(ud, b.id, 2000)); /* set last */
 		CHECK(userdata_episode_continue(ud, &got) && got.id == b.id);
+		/* One show's: another show's place, set later, is not its. */
+		ud_show_t s2 = show_of("http://b/feed", "B");
+		int64_t id2 = userdata_show_put(ud, &s2);
+		ud_episode_t other = ep_of("h1", "Other", 40), o;
+		CHECK(userdata_episodes_merge(ud, id2, &other, 1, 5000, false) && ep_find(ud, id2, "h1", &o));
+		CHECK(!userdata_show_continue(ud, id2, &got) && !userdata_show_continue(ud, 0, &got));
+		CHECK(userdata_episode_set_file(ud, o.id, "o.mp3") && userdata_episode_set_place(ud, o.id, 3000));
+		CHECK(userdata_episode_continue(ud, &got) && got.id == o.id);
+		CHECK(userdata_show_continue(ud, id2, &got) && got.id == o.id);
+		CHECK(userdata_show_continue(ud, id, &got) && got.id == b.id && got.pos_ms == 2000);
+		CHECK(userdata_episode_set_place(ud, o.id, 0));
 		CHECK(userdata_episode_set_played(ud, b.id, true, 8000));
 		CHECK(userdata_episode_get(ud, b.id, &got) && got.played && got.pos_ms == 0 && got.played_at == 8000);
 		CHECK(userdata_episode_continue(ud, &got) && got.id == a.id);

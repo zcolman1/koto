@@ -13,7 +13,7 @@ icons_r56 regular 56 arrow-counter-clockwise arrow-clockwise tidal-logo
 icons_r64 regular 64 usb bluetooth download-simple radio
 icons_b26 bold 26 wifi-high bluetooth cloud-rain timer speaker-simple-high
 icons_b22 bold 22 percent
-icons_f24 fill 24 play heart chart-bar x-circle stop arrow-fat-up subtitles tidal-logo
+icons_f24 fill 24 play pause heart chart-bar x-circle stop arrow-fat-up subtitles tidal-logo
 icons_f32 fill 32 heart
 icons_f36 fill 36 play pause
 icons_f44 fill 44 skip-back skip-forward heart spotify-logo check-circle

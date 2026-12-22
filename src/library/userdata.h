@@ -298,6 +298,8 @@ bool userdata_episode_set_paused(userdata_t *ud, int64_t id, int64_t paused_at);
 bool userdata_episode_set_played(userdata_t *ud, int64_t id, bool played, int64_t now);
 /* The unplayed, downloaded episode with a place that was set last; false if none. */
 bool userdata_episode_continue(userdata_t *ud, ud_episode_t *out);
+/* The same among one show's episodes. */
+bool userdata_show_continue(userdata_t *ud, int64_t show, ud_episode_t *out);
 /* The newest (by published, then id) downloaded, unplayed episode of any show; *n (when not NULL) how many such there
  * are. False (and *n 0) when there is none. out may be NULL. */
 bool userdata_episode_newest(userdata_t *ud, ud_episode_t *out, size_t *n);

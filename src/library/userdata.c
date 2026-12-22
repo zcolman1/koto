@@ -1938,16 +1938,26 @@ bool userdata_episode_set_played(userdata_t *ud, int64_t id, bool played, int64_
 				 played ? 1 : 0, played ? now : 0, NULL, true);
 }
 
-bool userdata_episode_continue(userdata_t *ud, ud_episode_t *out) {
+/* show 0: of any show. */
+static bool continue_of(userdata_t *ud, int64_t show, ud_episode_t *out) {
 	sqlite3_stmt *s = prep(ud, "SELECT " EPISODE_COLS " FROM episodes WHERE played = 0 AND file != '' AND pos_ms > 0"
-							   " ORDER BY placed DESC, id DESC LIMIT 1");
+							   " AND (?1 = 0 OR show = ?1) ORDER BY placed DESC, id DESC LIMIT 1");
 	if (!s)
 		return false;
+	sqlite3_bind_int64(s, 1, show);
 	bool ok = sqlite3_step(s) == SQLITE_ROW;
 	if (ok && out)
 		read_episode(s, out);
 	sqlite3_finalize(s);
 	return ok;
+}
+
+bool userdata_episode_continue(userdata_t *ud, ud_episode_t *out) {
+	return continue_of(ud, 0, out);
+}
+
+bool userdata_show_continue(userdata_t *ud, int64_t show, ud_episode_t *out) {
+	return show && continue_of(ud, show, out);
 }
 
 bool userdata_episode_newest(userdata_t *ud, ud_episode_t *out, size_t *n) {

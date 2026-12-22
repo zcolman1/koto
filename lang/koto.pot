@@ -1492,14 +1492,6 @@ msgstr ""
 msgid "Download failed"
 msgstr ""
 
-msgid "Downloading"
-msgstr ""
-
-#. TR: The newest episode of a podcast, coming down before it plays; %d is how far, 0 to 100.
-#, c-format
-msgid "Downloading %d%%"
-msgstr ""
-
 msgid "Duotone"
 msgstr ""
 
@@ -2656,6 +2648,9 @@ msgstr ""
 msgid "Parametric"
 msgstr ""
 
+msgid "Pause"
+msgstr ""
+
 msgid "Paused"
 msgstr ""
 
@@ -2684,9 +2679,6 @@ msgid "Plain"
 msgstr ""
 
 msgid "Play"
-msgstr ""
-
-msgid "Play latest"
 msgstr ""
 
 msgid "Play next"
@@ -2947,10 +2939,6 @@ msgstr ""
 msgid "Replace"
 msgstr ""
 
-#. TR: Short actions for the newest episode of a podcast (downloaded first when it is not).
-msgid "Replay latest"
-msgstr ""
-
 msgid "ReplayGain"
 msgstr ""
 
@@ -2984,7 +2972,8 @@ msgstr ""
 msgid "Restarting Bluetooth DAC"
 msgstr ""
 
-msgid "Resume latest"
+#. TR: A podcast show's button for the episode begun, the time left after it: "Resume · 23 min left".
+msgid "Resume"
 msgstr ""
 
 msgid "Resume on plug in"
