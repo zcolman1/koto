@@ -28,11 +28,11 @@
 #define HEAD_H MOSAIC_LINED_H
 #define COVER MOSAIC_SIZE
 #define FADE_Y (PAGEBG_LIST_Y + MOSAIC_LINED_LINE_Y) /* the header reach's backdrop fades out at the header's hairline */
-#define WIDE_W (480 - 2 * KIT_MARGIN) /* a preview's one button */
-/* Leave the standard gap and give "Download latest" room at the normal button size. */
-#define LATEST_W 240
-#define SUBSCRIBE_W (2 * MOSAIC_BUTTON_W - LATEST_W)
-#define SUBSCRIBE_X (480 - KIT_MARGIN - SUBSCRIBE_W)
+#define WIDE_W (480 - 2 * KIT_MARGIN) /* the main button alone: a preview's Subscribe */
+#define BUTTON_GAP (MOSAIC_BUTTON2_X - KIT_MARGIN - MOSAIC_BUTTON_W)
+/* The main button beside the subscription's circle, as a Spotify album's Play beside its save circle. */
+#define SUBSCRIBE_X (480 - KIT_MARGIN - KIT_BUTTON_H)
+#define PLAY_W (SUBSCRIBE_X - BUTTON_GAP - KIT_MARGIN)
 #define ICON_W 32       /* the right-hand icon or ring */
 #define RING 28
 #define RING_W 3
@@ -60,7 +60,9 @@ static struct {
 	lv_obj_t *header;
 	vlist_t *list;
 	lv_obj_t *art, *title, *author, *summary, *line;
-	lv_obj_t *play, *subscribe; /* the header's buttons: latest episode and subscription */
+	lv_obj_t *play;      /* the header's main button: the newest episode, or Subscribe where there is none to play */
+	lv_obj_t *subscribe; /* the subscription's circle beside it: a plus, or a tick once subscribed */
+	int64_t play_when_ready; /* the newest episode, downloading after a tap on Play: played when it is down; 0 none */
 	lv_obj_t *status;  /* in the episodes' place: there are none, or the feed could not be read (a tap: again) */
 	lv_obj_t *spinner; /* while the feed is read and there is nothing to show yet */
 	lv_obj_t *turning; /* the ring going round, in the row of a download whose size is not known (one: downloads run one
@@ -196,10 +198,12 @@ static void set_y(lv_obj_t *o, int32_t y) {
 /* What the right end says of an episode that is not downloading: loaded, played, there to play, or to download. */
 static void bind_icon(lv_obj_t *icon, const ep_t *e) {
 	bool loaded = podhold_loaded(e->id), play = !loaded && !e->played && e->downloaded;
-	const lv_font_t *font = loaded || play ? &icons_f24 : &icons_r24;
+	/* One stroke for all of them (the play outlined, as the download is): only the one loaded is filled, in the
+	 * accent. Ready to play is the text colour; to download and played are dim. */
+	const lv_font_t *font = loaded ? &icons_f24 : &icons_r24;
 	if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
 	kit_label_set(icon, loaded ? ICON_CHART_BAR : e->played ? ICON_CHECK : play ? ICON_PLAY : ICON_DOWNLOAD_SIMPLE);
-	style_apply(icon, PROP_TEXT, loaded || (!e->played && !play) ? ROLE_ACCENT : play ? ROLE_TEXT : ROLE_TEXT_DIM, 0);
+	style_apply(icon, PROP_TEXT, loaded ? ROLE_ACCENT : play ? ROLE_TEXT : ROLE_TEXT_DIM, 0);
 }
 
 /* The title and its line ("12 Oct · 54 min", or "12 Oct · 23 min left" over a bar once begun), then the state at the
@@ -227,8 +231,8 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 	else snprintf(left, sizeof left, "%s", len);
 	snprintf(line, sizeof line, left[0] ? "%s \xc2\xb7 %s" : "%s", date, left);
 	kit_label_set(title, e->title);
-	/* Playing: the accent; not downloaded (a followed show's): grey, so the downloads stand out. */
-	role_t role = !s.show ? ROLE_TEXT : podhold_loaded(e->id) ? ROLE_ACCENT : e->downloaded ? ROLE_TEXT : ROLE_TEXT_DIM;
+	/* Playing: the accent. Not downloaded is not greyed: it plays too, once down; the icon at the right says so. */
+	role_t role = s.show && podhold_loaded(e->id) ? ROLE_ACCENT : ROLE_TEXT;
 	style_text(title, NULL, role);
 	kit_label_set(sub, line);
 
@@ -273,6 +277,7 @@ static void on_tap(lv_event_t *e) {
 		return;
 	}
 	const ui_actions_t *a = ui_actions();
+	s.play_when_ready = 0; /* a row's tap is the person's say now, over the header's Play */
 	if (pod_downloading(ep->id, NULL, NULL)) pod_cancel(ep->id);
 	else if (ep->downloaded && a && a->play_episode) a->play_episode(ep->id);
 	else if (!ep->downloaded) pod_download(ep->id);
@@ -447,36 +452,67 @@ static bool subscribing(void) {
 	return !followed() && pod_subscribing(s.show ? s.show_feed : s.feed);
 }
 
-/* A header button's icon and text, and whether it takes a tap. */
-static void set_button(lv_obj_t *b, const char *glyph, const char *text, bool on) {
-	if (glyph) kit_label_set(lv_obj_get_child(b, 0), glyph);
-	kit_label_set(kit_button_label(b), text);
+/* Whether a header button takes a tap: one that does not is at half strength. */
+static void set_enabled(lv_obj_t *b, bool on) {
 	if (on == lv_obj_has_flag(b, LV_OBJ_FLAG_CLICKABLE)) return; /* (not drawn again at each download tick) */
 	lv_obj_set_flag(b, LV_OBJ_FLAG_CLICKABLE, on);
 	lv_obj_set_style_opa(b, on ? LV_OPA_COVER : LV_OPA_50, 0);
 }
 
-/* The header always acts on the first row, including when older downloads are unplayed. */
-static void sync_buttons(void) {
-	bool preview = !s.show, on = followed(), busy = subscribing();
-	set_shown(s.play, !preview && s.n > 0);
-	if (!preview && s.n) {
-		const ep_t *ep = &s.eps[0];
-		bool loading = pod_downloading(ep->id, NULL, NULL);
-		/* TR: Short actions for the newest episode of a podcast. */
-		const char *label = loading ? tr("Downloading") : !ep->downloaded ? tr("Download latest") :
-			ep->played ? tr("Replay latest") : ep->pos_ms > 0 ? tr("Resume latest") : tr("Play latest");
-		set_button(s.play, NULL, label, !loading);
-	}
-	set_button(s.subscribe, on ? ICON_CHECK : ICON_PLUS, on ? tr("Subscribed") : tr("Subscribe"), !busy);
-	/* The page's one thing to do is filled, beside another it is not. */
-	bool wide = preview || !s.n;
-	style_pressable(s.subscribe, preview ? ROLE_CTL_FILL : ROLE_SURFACE, preview ? ROLE_CTL_PRESSED : ROLE_PRESSED);
+/* The main button's look: filled (the accent) or plain (surface), its icon (NULL: none) and its text. */
+static void set_main(bool filled, const char *glyph, const char *text) {
+	lv_obj_t *icon = lv_obj_get_child(s.play, 0);
+	style_pressable(s.play, filled ? ROLE_CTL_FILL : ROLE_SURFACE, filled ? ROLE_CTL_PRESSED : ROLE_PRESSED);
 	for (int i = 0; i < 2; i++)
-		style_apply(lv_obj_get_child(s.subscribe, i), PROP_TEXT, preview ? ROLE_ON_CTL : ROLE_TEXT, 0);
-	set_shown(lv_obj_get_child(s.subscribe, 0), wide);
-	lv_obj_set_x(s.subscribe, wide ? KIT_MARGIN : SUBSCRIBE_X);
-	set_width(s.subscribe, wide ? WIDE_W : SUBSCRIBE_W);
+		style_apply(lv_obj_get_child(s.play, i), PROP_TEXT, filled ? ROLE_ON_CTL : ROLE_TEXT, 0);
+	set_shown(icon, glyph != NULL);
+	if (glyph) {
+		const lv_font_t *font = strcmp(glyph, ICON_PLAY) == 0 ? &icons_f24 : &icons_r24; /* as kit_button picks */
+		if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
+		kit_label_set(icon, glyph);
+	}
+	kit_label_set(kit_button_label(s.play), text);
+}
+
+/* Whether the main button is Subscribe (a preview, or a show with no episode to play), not Play. */
+static bool main_subscribes(void) {
+	return !s.show || !s.n;
+}
+
+/* The header. With an episode to play, the main button plays the newest one (the first row), whatever older
+ * downloads there are: not downloaded, a tap downloads it and plays it when it is down, and meanwhile the button
+ * counts the download. The circle beside it is the subscription. With none, the main button is the subscription. */
+static void sync_buttons(void) {
+	bool on = followed(), busy = subscribing();
+	bool sub = main_subscribes();
+	set_shown(s.subscribe, !sub);
+	lv_obj_set_x(s.play, KIT_MARGIN);
+	set_width(s.play, sub ? WIDE_W : PLAY_W);
+	if (sub) {
+		set_main(!on, on ? ICON_CHECK : ICON_PLUS, on ? tr("Subscribed") : tr("Subscribe"));
+		set_enabled(s.play, !busy);
+	} else {
+		const ep_t *ep = &s.eps[0];
+		uint64_t have = 0, total = 0;
+		char text[96];
+		if (pod_downloading(ep->id, &have, &total)) {
+			/* TR: The newest episode of a podcast, coming down before it plays; %d is how far, 0 to 100. */
+			if (total) snprintf(text, sizeof text, tr("Downloading %d%%"), (int)((have < total ? have : total) * 100 / total));
+			else snprintf(text, sizeof text, "%s", tr("Downloading"));
+			set_main(true, NULL, text);
+		} else {
+			/* TR: Short actions for the newest episode of a podcast (downloaded first when it is not). */
+			set_main(true, ICON_PLAY, ep->played ? tr("Replay latest") : ep->downloaded && ep->pos_ms > 0 ?
+				tr("Resume latest") : tr("Play latest"));
+		}
+		set_enabled(s.play, true);
+		lv_obj_t *icon = lv_obj_get_child(s.subscribe, 0);
+		const lv_font_t *font = on ? &icons_f44 : &icons_r44;
+		if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
+		kit_label_set(icon, on ? ICON_CHECK_CIRCLE : ICON_PLUS_CIRCLE);
+		style_apply(icon, PROP_TEXT, on ? ROLE_ACCENT : ROLE_TEXT, 0);
+		set_enabled(s.subscribe, !busy);
+	}
 }
 
 /* "12 episodes · 3 downloaded" (a preview's: the episodes alone); empty until there are any. */
@@ -581,14 +617,21 @@ static void on_subscribe(lv_event_t *e) {
 	preview_changed(); /* added at once from what the preview read, or that read goes on as the subscribe's */
 }
 
+/* Play: the newest episode played, or, not downloaded, downloaded and then played (pod_changed); a tap while it
+ * downloads (begun from its row) plays it when it is down too. Subscribe: on_subscribe's. */
 static void on_play(lv_event_t *e) {
-	(void)e;
+	if (main_subscribes()) {
+		on_subscribe(e);
+		return;
+	}
 	const ui_actions_t *a = ui_actions();
-	if (!s.show || !s.n) return;
 	const ep_t *ep = &s.eps[0];
-	if (pod_downloading(ep->id, NULL, NULL)) return;
-	if (!ep->downloaded) pod_download(ep->id);
-	else if (a && a->play_episode) a->play_episode(ep->id);
+	if (pod_downloading(ep->id, NULL, NULL)) s.play_when_ready = ep->id;
+	else if (!ep->downloaded) s.play_when_ready = pod_download(ep->id) ? ep->id : 0;
+	else if (a && a->play_episode) {
+		s.play_when_ready = 0;
+		a->play_episode(ep->id);
+	}
 	find_turning();
 	vlist_rebind(s.list);
 	sync_page();
@@ -619,6 +662,7 @@ static void pod_changed(void) {
 	}
 	find_turning();
 	bool all = false;
+	int64_t start = 0; /* the episode Play waited for, down now */
 	for (size_t k = 0; k < s.n; k++) {
 		bool on = pod_downloading(s.eps[k].id, NULL, NULL);
 		if (on == s.eps[k].loading) continue;
@@ -626,20 +670,26 @@ static void pod_changed(void) {
 		if (!reload_episode(s.eps[k].id)) all = true;
 		s.eps[k].loading = on;
 		if (!was) continue; /* begun: its row is bound below, with the ring */
+		if (s.eps[k].id == s.play_when_ready) { /* ended: down (played below), or failed or cancelled (forgotten) */
+			if (s.eps[k].downloaded) start = s.play_when_ready;
+			s.play_when_ready = 0;
+		}
 		for (size_t r = 0; r < s.nrows; r++) /* ended: its row once more, without */
 			if (!lv_obj_has_flag(s.rows[r], LV_OBJ_FLAG_HIDDEN) && vlist_index_of(s.rows[r]) == k)
 				bind_row(NULL, s.rows[r], k);
 	}
-	if (all) {
-		reread();
-		return;
+	if (all) reread();
+	else {
+		for (size_t r = 0; r < s.nrows; r++) {
+			size_t k = vlist_index_of(s.rows[r]);
+			if (!lv_obj_has_flag(s.rows[r], LV_OBJ_FLAG_HIDDEN) && k < s.n && s.eps[k].loading)
+				bind_row(NULL, s.rows[r], k);
+		}
+		sync_page();
+		refresh_bg(); /* the show's cover may have come */
 	}
-	for (size_t r = 0; r < s.nrows; r++) {
-		size_t k = vlist_index_of(s.rows[r]);
-		if (!lv_obj_has_flag(s.rows[r], LV_OBJ_FLAG_HIDDEN) && k < s.n && s.eps[k].loading) bind_row(NULL, s.rows[r], k);
-	}
-	sync_page();
-	refresh_bg(); /* the show's cover may have come */
+	const ui_actions_t *a = ui_actions();
+	if (start && a && a->play_episode) a->play_episode(start); /* last: it may open Now Playing */
 }
 
 static void gone(void) {
@@ -670,6 +720,7 @@ static int32_t scroll_y(void) {
 
 static void hide(void) {
 	if (!s.show) pod_preview_drop(); /* read again if the page comes back */
+	s.play_when_ready = 0; /* left: the download goes on, but nothing starts playing out of sight */
 	spinner_set(s.turning, false, 0); /* no ring goes round unseen */
 	spinner_set(s.spinner, false, 0);
 	pagebg_view_hide(&s.bg);
@@ -726,14 +777,24 @@ static lv_obj_t *make_head(lv_obj_t *parent) {
 	return h;
 }
 
-/* One of the header's two buttons, its text cut where a language's is too long for it. */
-static lv_obj_t *make_button(lv_obj_t *parent, kit_button_t kind, const char *glyph, int32_t x, lv_event_cb_t cb) {
-	int32_t width = kind == KIT_BUTTON_PRIMARY ? LATEST_W : SUBSCRIBE_W;
-	lv_obj_t *b = kit_button(parent, kind, glyph, "", x, MOSAIC_LINED_BUTTONS_Y, width, cb, NULL);
+/* The main button (sync_buttons sets its look and text), its text cut where a language's is too long for it. */
+static lv_obj_t *make_main(lv_obj_t *parent) {
+	lv_obj_t *b = kit_button(parent, KIT_BUTTON_PRIMARY, ICON_PLAY, "", KIT_MARGIN, MOSAIC_LINED_BUTTONS_Y, PLAY_W,
+		on_play, NULL);
 	lv_obj_t *l = kit_button_label(b);
 	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-	lv_obj_set_style_max_width(l, width - 24, 0);
+	lv_obj_set_style_max_width(l, PLAY_W - 24 - 34, 0); /* the padding, and the icon with its gap */
 	lv_obj_set_height(l, lv_font_get_line_height(type_button));
+	return b;
+}
+
+/* The subscription's circle: a bare icon, as a Spotify album's save; a press dims it. */
+static lv_obj_t *make_circle(lv_obj_t *parent) {
+	lv_obj_t *b = kit_icon_button_sized(parent, ICON_PLUS_CIRCLE, SUBSCRIBE_X, MOSAIC_LINED_BUTTONS_Y, KIT_BUTTON_H,
+		on_subscribe, NULL);
+	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_STATE_PRESSED);
+	lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
+	style_text(lv_obj_get_child(b, 0), &icons_r44, ROLE_TEXT);
 	return b;
 }
 
@@ -758,8 +819,8 @@ void show_page_create(void) {
 	vlist_set_fastscroll(s.list, on_label, NULL);
 	lv_obj_t *h = vlist_header(s.list);
 	vlist_set_fastscroll_over(s.list, make_head(h)); /* no button: under the column, the bar's */
-	s.play = make_button(h, KIT_BUTTON_PRIMARY, NULL, KIT_MARGIN, on_play);
-	s.subscribe = make_button(h, KIT_BUTTON_SECONDARY, ICON_PLUS, SUBSCRIBE_X, on_subscribe);
+	s.play = make_main(h);
+	s.subscribe = make_circle(h);
 	s.line = kit_hairline(h, KIT_MARGIN, MOSAIC_LINED_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
 	nav_header_track(s.header, vlist_scroller(s.list));
 	lv_obj_add_event_cb(vlist_scroller(s.list), on_scroll, LV_EVENT_SCROLL, NULL);

@@ -1492,11 +1492,12 @@ msgstr ""
 msgid "Download failed"
 msgstr ""
 
-msgid "Download latest"
+msgid "Downloading"
 msgstr ""
 
-#. TR: Short actions for the newest episode of a podcast.
-msgid "Downloading"
+#. TR: The newest episode of a podcast, coming down before it plays; %d is how far, 0 to 100.
+#, c-format
+msgid "Downloading %d%%"
 msgstr ""
 
 msgid "Duotone"
@@ -2946,6 +2947,7 @@ msgstr ""
 msgid "Replace"
 msgstr ""
 
+#. TR: Short actions for the newest episode of a podcast (downloaded first when it is not).
 msgid "Replay latest"
 msgstr ""
 

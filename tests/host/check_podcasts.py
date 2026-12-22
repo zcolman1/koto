@@ -215,17 +215,20 @@ def case_refresh_new(rig):
 
 
 def case_latest_button(rig):
-    """An older download must never take over the show header's action."""
+    """The show header's Play is the newest episode's, never an older download's: not downloaded, one tap downloads
+    it (the button counts the download) and plays it once it is down."""
     fork_show(rig.srv)
     rig.subscribe("fork")
     older = rig.episode_id("f2")
     show = ["go podcasts", "wait 400", "tapon Fork Talk", "wait 400", "dumpg"]
     out = rig.run([*WIFI, f"pod download {older}", "podwait idle 20000", *show,
-                   "tapon Download latest", "podwait idle 20000", "wait 400", "dumpg"])
-    assert "Download latest" in out and "Play latest" in out and "tapon: none" not in out, out
+                   "tapon Play latest", "dump", "podwait idle 20000", "await playing 1 5000", "wait 400"])
+    assert "Play latest" in out and "tapon: none" not in out, out
+    assert re.search(r"^dump: \d+ Downloading", out, re.M), out
+    assert "await: timed out" not in out, out
     assert rig.db("SELECT guid FROM episodes WHERE file != '' ORDER BY guid") == [("f2",), ("f3",)]
     with sqlite3.connect(rig.base / "db/user.db") as db:
-        db.execute("UPDATE episodes SET pos_ms = 1000 WHERE guid = 'f3'")
+        db.execute("UPDATE episodes SET pos_ms = 1000, played = 0 WHERE guid = 'f3'")
     # The Continue card repeats the show title. Open the show row via its count.
     show[2] = "tapon 2 downloaded"
     out = rig.run(show)
@@ -234,7 +237,7 @@ def case_latest_button(rig):
         db.execute("UPDATE episodes SET played = 1 WHERE guid = 'f3'")
     out = rig.run(show)
     assert "Replay latest" in out, out
-    return "show header follows the newest episode through download, play, resume and replay"
+    return "show header plays the newest episode, downloading it first, and resumes or replays it"
 
 
 def case_download(rig):

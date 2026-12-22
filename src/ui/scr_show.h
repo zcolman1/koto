@@ -6,10 +6,11 @@
  * buttons and the episodes newest first, each with its title, "12 Oct · 54 min" ("12 Oct · 23 min left" over a bar once
  * begun) and its state at the right (the download icon, a progress ring, a play icon once downloaded, the level bars
  * for the one loaded, a tick for played). A tap plays a downloaded episode, starts the download of one that is not,
- * cancels one that downloads; a hold opens its sheet (podhold_episode). The buttons: download, play, resume or replay
- * the first episode (disabled while downloading), and Subscribed, which
- * opens Unsubscribe too. A show kept for its downloads (not subscribed) has only those, no hold on the header, and
- * Subscribe (pod_subscribe: dim while its feed is read; then the episodes merged back and Subscribed). With no
+ * cancels one that downloads; a hold opens its sheet (podhold_episode). The header: Play, for the newest episode only
+ * (Resume or Replay once begun or played; not downloaded, a tap downloads it, the button counts the download, and it
+ * plays once down unless the page was left or a row tapped meanwhile), and beside it the subscription's circle (a
+ * plus; a tick once subscribed, which opens Unsubscribe too). A show kept for its downloads (not subscribed) has only
+ * those, no hold on the header, and the plus (pod_subscribe: dim while its feed is read). With no
  * episodes a line says so; a tap on it checks the shows. Not available once the show is gone; shown, the page goes
  * back when it goes (unsubscribed with nothing kept, or its last download deleted). */
 void show_page_create(void);
