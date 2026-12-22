@@ -379,6 +379,34 @@ static void test_eqtape_off_step(void) {
 	CHECK(eqtape_move(EQTAPE_HALF_DB, -5, 1) == 0 && eqtape_move(EQTAPE_HALF_DB, 0, -3) == -15);
 }
 
+/* A drag stops at 0 dB from either side, whatever the finger's speed, and goes on from there after EQTAPE_HOLD px. */
+static void test_eqtape_hold(void) {
+	int32_t zero = eqtape_x(EQTAPE_GAIN, 0), hi = eqtape_x(EQTAPE_GAIN, 120);
+	for (int dir = -1; dir <= 1; dir += 2) {
+		eqtape_hold_t h = {0};
+		int32_t pos = eqtape_drag(EQTAPE_GAIN, zero - 10 * dir, 7 * dir, &h);
+		CHECK(pos == zero - 3 * dir && !h.on);
+		pos = eqtape_drag(EQTAPE_GAIN, pos, 3 * dir, &h); /* right onto it */
+		CHECK(pos == zero && h.on);
+		pos = eqtape_drag(EQTAPE_GAIN, pos, (EQTAPE_HOLD - 1) * dir, &h);
+		CHECK(pos == zero && h.on);
+		pos = eqtape_drag(EQTAPE_GAIN, pos, 4 * dir, &h);
+		CHECK(pos == zero + 3 * dir && !h.on);
+		pos = eqtape_drag(EQTAPE_GAIN, pos, -5 * dir, &h); /* back: it stops again, and lets go on the side it came from too */
+		CHECK(pos == zero && h.on);
+		pos = eqtape_drag(EQTAPE_GAIN, pos, (EQTAPE_HOLD + 7) * dir, &h);
+		CHECK(pos == zero + 5 * dir && !h.on);
+		/* a fast move past it loses the hold's px, no more */
+		pos = eqtape_drag(EQTAPE_GAIN, zero - 50 * dir, 200 * dir, &h);
+		CHECK(pos == zero + (150 - EQTAPE_HOLD) * dir && !h.on);
+		/* begun at 0 dB */
+		CHECK(eqtape_drag(EQTAPE_GAIN, zero, 2 * dir, &h) == zero + 2 * dir && !h.on);
+	}
+	eqtape_hold_t h = {0};
+	CHECK(eqtape_drag(EQTAPE_GAIN, 10, -50, &h) == 0 && eqtape_drag(EQTAPE_GAIN, hi - 10, 50, &h) == hi);
+	CHECK(eqtape_drag(EQTAPE_HZ, 10, 90, &h) == 100 && !h.on);
+}
+
 static void test_eq_fmt_short(void) {
 	static const struct {
 		int hz;
@@ -2256,6 +2284,7 @@ void run_ui_pure_tests(void) {
 	RUN(test_fmt_counts);
 	RUN(test_eqtape_scales);
 	RUN(test_eqtape_off_step);
+	RUN(test_eqtape_hold);
 	RUN(test_eq_fmt_short);
 	RUN(test_fmt_shown_name);
 }

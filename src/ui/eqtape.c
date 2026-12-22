@@ -79,6 +79,22 @@ int eqtape_at(eqtape_scale_t s, int32_t x) {
 	return clampi((int)lround(v / step) * step, eqtape_lo(s), eqtape_hi(s));
 }
 
+int32_t eqtape_drag(eqtape_scale_t s, int32_t pos, int32_t move, eqtape_hold_t *hold) {
+	int32_t zero = is_log(s) ? -1 : eqtape_x(s, 0), to = pos + move;
+	if (!hold->on && zero >= 0 && ((pos < zero && to >= zero) || (pos > zero && to <= zero))) {
+		*hold = (eqtape_hold_t){.on = true};
+		pos = zero;
+		move = to - zero;
+	}
+	if (hold->on) {
+		hold->in += move;
+		if (LV_ABS(hold->in) < EQTAPE_HOLD) return pos;
+		hold->on = false;
+		move = hold->in - (hold->in > 0 ? EQTAPE_HOLD : -EQTAPE_HOLD);
+	}
+	return LV_CLAMP(0, pos + move, eqtape_x(s, eqtape_hi(s)));
+}
+
 /* ---- the tape ----------------------------------------------------------------- */
 
 static struct {
@@ -88,6 +104,7 @@ static struct {
 	int32_t pos; /* the place under the needle */
 	enum { UP, PRESSED, SLIDING, DEAD } touch;
 	int32_t x0, y0, last; /* the press; the reading before */
+	eqtape_hold_t hold;
 	int from;             /* what the place the drag began at reads as: a value between two steps holds until the needle is on one */
 	void (*changed)(int v);
 } t;
@@ -213,9 +230,10 @@ static void on_touch(lv_event_t *e) {
 			t.touch = SLIDING;
 			t.last = t.x0 + (dx > 0 ? SLOP : -SLOP); /* the slop is not part of the move */
 			t.from = eqtape_at(t.scale, t.pos);
+			t.hold.on = false;
 		}
 		if (t.touch != SLIDING || p.x == t.last) return;
-		int32_t pos = LV_CLAMP(0, t.pos - (p.x - t.last), eqtape_x(t.scale, eqtape_hi(t.scale)));
+		int32_t pos = eqtape_drag(t.scale, t.pos, t.last - p.x, &t.hold);
 		t.last = p.x;
 		if (pos == t.pos) return;
 		set_pos(NULL, pos);
