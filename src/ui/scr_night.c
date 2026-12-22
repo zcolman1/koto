@@ -33,6 +33,7 @@ static const char *const names[R_COUNT] = {TR_MARK("Night mode"), TR_MARK("Warmt
 
 static struct {
 	nav_screen_t scr;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *name[R_COUNT];
 	lv_obj_t *value[R_COUNT]; /* NULL for the switches */
 	lv_obj_t *sw[R_COUNT];
@@ -81,6 +82,7 @@ static void refresh(void) {
 	style_text(s.name[R_SCHEDULE], NULL, n.clock_set ? ROLE_TEXT : ROLE_TEXT_FAINT);
 	style_text(s.value[R_SCHEDULE], NULL, ROLE_TEXT_FAINT);
 	lv_obj_set_state(s.sw[R_SCHEDULE], LV_STATE_DISABLED, !n.clock_set);
+	lv_obj_set_flag(lv_obj_get_parent(s.name[R_SCHEDULE]), LV_OBJ_FLAG_CLICKABLE, n.clock_set);
 	time_text(n.from_min, s.text[R_FROM], sizeof s.text[R_FROM]);
 	time_text(n.to_min, s.text[R_TO], sizeof s.text[R_TO]);
 	lv_label_set_text(s.value[R_FROM], s.text[R_FROM]);
@@ -166,11 +168,13 @@ static void on_row(lv_event_t *e) {
 	case R_ON:
 		if (a && a->night_set_on) a->night_set_on(!n.on); /* ui_night_changed refreshes */
 		break;
-	case R_WARMTH:
+	case R_WARMTH: {
+		const sheet_value_opts_t opts = {.clear = true}; /* the page shows the tint as it changes */
 		s.open = id;
 		sheet_set_value_reset(UI_NIGHT_WARMTH_DEFAULT);
-		sheet_open_value(tr("Warmth"), 1, 100, n.warmth, 1, warmth_text, on_warmth);
+		sheet_open_value_ex(tr("Warmth"), 1, 100, n.warmth, 1, &opts, warmth_text, on_warmth);
 		break;
+	}
 	case R_SCHEDULE:
 		if (!n.clock_set || !a || !a->night_set_schedule) break; /* needs a clock */
 		a->night_set_schedule(!n.schedule, n.from_min, n.to_min);
@@ -190,12 +194,13 @@ static void on_row(lv_event_t *e) {
 
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
@@ -252,6 +257,7 @@ void night_page_create(void) {
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Night mode"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);

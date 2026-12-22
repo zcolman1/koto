@@ -33,6 +33,7 @@
 #define FIELD_H 64
 #define FIELD_R 14
 #define FIELD_PAD 18
+#define FIELD_EDGE 1 /* its outline, which counts as padding */
 #define LABEL_X 40
 
 #define MIDDOT " \xc2\xb7 " /* " · " */
@@ -271,13 +272,15 @@ static void make_rename(lv_obj_t *root) {
 	lv_textarea_set_one_line(ed.ta, true);
 	lv_textarea_set_max_length(ed.ta, UI_EQ_NAME_MAX); /* the store cuts at 40 bytes, at a character */
 	style_text(ed.ta, type_body, ROLE_TEXT);
-	style_bg(ed.ta, ROLE_SURFACE);
+	style_bg(ed.ta, ROLE_CARD);
+	style_apply(ed.ta, PROP_BORDER, ROLE_SEP_CARD, 0);
+	style_apply(ed.ta, PROP_BORDER, ROLE_SEP_CARD, LV_STATE_FOCUSED);
 	lv_obj_set_style_radius(ed.ta, FIELD_R, 0);
-	lv_obj_set_style_border_width(ed.ta, 0, 0);
-	lv_obj_set_style_border_width(ed.ta, 0, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_width(ed.ta, FIELD_EDGE, 0);
+	lv_obj_set_style_border_width(ed.ta, FIELD_EDGE, LV_STATE_FOCUSED);
 	lv_obj_set_style_outline_width(ed.ta, 0, LV_STATE_FOCUS_KEY);
-	lv_obj_set_style_pad_hor(ed.ta, FIELD_PAD, 0);
-	lv_obj_set_style_pad_ver(ed.ta, (FIELD_H - lv_font_get_line_height(type_body)) / 2, 0);
+	lv_obj_set_style_pad_hor(ed.ta, FIELD_PAD - FIELD_EDGE, 0);
+	lv_obj_set_style_pad_ver(ed.ta, (FIELD_H - lv_font_get_line_height(type_body)) / 2 - FIELD_EDGE, 0);
 	lv_obj_set_scrollbar_mode(ed.ta, LV_SCROLLBAR_MODE_OFF);
 	style_apply(ed.ta, PROP_BORDER, ROLE_ACCENT, LV_PART_CURSOR | LV_STATE_FOCUSED);
 	lv_obj_set_style_border_width(ed.ta, 2, LV_PART_CURSOR | LV_STATE_FOCUSED);
@@ -329,7 +332,7 @@ static void on_more(lv_event_t *e) {
 	sheet_open(ed.name, options, 3, on_more_choice, NULL);
 }
 
-/* The bar's ⋯ (no such glyph in the icon fonts): three accent dots in a bar target. */
+/* The bar's ⋯ (no such glyph in the icon fonts): three dots in a bar target, in the header buttons' colour. */
 static void make_more(lv_obj_t *header) {
 	nav_header_set_right(header, KIT_BAR_TARGET);
 	lv_obj_t *b = kit_icon_button(header, "", 480 - KIT_BAR_TARGET, 0, on_more, NULL);
@@ -338,7 +341,7 @@ static void make_more(lv_obj_t *header) {
 		lv_obj_remove_style_all(d);
 		lv_obj_set_size(d, DOT, DOT);
 		lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
-		style_bg(d, ROLE_ACCENT);
+		style_bg(d, ROLE_HEADER);
 		lv_obj_remove_flag(d, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_align(d, LV_ALIGN_CENTER, i * DOT_STEP, 0);
 	}

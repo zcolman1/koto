@@ -926,6 +926,35 @@ static void set_right(lv_obj_t *row, const char *text) {
 	}
 }
 
+/* A row of a title over a line (rows_make_text, _album, _track, _track_art), by its size handler, as row_line finds the
+ * hairline. The numbered row shares the track's, but its child 2 is a stand-in; book and grouped rows have their own. */
+static bool two_lines(lv_obj_t *row) {
+	if (!lv_obj_check_type(lv_obj_get_child(row, 2), &lv_label_class)) return false;
+	uint32_t n = lv_obj_get_event_count(row);
+	for (uint32_t i = 0; i < n; i++) {
+		lv_event_cb_t cb = lv_event_dsc_get_cb(lv_obj_get_event_dsc(row, i));
+		if (cb == text_size || cb == track_size || cb == album_size) return true;
+	}
+	return false;
+}
+
+static void set_y(lv_obj_t *o, int32_t y) {
+	if (lv_obj_get_style_y(o, 0) != y) lv_obj_set_y(o, y);
+}
+
+/* With no line under it the title, and a duration beside it, are centred in the row; with one, back in their places.
+ * A badge that shows is on the line's place and keeps the title over it. */
+static void fit_lines(lv_obj_t *row) {
+	if (!two_lines(row)) return;
+	lv_obj_t *sub = lv_obj_get_child(row, 2), *right = lv_obj_get_child(row, 3);
+	bool badge = lv_obj_has_flag(right, BADGE);
+	bool alone = lv_label_get_text(sub)[0] == '\0' && !(badge && !lv_obj_has_flag(right, LV_OBJ_FLAG_HIDDEN));
+	show(sub, !alone);
+	set_y(lv_obj_get_child(row, 1), alone ? alone_y(KIT_ROW_H, type_body) : title_y(KIT_ROW_H)); /* they are KIT_ROW_H tall */
+	if (!badge && lv_obj_check_type(right, &lv_label_class))
+		set_y(right, alone ? alone_y(KIT_ROW_H, type_secondary) : beside_y(KIT_ROW_H));
+}
+
 void rows_bind(lv_obj_t *row, const char *lead, const char *title, role_t title_role, const char *sub, const char *right) {
 	lv_obj_t *l = lv_obj_get_child(row, 0);
 	if (lv_obj_check_type(l, &lv_label_class)) bind_number(l, lead, title_role);
@@ -933,6 +962,7 @@ void rows_bind(lv_obj_t *row, const char *lead, const char *title, role_t title_
 	if (title) style_apply(lv_obj_get_child(row, 1), PROP_TEXT, title_role, 0);
 	set_text(row, 2, sub);
 	set_right(row, right);
+	fit_lines(row);
 }
 
 lv_obj_t *rows_bar_create(lv_obj_t *parent, int x, int y, int w) {

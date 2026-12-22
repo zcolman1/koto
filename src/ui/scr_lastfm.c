@@ -27,6 +27,7 @@ typedef struct {
 
 static struct {
 	nav_screen_t scr;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *needs_card, *out_card, *acct_card, *gap, *act_card, *auto_sw;
 	row_t sign_in, account, waiting, last, rejected, auto_send, send, clear, sign_out;
 	lv_obj_t *old, *future, *metadata, *full, *unknown, *hint;
@@ -113,6 +114,7 @@ static void refresh(void) {
 
 	set_text(s.account.value, st->stale ? tr("Sign in again") : st->user);
 	style_text(s.account.value, NULL, st->stale ? ROLE_ACCENT : ROLE_TEXT_DIM);
+	lv_obj_set_flag(s.account.obj, LV_OBJ_FLAG_CLICKABLE, st->stale); /* else it only says who */
 	char text[64];
 	snprintf(text, sizeof text, "%zu", st->waiting);
 	set_text(s.waiting.value, text);
@@ -132,8 +134,11 @@ static void refresh(void) {
 	set_text(s.send.name, st->sending ? tr("Sending\xe2\x80\xa6") : tr("Send now"));
 	bool can_send = st->waiting > 0 && !st->sending && !st->stale;
 	style_text(s.send.name, NULL, can_send || st->sending ? ROLE_TEXT : ROLE_TEXT_FAINT);
+	lv_obj_set_flag(s.send.obj, LV_OBJ_FLAG_CLICKABLE, can_send);
 	lv_obj_set_state(s.auto_sw, LV_STATE_CHECKED, st->auto_send);
-	style_text(s.clear.name, NULL, st->waiting > 0 && !st->sending ? ROLE_REMOVE : ROLE_TEXT_FAINT);
+	bool can_clear = st->waiting > 0 && !st->sending;
+	style_text(s.clear.name, NULL, can_clear ? ROLE_REMOVE : ROLE_TEXT_FAINT);
+	lv_obj_set_flag(s.clear.obj, LV_OBJ_FLAG_CLICKABLE, can_clear);
 }
 
 static void on_sign_in(lv_event_t *e) {
@@ -212,12 +217,13 @@ static void on_sign_out(lv_event_t *e) {
 
 static void page_show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
-static int32_t no_scroll(void) {
-	return 0;
+static int32_t scroll_y(void) {
+	return lv_obj_get_scroll_y(s.col);
 }
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
@@ -230,10 +236,11 @@ static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
 
 void lastfm_page_create(void) {
 	lv_obj_t *root = nav_make_root();
-	s.scr = (nav_screen_t){.root = root, .show = page_show, .scroll_y = no_scroll, .grouped = true};
+	s.scr = (nav_screen_t){.root = root, .show = page_show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, "Last.fm", true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);

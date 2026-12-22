@@ -34,6 +34,7 @@ typedef struct {
 
 static struct {
 	nav_screen_t page;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *sw;
 	lv_obj_t *conn_band, *conn_card, *conn_name, *conn_line, *conn_check, *conn_arcs;
 	lv_obj_t *nets_band, *nets_card, *searching;
@@ -220,10 +221,11 @@ static void on_row_long(lv_event_t *e) {
 
 static void page_show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	const ui_actions_t *a = ui_actions();
 	if (a && a->wifi_scan) a->wifi_scan(true);
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static void page_hide(void) {
@@ -231,17 +233,18 @@ static void page_hide(void) {
 	if (a && a->wifi_scan) a->wifi_scan(false);
 }
 
-static int32_t no_scroll(void) {
-	return 0;
+static int32_t scroll_y(void) {
+	return lv_obj_get_scroll_y(s.col);
 }
 
 /* The grouped page's root, top bar, scrolling column and large title (as the Bluetooth page's). */
 static lv_obj_t *make_page(void) {
 	lv_obj_t *root = nav_make_root();
-	s.page = (nav_screen_t){.root = root, .show = page_show, .scroll_y = no_scroll, .hide = page_hide, .grouped = true};
+	s.page = (nav_screen_t){.root = root, .show = page_show, .scroll_y = scroll_y, .hide = page_hide, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Wi-Fi"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);

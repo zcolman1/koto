@@ -39,6 +39,7 @@ typedef struct {
 
 static struct {
 	nav_screen_t page, pair;
+	lv_obj_t *page_col, *pair_col;           /* their scrolling columns */
 	lv_obj_t *sw, *switch_line;              /* the switch and its row's hairline */
 	lv_obj_t *conn, *conn_name, *conn_line, *conn_battery, *conn_info; /* the device connected for audio */
 	lv_obj_t *turning;                       /* "Turning on…" while the stack comes up */
@@ -259,19 +260,24 @@ static void on_new(lv_event_t *e) {
 	nav_go(SCR_BT_PAIR, 0);
 }
 
-static void page_show(intptr_t arg, int32_t scroll_y) {
-	(void)arg;
-	(void)scroll_y;
-	refresh_page();
+static void restore_scroll(lv_obj_t *col, int32_t scroll_y) {
+	lv_obj_update_layout(col);
+	lv_obj_scroll_to_y(col, scroll_y, LV_ANIM_OFF);
 }
 
-static int32_t no_scroll(void) {
-	return 0;
+static void page_show(intptr_t arg, int32_t scroll_y) {
+	(void)arg;
+	refresh_page();
+	restore_scroll(s.page_col, scroll_y);
+}
+
+static int32_t page_scroll_y(void) {
+	return lv_obj_get_scroll_y(s.page_col);
 }
 
 static void make_main(void) {
-	s.page = (nav_screen_t){.show = page_show, .scroll_y = no_scroll};
-	lv_obj_t *col = make_page(&s.page, tr("Bluetooth"), true);
+	s.page = (nav_screen_t){.show = page_show, .scroll_y = page_scroll_y};
+	lv_obj_t *col = s.page_col = make_page(&s.page, tr("Bluetooth"), true);
 
 	lv_obj_t *card = kit_card_group(col);
 	lv_obj_t *r = kit_setting_row(card, tr("Bluetooth"), false);
@@ -375,10 +381,14 @@ static void on_scan(lv_event_t *e) {
 
 static void pair_show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	s.scan_open = true;
 	s.tapped[0] = '\0';
 	refresh_pair();
+	restore_scroll(s.pair_col, scroll_y);
+}
+
+static int32_t pair_scroll_y(void) {
+	return lv_obj_get_scroll_y(s.pair_col);
 }
 
 static void pair_hide(void) {
@@ -387,8 +397,8 @@ static void pair_hide(void) {
 }
 
 static void make_pair(void) {
-	s.pair = (nav_screen_t){.show = pair_show, .scroll_y = no_scroll, .hide = pair_hide};
-	lv_obj_t *col = make_page(&s.pair, tr("Pair new device"), true);
+	s.pair = (nav_screen_t){.show = pair_show, .scroll_y = pair_scroll_y, .hide = pair_hide};
+	lv_obj_t *col = s.pair_col = make_page(&s.pair, tr("Pair new device"), true);
 	band(col, tr("Devices"));
 	lv_obj_t *card = kit_card_group(col);
 	s.searching = kit_setting_row(card, "", true);

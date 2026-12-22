@@ -40,6 +40,7 @@ enum { R_ON, R_MODE, R_LEVEL, R_SOUND };
 
 static struct {
 	nav_screen_t scr;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *on_name, *on_value, *sw;       /* the Ambient row */
 	lv_obj_t *mode_name, *mode_value;        /* the Volume row: Synchronised or Independent */
 	lv_obj_t *level_name, *level_value;      /* Synchronised's Level row, Independent's Volume */
@@ -90,8 +91,14 @@ static void refresh(void) {
 	style_text(s.mode_value, NULL, value);
 	style_text(s.level_name, NULL, name);
 	style_text(s.level_value, NULL, value);
-	for (int i = 0; i < NOISES + s.nfiles; i++)
+	/* Dimmed, a row takes no press either: it does nothing. */
+	lv_obj_t *const tops[] = {s.on_name, s.mode_name, s.level_name};
+	for (size_t i = 0; i < sizeof tops / sizeof tops[0]; i++)
+		lv_obj_set_flag(lv_obj_get_parent(tops[i]), LV_OBJ_FLAG_CLICKABLE, st.available);
+	for (int i = 0; i < NOISES + s.nfiles; i++) {
 		style_text(s.sound[i], NULL, !st.available ? ROLE_TEXT_FAINT : i == st.current ? ROLE_ACCENT : ROLE_TEXT);
+		lv_obj_set_flag(lv_obj_get_parent(s.sound[i]), LV_OBJ_FLAG_CLICKABLE, st.available);
+	}
 }
 
 void ambient_page_changed(void) {
@@ -216,13 +223,14 @@ static void load_files(void) {
 
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	load_files();
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 /* A row with a value and a caret at its right (as Settings' rows): its name's label and the value's. */
@@ -273,6 +281,7 @@ void ambient_page_create(void) {
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Ambient"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);

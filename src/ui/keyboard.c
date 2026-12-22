@@ -12,6 +12,7 @@
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/touch.h"
+#include "src/ui/ui.h"
 
 #define KEY_CAP 32
 #define KEY_R 10       /* a key's corner radius */
@@ -116,9 +117,9 @@ static void draw_key(keyboard_t *kb, lv_layer_t *layer, int i, const kbd_key_t *
 		if (!text) { /* the letters page: the arrow, filled while capitals are on */
 			font = kb->st.shift == KBD_SHIFT_OFF ? &icons_r24 : &icons_f24;
 			text = ICON_ARROW_FAT_UP;
-			if (kb->st.shift == KBD_SHIFT_LOCK) {
-				fill = ROLE_WHITE;
-				ink = ROLE_BLACK;
+			if (kb->st.shift == KBD_SHIFT_LOCK) { /* as the action key: no other key has its fill */
+				fill = pressed ? ROLE_CTL_PRESSED : ROLE_CTL_FILL;
+				ink = ROLE_ON_CTL;
 			}
 		}
 		break;
@@ -263,6 +264,7 @@ static void on_delete(lv_event_t *e) {
 	if (kb->shown) {
 		minibar_set_keyboard(false);
 		nowplaying_set_keyboard(false);
+		ui_keyboard_changed(false);
 	}
 	free(kb);
 }
@@ -327,6 +329,7 @@ void keyboard_show(keyboard_t *kb, bool on) {
 	else lv_obj_add_flag(kb->band, LV_OBJ_FLAG_HIDDEN);
 	minibar_set_keyboard(on);
 	nowplaying_set_keyboard(on);
+	ui_keyboard_changed(on);
 }
 
 bool keyboard_shown(const keyboard_t *kb) {

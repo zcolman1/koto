@@ -918,6 +918,9 @@ const char *ui_playing_was(void);
 const char *ui_playing_book(void);
 bool ui_is_playing(void);
 
+/* The keyboard came up or went (keyboard_show): the toast sits above it while it is up. */
+void ui_keyboard_changed(bool up);
+
 /* Opens a page by name, as a tap on its entry would (the host checks' `go <page>`): home, library,
  * albums, artists, tracks, books, playlists, folders, search (cleared first, as Library's magnifier
  * does), settings, bluetooth, lastfm, lastfm-signin, wifi, datetime, streaming, spotify or dac (the USB DAC page with the DAC mode list under it,

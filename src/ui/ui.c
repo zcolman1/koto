@@ -17,6 +17,7 @@
 #include "src/ui/files.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
+#include "src/ui/kbdlogic.h"
 #include "src/ui/kit.h"
 #include "src/ui/lockscreen.h"
 #include "src/ui/minibar.h"
@@ -98,11 +99,14 @@
 
 #define TOAST_MS 3000
 #define TOAST_BOTTOM (kit_content_bottom() - 4) /* the toast's bottom edge, y 704: just over the mini player (788 without one) */
+#define TOAST_KBD_BOTTOM (800 - KBD_H - 12) /* ... over an on-screen keyboard, clear of its top row */
 #define TOAST_W 448 /* at most */
 #define TOAST_PAD_V 12
 #define TOAST_PAD_H 16
 #define TOAST_RADIUS 16
 #define TOAST_ICON_GAP 10
+#define TOAST_FADE_MS 150
+#define EDGE_W 1 /* the outline of what floats over the pages (float_look) */
 #define PILL_H 48
 #define PILL_GAP 12 /* the pill above the toast's place */
 #define PILL_FADE_MS 150
@@ -148,7 +152,8 @@ static struct {
 	uint32_t ring_at; /* since when */
 	lv_timer_t *ring_timer;
 	lv_obj_t *toast, *toast_icon, *toast_text; /* the pill, its glyph (hidden when none) and its text */
-	lv_timer_t *toast_timer;
+	lv_timer_t *toast_timer; /* NULL: hidden, or fading out */
+	bool keyboard;           /* an on-screen keyboard is up: the toast and the pill stand over it */
 	/* The volume pop-up: the pill, the fill rising in it (it clips its own copies of the glyph and the level,
 	 * drawn on the fill's colour), the glyph and level on the pill's, and its timer. */
 	lv_obj_t *vol_dim; /* the whole screen under the pill, dimmed as it grows */
@@ -277,9 +282,22 @@ bool ui_go(const char *page) {
 	return false;
 }
 
+/* What floats over the pages (the toast, the pill, the volume): a card with a hairline round it, so it stands out from
+ * a grouped page and from a plain one in both appearances. The border counts as padding: a caller takes EDGE_W off its own. */
+static void float_look(lv_obj_t *o) {
+	style_bg(o, ROLE_CARD);
+	style_apply(o, PROP_BORDER, ROLE_SEP_CARD, 0);
+	lv_obj_set_style_border_width(o, EDGE_W, 0);
+}
+
+/* The toast's bottom edge now. */
+static int32_t toast_bottom(void) {
+	return ui.keyboard ? TOAST_KBD_BOTTOM : TOAST_BOTTOM;
+}
+
 /* The pill sits PILL_GAP above the toast's place: above a one-line toast standing on
- * TOAST_BOTTOM, or above the toast itself while a taller one shows. So neither covers the
- * other, and a toast never moves. */
+ * toast_bottom, or above the toast itself while a taller one shows. So neither covers the
+ * other, and a toast moves only with a keyboard. */
 static void place_pill(void) {
 	if (!ui.pill) return;
 	int32_t h = lv_font_get_line_height(type_body) + 2 * TOAST_PAD_V;
@@ -287,14 +305,57 @@ static void place_pill(void) {
 		lv_obj_update_layout(ui.toast);
 		if (lv_obj_get_height(ui.toast) > h) h = lv_obj_get_height(ui.toast);
 	}
-	lv_obj_align(ui.pill, LV_ALIGN_BOTTOM_MID, 0, -(800 - TOAST_BOTTOM + h + PILL_GAP));
+	lv_obj_align(ui.pill, LV_ALIGN_BOTTOM_MID, 0, -(800 - toast_bottom() + h + PILL_GAP));
+}
+
+static void place_toast(void) {
+	lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -(800 - toast_bottom()));
+	place_pill();
+}
+
+/* keyboard.c's (keyboard_show): an on-screen keyboard came up or went. */
+void ui_keyboard_changed(bool up) {
+	if (ui.keyboard == up) return;
+	ui.keyboard = up;
+	if (ui.toast) place_toast(); /* not made yet: the pages, and their keyboards, come first */
+}
+
+static void toast_opa(void *obj, int32_t v) {
+	lv_obj_set_style_opa(obj, (lv_opa_t)v, 0);
+}
+
+/* Off the screen, at once. */
+static void toast_gone(void) {
+	lv_anim_delete(ui.toast, toast_opa);
+	lv_obj_set_style_opa(ui.toast, LV_OPA_TRANSP, 0); /* so the next one fades in */
+	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
+	place_pill();
+}
+
+static void toast_faded_out(lv_anim_t *a) {
+	(void)a;
+	if (!ui.toast_timer) toast_gone();
+}
+
+/* From the opacity it has: a toast shown while the last one fades out comes back from there. */
+static void toast_fade(bool in) {
+	lv_anim_delete(ui.toast, toast_opa);
+	int32_t from = lv_obj_get_style_opa(ui.toast, 0);
+	if (in && from == LV_OPA_COVER) return; /* a new text on the one that shows */
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, ui.toast);
+	lv_anim_set_exec_cb(&a, toast_opa);
+	lv_anim_set_values(&a, from, in ? LV_OPA_COVER : LV_OPA_TRANSP);
+	lv_anim_set_duration(&a, TOAST_FADE_MS);
+	if (!in) lv_anim_set_completed_cb(&a, toast_faded_out);
+	lv_anim_start(&a);
 }
 
 static void toast_expired(lv_timer_t *t) {
 	(void)t;
 	ui.toast_timer = NULL; /* a repeat_count of 1 deletes the timer after this */
-	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
-	place_pill();
+	toast_fade(false);
 }
 
 lv_obj_t *ui_toast_obj(void) {
@@ -303,12 +364,11 @@ lv_obj_t *ui_toast_obj(void) {
 
 void ui_toast_hide(void) {
 	if (!ui.toast) return;
-	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
 	if (ui.toast_timer) {
 		lv_timer_delete(ui.toast_timer);
 		ui.toast_timer = NULL;
 	}
-	place_pill();
+	toast_gone();
 }
 
 /* Shows text, with glyph (NULL: none) left of it, for TOAST_MS from now. */
@@ -334,6 +394,7 @@ static void toast_show(const char *glyph, const char *text) {
 		ui.toast_timer = lv_timer_create(toast_expired, TOAST_MS, NULL);
 		lv_timer_set_repeat_count(ui.toast_timer, 1);
 	}
+	toast_fade(true);
 }
 
 void ui_toast(const char *fmt, ...) {
@@ -733,7 +794,8 @@ static void make_vol(void) {
 	ui.vol = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(ui.vol);
 	lv_obj_set_style_clip_corner(ui.vol, true, 0);
-	style_bg(ui.vol, ROLE_SURFACE);
+	float_look(ui.vol);
+	lv_obj_set_style_pad_all(ui.vol, -EDGE_W, 0); /* its children from its edge: the fill covers the outline */
 	lv_obj_remove_flag(ui.vol, LV_OBJ_FLAG_SCROLLABLE);
 	/* Floating: sliding in past the screen's edge it never gives the top layer room to scroll, which a drag on a
 	 * sheet's slider under the size preview would then do. */
@@ -841,8 +903,8 @@ static void make_pill(void) {
 	lv_obj_set_size(ui.pill, LV_SIZE_CONTENT, PILL_H);
 	lv_obj_set_style_max_width(ui.pill, 448, 0);
 	lv_obj_set_style_radius(ui.pill, PILL_H / 2, 0);
-	style_bg(ui.pill, ROLE_SURFACE);
-	lv_obj_set_style_pad_hor(ui.pill, 16, 0);
+	float_look(ui.pill);
+	lv_obj_set_style_pad_hor(ui.pill, 16 - EDGE_W, 0);
 	lv_obj_set_style_pad_column(ui.pill, 10, 0);
 	lv_obj_set_flex_flow(ui.pill, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(ui.pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1007,15 +1069,15 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	sheet_create(); /* before the toast, so a toast shows over it */
 	powerpage_create(); /* over the sheets; it moves to the front as it opens */
 
-	/* The toast floats above everything, just over the mini player: a surface pill as wide as
-	 * its text (at most TOAST_W), centred, its bottom at TOAST_BOTTOM. Taps go through it. */
+	/* The toast floats above everything, just over the mini player: a card as wide as
+	 * its text (at most TOAST_W), centred, its bottom at toast_bottom. Taps go through it. */
 	ui.toast = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(ui.toast);
 	lv_obj_set_size(ui.toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-	style_bg(ui.toast, ROLE_SURFACE);
+	float_look(ui.toast);
 	lv_obj_set_style_radius(ui.toast, TOAST_RADIUS, 0);
-	lv_obj_set_style_pad_ver(ui.toast, TOAST_PAD_V, 0);
-	lv_obj_set_style_pad_hor(ui.toast, TOAST_PAD_H, 0);
+	lv_obj_set_style_pad_ver(ui.toast, TOAST_PAD_V - EDGE_W, 0);
+	lv_obj_set_style_pad_hor(ui.toast, TOAST_PAD_H - EDGE_W, 0);
 	lv_obj_set_style_pad_column(ui.toast, TOAST_ICON_GAP, 0);
 	lv_obj_set_flex_flow(ui.toast, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(ui.toast, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -1029,8 +1091,9 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	lv_label_set_long_mode(ui.toast_text, LV_LABEL_LONG_MODE_WRAP);
 	lv_obj_set_style_max_width(ui.toast_text, TOAST_W - 2 * TOAST_PAD_H, 0);
 	lv_label_set_text(ui.toast_text, "");
-	lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -(800 - TOAST_BOTTOM));
+	lv_obj_set_style_opa(ui.toast, LV_OPA_TRANSP, 0); /* so the first one fades in too */
 	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
+	place_toast();
 	make_pill();
 	make_vol();
 	ui_night_changed(); /* the tint applies from the first frame */
@@ -1135,8 +1198,7 @@ void ui_set_np_swipe(bool on) {
 	kit_set_mini_place(!on);
 	vlist_bottom_changed();
 	nav_foreach(place_strip);
-	lv_obj_align(ui.toast, LV_ALIGN_BOTTOM_MID, 0, -(800 - TOAST_BOTTOM));
-	place_pill();
+	place_toast();
 	minibar_place_changed();
 	home_place();
 	coverflow_place_changed();

@@ -328,6 +328,11 @@ static void set_pressed(lv_obj_t *o, role_t r) {
 	else style_apply(o, PROP_BG, r, LV_STATE_PRESSED);
 }
 
+static void set_border(lv_obj_t *o, role_t r) {
+	if (sh.dark) style_apply_dark(o, PROP_BORDER, r, 0);
+	else style_apply(o, PROP_BORDER, r, 0);
+}
+
 static void set_text(lv_obj_t *l, const lv_font_t *font, role_t r) {
 	if (sh.dark) style_text_dark(l, font, r);
 	else style_text(l, font, r);
@@ -1160,7 +1165,14 @@ static void present(const char *title, const char *text, const sheet_row_t *rows
 	/* Taller than its content by the radius, so its bottom corners are off the screen. */
 	lv_obj_t *p = sh.panel = plain(sh.scrim, 0, SCREEN_H, SCREEN_W, SCREEN_H);
 	lv_obj_set_style_radius(p, KIT_R_SHEET, 0);
-	set_bg(p, ROLE_SURFACE);
+	if (val.on && val.clear) { /* no shade parts it from the page: a card, with a hairline round it */
+		set_bg(p, ROLE_CARD);
+		set_border(p, ROLE_SEP_CARD);
+		lv_obj_set_style_border_width(p, 1, 0);
+		lv_obj_set_style_pad_all(p, -1, 0); /* the border counts as padding: its content stays where any sheet's is */
+	} else {
+		set_bg(p, ROLE_SURFACE);
+	}
 	lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE); /* a tap on the title is not a tap outside */
 	lv_obj_add_event_cb(p, on_panel, LV_EVENT_CLICKED, NULL);
 	int32_t title_w = sh.pop ? sh.from.x1 - POP_TITLE_GAP - sh.to.x1 - KIT_MARGIN : ROW_TEXT_W;
@@ -1446,6 +1458,7 @@ static void open_value(const char *title, int lo, int hi, int value, int zero, c
 	val.log = o && o->log && lo > 0; /* before present(): the first paint */
 	val.grow = o && o->grow;
 	val.dock = o && o->dock; /* before present(): build_value reads it */
+	val.clear = o && o->clear; /* ... and the panel is made for it */
 
 	val.keypad = o && o->keypad > 0 ? o->keypad : 0;
 	snprintf(val.unit, sizeof val.unit, "%s", o && o->unit ? o->unit : "");
@@ -1455,7 +1468,6 @@ static void open_value(const char *title, int lo, int hi, int value, int zero, c
 	val.pend_reset = false;
 	val.pend = true;
 	present(title, NULL, NULL, 0, value_closed, NULL); /* (the sheet it replaces hears first: then these) */
-	val.clear = o && o->clear;
 	val.closed = o ? o->closed : NULL;
 	val.settle = o && o->settle;
 	val.told = val.value;

@@ -42,6 +42,7 @@ enum { P_SAVE = NP_PROF_MAX };
 
 static struct {
 	nav_screen_t scr;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *name[R_COUNT], *value[R_COUNT], *sw[R_COUNT];
 	lv_obj_t *mini[3];  /* the Mini player section (its label's band, its card, the gap under it): none without one */
 	lv_obj_t *bg_card;  /* Background and the selected one's settings, made again at each refresh */
@@ -85,9 +86,10 @@ static void refresh(void) {
 	lv_label_set_text(s.value[R_MINI_TRANS], tr(nowplaying_morph_label(nowplaying_morph_parse(prefs_get("ui.mini_morph", NULL)))));
 	lv_obj_set_state(s.sw[R_REFLECTION], LV_STATE_CHECKED, l.reflection);
 	lv_obj_set_state(s.sw[R_LYRICS], LV_STATE_CHECKED, lyrics_button());
-	for (int i = R_POSITION; i <= R_LENGTH; i++) { /* dim while the reflection is off */
+	for (int i = R_POSITION; i <= R_LENGTH; i++) { /* dim, and no press, while the reflection is off */
 		style_text(s.name[i], NULL, l.reflection ? ROLE_TEXT : ROLE_TEXT_FAINT);
 		style_text(s.value[i], NULL, l.reflection ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
+		lv_obj_set_flag(lv_obj_get_parent(s.name[i]), LV_OBJ_FLAG_CLICKABLE, l.reflection);
 	}
 	for (size_t i = 0; i < sizeof s.mini / sizeof s.mini[0]; i++) lv_obj_set_flag(s.mini[i], LV_OBJ_FLAG_HIDDEN, nav_np_swipe());
 	make_profiles();
@@ -317,12 +319,13 @@ static void make_profiles(void) {
 
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
@@ -401,6 +404,7 @@ void npset_page_create(void) {
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Now Playing"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);

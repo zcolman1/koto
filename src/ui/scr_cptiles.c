@@ -415,13 +415,14 @@ static void build(void) {
 
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	load();
 	build();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 /* A press on a row's drag handle is the drag's: a sideways wobble never starts a swipe back. */

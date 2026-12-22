@@ -180,6 +180,7 @@ static void rebuild(void) {
 	if (s.count == 0) {
 		lv_obj_add_state(s.sw, LV_STATE_DISABLED);
 		style_text(lv_obj_get_child(r, 0), NULL, ROLE_TEXT_FAINT);
+		lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
 	}
 	r = kit_setting_row(card, tr("Auto preamp"), true);
 	lv_obj_add_event_cb(r, on_auto_row, LV_EVENT_CLICKED, NULL);

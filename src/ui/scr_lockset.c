@@ -38,6 +38,7 @@ static const char *const colour_names[] = {TR_MARK("Cover tint"), TR_MARK("White
 
 static struct {
 	nav_screen_t scr;
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *name[R_COUNT];
 	lv_obj_t *value[R_COUNT]; /* NULL for the switch and Preview */
 	lv_obj_t *caret[R_COUNT];
@@ -72,9 +73,10 @@ static void refresh(void) {
 	lv_label_set_text(s.value[R_POS], tr(pos_names[p.pos]));
 	lv_label_set_text(s.value[R_DATE], s.date[p.date]);
 	lv_label_set_text(s.value[R_COLOUR], tr(colour_names[p.colour]));
-	for (int i = R_STYLE; i < R_COUNT; i++) { /* dim while the lock screen is off */
+	for (int i = R_STYLE; i < R_COUNT; i++) { /* dim, and no press, while the lock screen is off */
 		style_text(s.name[i], NULL, p.on ? ROLE_TEXT : ROLE_TEXT_FAINT);
 		if (s.value[i]) style_text(s.value[i], NULL, p.on ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
+		lv_obj_set_flag(lv_obj_get_parent(s.name[i]), LV_OBJ_FLAG_CLICKABLE, p.on);
 	}
 	make_bg_card(p.on);
 }
@@ -220,6 +222,7 @@ static int32_t caret_width(void) {
 static void bg_row(int id, const char *name, const char *value, bool last, bool on) {
 	lv_obj_t *r = kit_setting_row(s.bg_card, name, last);
 	lv_obj_add_event_cb(r, on_bg_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+	lv_obj_set_flag(r, LV_OBJ_FLAG_CLICKABLE, on);
 	lv_obj_t *n = lv_obj_get_child(r, 0);
 	style_text(n, NULL, on ? ROLE_TEXT : ROLE_TEXT_FAINT);
 	int32_t right = KIT_MARGIN + caret_width() + VALUE_GAP, name_w = CARD_W - KIT_MARGIN - right;
@@ -254,12 +257,13 @@ static void make_bg_card(bool on) {
 
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	(void)scroll_y;
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
@@ -317,6 +321,7 @@ void lockset_page_create(void) {
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Lock screen"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);
