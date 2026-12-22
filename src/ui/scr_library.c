@@ -25,6 +25,7 @@
 enum { ROW_ALBUMS, ROW_ARTISTS, ROW_TRACKS, ROW_PLAYLISTS, ROW_FOLDERS, N_ROWS };
 #define ROW_H 88 /* under the hub rows' 100: with a mini player the first covers' tops show over it, so there is more below */
 #define SEARCH_W 132 /* the bar's Search target */
+#define BAR_GLYPH_W 32 /* a kit_icon_button's glyph, of icons_r32 */
 
 /* Recently added: the newest albums as Albums' grid shows them, under the rows. The page is a list of these pairs; the
  * title and the rows are its header. */
@@ -320,13 +321,16 @@ void library_page_create(void) {
 	lv_label_set_text(search_label, tr("Search"));
 	lv_obj_center(search_label);
 	/* The shuffle, the heart and History's clock at the right end of the large title's block, as tall as it: the list
-	 * would cut a 72 px target at its top. */
+	 * would cut a 72 px target at its top. In from the edge by what ends the last one's glyph level with Search's text. */
+	lv_point_t sz;
+	lv_text_get_size(&sz, tr("Search"), type_label, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	int32_t in = LV_MAX((SEARCH_W - sz.x) / 2 - (KIT_BAR_TARGET - BAR_GLYPH_W) / 2, 0);
 	static const struct {
 		const char *glyph;
 		lv_event_cb_t cb;
 	} btns[] = {{ICON_SHUFFLE, on_shuffle}, {ICON_HEART, on_heart}, {ICON_CLOCK_COUNTER_CLOCKWISE, on_history}};
 	for (int i = 0; i < 3; i++) {
-		lv_obj_t *b = kit_icon_button(top, btns[i].glyph, 480 - (i + 1) * KIT_BAR_TARGET, 0, btns[i].cb, NULL);
+		lv_obj_t *b = kit_icon_button(top, btns[i].glyph, 480 - in - (i + 1) * KIT_BAR_TARGET, 0, btns[i].cb, NULL);
 		lv_obj_set_height(b, KIT_LARGE_TITLE_H);
 	}
 
