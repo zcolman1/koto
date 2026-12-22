@@ -33,6 +33,7 @@ size_t pq_find(const playqueue_t *q, size_t track);   /* its position in order, 
 bool pq_jump(playqueue_t *q, size_t pos);             /* false: pos >= n */
 bool pq_move(playqueue_t *q, size_t from, size_t to); /* the entry ends at `to`; false: either >= n */
 bool pq_remove(playqueue_t *q, size_t pos);           /* false: pos >= n or pos == q->pos */
+bool pq_clear(playqueue_t *q);                        /* every entry but the current one goes; false: there is no other */
 /* Tracks first .. first+count-1 (new indices: in neither array) enter the
  * order at `at` (pos + 1: next; n: the end), shuffled or not: they are not
  * shuffled in. In the list they follow the track before them in the order

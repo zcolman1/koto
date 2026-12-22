@@ -12,6 +12,7 @@
 
 typedef struct {
 	int state;
+	bool slanted; /* default false; true takes a thumb's arc too (rowswipe_feed) */
 	int32_t a0, c0; /* the press point: along the gesture's axis, and across it */
 	struct {
 		int32_t a;
@@ -34,13 +35,18 @@ swipe_action_t pulldown_feed(pulldown_t *, bool pressed, int32_t x, int32_t y, u
 
 typedef struct {
 	gesture_core_t core;
-	int32_t reveal_w;
+	int32_t max, commit;
+	int32_t start; /* the travel at the lock, 32 px at the most: *dx counts from there, so the row sets off without a
+	                * jump, but a fast finger, read far apart, keeps the rest of its way */
+	bool armed; /* a release now commits: past commit, and until 16 px short of it on the way back */
 } rowswipe_t;
 
-void rowswipe_reset(rowswipe_t *, int32_t reveal_w); /* 120 */
-/* Leftward lock (12 px, |dx| >= 2|dy|); *dx in [-reveal_w, 0] while moving; COMMIT
- * (stay open) on release past reveal_w / 2, or a leftward flick of at least 48 px at 0.6 px/ms;
- * else CANCEL. */
+/* max: how far the row goes with the finger; commit: how far arms it. */
+void rowswipe_reset(rowswipe_t *, int32_t max, int32_t commit);
+/* Leftward, locked at 12 px when flatter than 45 degrees; what lies between that and the vertical (under 2:1) is
+ * judged again up to 32 px, a thumb's arc (as swipe_feed's slanted). *dx in [-max, 0] from the lock. COMMIT on
+ * release while armed, unless the finger was going back right at 0.6 px/ms or faster, or after a leftward flick of
+ * at least 64 px at that speed; else CANCEL. */
 swipe_action_t rowswipe_feed(rowswipe_t *, bool pressed, int32_t x, int32_t y, uint32_t now, int32_t *dx);
 
 typedef struct {

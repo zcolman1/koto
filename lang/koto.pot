@@ -1065,7 +1065,13 @@ msgid ""
 "and recaps will update. This cannot be undone."
 msgstr ""
 
+msgid "Clear queue"
+msgstr ""
+
 msgid "Clear scrobbles to send"
+msgstr ""
+
+msgid "Clear the queue?"
 msgstr ""
 
 msgid ""
@@ -2568,6 +2574,9 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
+msgid "Only the song playing stays."
+msgstr ""
+
 msgid "Only while a podcast plays"
 msgstr ""
 
@@ -2998,6 +3007,9 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
+msgid "Save as playlist…"
+msgstr ""
+
 msgid "Save as profile"
 msgstr ""
 
@@ -3291,6 +3303,9 @@ msgid "Storage"
 msgstr ""
 
 msgid "Stream"
+msgstr ""
+
+msgid "Streamed songs can't go in a playlist on the card: they are left out."
 msgstr ""
 
 msgid "Style"

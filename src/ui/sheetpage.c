@@ -289,6 +289,20 @@ void sheetpage_background(const lv_image_dsc_t *gradient) {
 	}
 }
 
+uint32_t sheetpage_rgb(const sheetpage_t *p, int32_t y) {
+	const lv_image_dsc_t *d = lv_image_get_src(p->grad);
+	if (!d || lv_obj_has_flag(p->grad, LV_OBJ_FLAG_HIDDEN) || d->header.cf != LV_COLOR_FORMAT_RGB565) return 0;
+	if (y < 0) y = 0;
+	if (y >= (int32_t)d->header.h) y = (int32_t)d->header.h - 1;
+	const uint16_t *px = (const uint16_t *)(d->data + (size_t)y * d->header.stride);
+	uint32_t r = 0, g = 0, b = 0;
+	for (int i = 0; i < 8; i++) {
+		uint16_t c = px[16 + i * 8];
+		r += c >> 11, g += c >> 5 & 63, b += c & 31;
+	}
+	return r * 255 / (31 * 8) << 16 | g * 255 / (63 * 8) << 8 | b * 255 / (31 * 8);
+}
+
 void sheetpage_set_radius(int32_t r) {
 	sp.radius = r;
 	for (size_t i = 0; i < sp.n; i++) {

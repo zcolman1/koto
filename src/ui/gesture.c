@@ -7,7 +7,9 @@
 #define FLICK_SPEED 600 /* 0.6 px/ms, in px per second */
 #define PULL_COMMIT 200
 #define PULL_FLICK_MIN 48
-#define ROW_FLICK_MIN 48 /* a quick brush shorter than this never reveals Remove */
+#define ROW_FLICK_MIN 64 /* a quick brush shorter than this never acts on a row */
+#define ROW_SLACK 16
+#define SLANT_SLOP 32 /* as swipe.c's */
 
 enum { IDLE, PENDING, TRACKING, REJECTED };
 
@@ -18,14 +20,15 @@ static void remember(gesture_core_t *g, int32_t a, uint32_t now) {
 	if (g->n < GESTURE_HISTORY) g->n++;
 }
 
-/* At least 0.6 px/ms along the axis over the last 50 ms: from the newest reading at least
- * 50 ms old (else the oldest kept) to the release at (a, now). As swipe.c does. */
+/* At least px_per_s along the axis (backwards for a negative one) over the last 50 ms: from the newest reading at
+ * least 50 ms old (else the oldest kept) to the release at (a, now). As swipe.c does. */
 static bool flicked(const gesture_core_t *g, int32_t a, uint32_t now, int32_t px_per_s) {
 	if (g->n == 0) return false;
 	unsigned i = (g->head + GESTURE_HISTORY - 1) % GESTURE_HISTORY;
 	for (unsigned k = 1; k < g->n && now - g->hist[i].t < FLICK_MS; k++) i = (i + GESTURE_HISTORY - 1) % GESTURE_HISTORY;
 	uint32_t ms = now - g->hist[i].t;
 	int32_t px = a - g->hist[i].a;
+	if (px_per_s < 0) px = -px, px_per_s = -px_per_s;
 	return ms > 0 && px > 0 && (int64_t)px * 1000 >= (int64_t)ms * px_per_s;
 }
 
@@ -58,7 +61,9 @@ static swipe_action_t core_feed(gesture_core_t *g, bool pressed, int32_t a, int3
 	if (g->state == PENDING) {
 		if ((int64_t)ma * ma + (int64_t)mc * mc < (int64_t)lock_px * lock_px) return SWIPE_NONE;
 		int32_t aa = ma < 0 ? -ma : ma, ac = mc < 0 ? -mc : mc;
-		if (ma <= 0 || aa < 2 * ac) {
+		if (g->slanted && ma > 0 && aa <= ac && ac < 2 * aa && (int64_t)ma * ma + (int64_t)mc * mc < SLANT_SLOP * SLANT_SLOP)
+			return SWIPE_NONE; /* neither way yet */
+		if (ma <= 0 || (g->slanted ? aa <= ac : aa < 2 * ac)) {
 			g->state = REJECTED;
 			return SWIPE_NONE;
 		}
@@ -81,17 +86,26 @@ swipe_action_t pulldown_feed(pulldown_t *p, bool pressed, int32_t x, int32_t y, 
 	return core_feed(&p->core, pressed, y, x, now, allowed, LOCK_PX, PULL_COMMIT, PULL_FLICK_MIN, FLICK_SPEED, dy);
 }
 
-void rowswipe_reset(rowswipe_t *r, int32_t reveal_w) {
+void rowswipe_reset(rowswipe_t *r, int32_t max, int32_t commit) {
 	memset(r, 0, sizeof *r);
-	r->reveal_w = reveal_w;
+	r->max = max;
+	r->commit = commit;
+	r->core.slanted = true;
 }
 
 swipe_action_t rowswipe_feed(rowswipe_t *r, bool pressed, int32_t x, int32_t y, uint32_t now, int32_t *dx) {
 	int32_t prog;
-	/* leftward travel is positive progress, so feed -x; "past half" is more than half */
-	swipe_action_t act = core_feed(&r->core, pressed, -x, y, now, true, LOCK_PX, r->reveal_w / 2 + 1, ROW_FLICK_MIN, FLICK_SPEED, &prog);
-	if (prog > r->reveal_w) prog = r->reveal_w;
+	/* leftward travel is positive progress, so feed -x; the core commits a flick alone */
+	swipe_action_t act = core_feed(&r->core, pressed, -x, y, now, true, LOCK_PX, INT32_MAX, ROW_FLICK_MIN, FLICK_SPEED, &prog);
+	if (act == SWIPE_BEGIN) {
+		r->start = prog < SLANT_SLOP ? prog : SLANT_SLOP;
+		r->armed = false;
+	}
+	prog = act == SWIPE_NONE || prog < r->start ? 0 : prog - r->start;
+	if (prog > r->max) prog = r->max;
 	*dx = -prog;
+	if (act == SWIPE_MOVE || act == SWIPE_CANCEL) r->armed = prog >= (r->armed ? r->commit - ROW_SLACK : r->commit);
+	if (act == SWIPE_CANCEL && r->armed && !flicked(&r->core, -x, now, -FLICK_SPEED)) return SWIPE_COMMIT;
 	return act;
 }
 

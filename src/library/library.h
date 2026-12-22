@@ -273,12 +273,14 @@ bool library_paths_moved(library_t *l, const char *old_rel, const char *new_rel,
 						 size_t *n_ids, bool *busy);
 /* The track at an absolute path under the root (a book too). */
 bool library_track_by_path(library_t *l, const char *abs_path, lib_track_t *out);
-/* The title, shown artist and duration of each path in a batch, in one read transaction and without joining albums:
+/* The title, shown artist, duration and album cover of each path in a batch, in one read transaction:
  * for lists keyed by path (the Queue). found[i] is true when abs_paths[i] is in the library. */
 typedef struct {
 	char title[256];
 	char artist[256];
 	uint64_t duration_ms;
+	char cover[17]; /* the album's, as lib_track_t's */
+	uint32_t color;
 } lib_track_brief_t;
 void library_tracks_brief(library_t *l, const char *const *abs_paths, size_t n, lib_track_brief_t *out, bool *found);
 /* Each path's duration_ms in a batch, in one read transaction (0 and found[i]=false when not in the library). */

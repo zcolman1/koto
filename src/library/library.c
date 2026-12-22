@@ -485,7 +485,8 @@ static const char *const ui_sql[Q_COUNT] = {
 	[Q_TRACK_BY_PATH] = TRACK_COLS " WHERE t.path = ?1",
 	[Q_TRACK_BRIEF] = "SELECT t.title, CASE WHEN t.artist <> '' THEN t.artist WHEN t.album_artist <> '' THEN "
 					  "t.album_artist ELSE coalesce((SELECT name FROM artists WHERE id = t.artist_id), '" UNKNOWN_ARTIST "') END,"
-					  " t.duration_ms FROM tracks t WHERE t.path = ?1",
+					  " t.duration_ms, CASE WHEN a.cover_state = 1 THEN a.cover_src ELSE '' END, a.color"
+					  " FROM tracks t LEFT JOIN albums a ON a.id = t.album_id WHERE t.path = ?1",
 	[Q_TRACK_DURATION] = "SELECT duration_ms FROM tracks WHERE path = ?1",
 	[Q_BEGIN] = "BEGIN",
 	[Q_END] = "COMMIT",
@@ -2457,6 +2458,8 @@ void library_tracks_brief(library_t *l, const char *const *abs_paths, size_t n, 
 			col_text(s, 0, out[i].title, sizeof out[i].title);
 			col_text(s, 1, out[i].artist, sizeof out[i].artist);
 			out[i].duration_ms = (uint64_t)sqlite3_column_int64(s, 2);
+			col_text(s, 3, out[i].cover, sizeof out[i].cover);
+			out[i].color = (uint32_t)sqlite3_column_int64(s, 4);
 			found[i] = true;
 		}
 		done(s);

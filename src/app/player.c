@@ -2566,6 +2566,24 @@ static bool act_queue_remove(size_t pos) {
 	return r == RM_DONE;
 }
 
+/* Everything but the playing track goes. */
+static bool act_queue_clear(void) {
+	if (!unpark()) return false;
+	q_sync_pos();
+	if (book_queue() || shown_track() < 0 || app.q.n < 2 || q_guess_refuses()) return false;
+	engine_cmd_t c = {.type = CMD_CLEAR};
+	if (!engine_cmd(app.engine, &c)) {
+		ui_toast(tr("Busy"));
+		return false;
+	}
+	app.q_sent++;
+	pq_clear(&app.q);
+	episode_renumbered();
+	save_soon();
+	ui_queue_changed();
+	return true;
+}
+
 /* ---- Folders' Delete (fileop.c's worker) ------------------------------------- */
 
 #define DROP_CHUNK 32    /* CMD_REMOVEs per turn: half the engine's command queue */
@@ -3258,6 +3276,7 @@ static const ui_actions_t ui_actions_impl = {
 	.queue_jump = ui_transport_jump,
 	.queue_move = act_queue_move,
 	.queue_remove = act_queue_remove,
+	.queue_clear = act_queue_clear,
 	.queue_add = act_queue_add,
 	.fileop_count = act_fileop_count,
 	.fileop_delete = act_fileop_delete,

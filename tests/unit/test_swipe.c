@@ -488,27 +488,78 @@ static swipe_action_t rs_drag(rowswipe_t *r, int32_t x0, int32_t y0, int n, int3
 	return a;
 }
 
-static void test_rowswipe_commits_past_half(void) {
+/* The lock is at the second reading, 20 px in: the row goes from there. */
+static void test_rowswipe_commits_when_armed(void) {
 	rowswipe_t r;
-	rowswipe_reset(&r, 120);
+	rowswipe_reset(&r, 120, 70);
 	int began;
 	int32_t mn, last;
 	CHECK(rs_drag(&r, 400, 300, 9, -10, 0, 40, &began, &mn, &last) == SWIPE_COMMIT);
-	CHECK(began == 1 && last == -90);
+	CHECK(began == 1 && last == -70 && r.armed);
+	CHECK(rs_drag(&r, 400, 300, 8, -10, 0, 40, &began, &mn, &last) == SWIPE_CANCEL);
+	CHECK(last == -60 && !r.armed);
+}
+
+/* Armed at 70 px, it lets go only 16 px back; a finger going back fast lets go anywhere. */
+static void test_rowswipe_disarms_going_back(void) {
+	rowswipe_t r;
+	int32_t d;
+	rowswipe_reset(&r, 480, 70);
+	uint32_t t = 1000;
+	rowswipe_feed(&r, true, 400, 300, t, &d);
+	CHECK(rowswipe_feed(&r, true, 380, 300, t += 40, &d) == SWIPE_BEGIN && d == 0);
+	rowswipe_feed(&r, true, 310, 300, t += 40, &d);
+	CHECK(d == -70 && r.armed);
+	rowswipe_feed(&r, true, 324, 300, t += 200, &d);
+	CHECK(d == -56 && r.armed);
+	rowswipe_feed(&r, true, 330, 300, t += 200, &d);
+	CHECK(d == -50 && !r.armed);
+	rowswipe_feed(&r, true, 200, 300, t += 200, &d);
+	CHECK(r.armed);
+	rowswipe_feed(&r, true, 240, 300, t += 20, &d);
+	rowswipe_feed(&r, true, 280, 300, t += 20, &d);
+	CHECK(r.armed);
+	CHECK(rowswipe_feed(&r, false, 290, 300, t += 10, &d) == SWIPE_CANCEL);
+}
+
+/* A thumb's arc, (-10, 9) at first, still locks; one that goes on that way up does not. */
+static void test_rowswipe_takes_an_arc(void) {
+	rowswipe_t r;
+	int32_t d;
+	rowswipe_reset(&r, 480, 70);
+	rowswipe_feed(&r, true, 400, 300, 1000, &d);
+	CHECK(rowswipe_feed(&r, true, 391, 309, 1020, &d) == SWIPE_NONE);
+	CHECK(rowswipe_feed(&r, true, 378, 314, 1040, &d) == SWIPE_BEGIN);
+	rowswipe_reset(&r, 480, 70);
+	rowswipe_feed(&r, true, 400, 300, 1000, &d);
+	CHECK(rowswipe_feed(&r, true, 391, 310, 1020, &d) == SWIPE_NONE);
+	CHECK(rowswipe_feed(&r, true, 376, 330, 1040, &d) == SWIPE_NONE);
+	CHECK(rowswipe_feed(&r, true, 300, 330, 1060, &d) == SWIPE_NONE);
+}
+
+/* Read only every 60 ms, a fast finger is 100 px in at the lock: all past 32 px counts. */
+static void test_rowswipe_sparse_readings(void) {
+	rowswipe_t r;
+	int32_t d;
+	rowswipe_reset(&r, 480, 104);
+	rowswipe_feed(&r, true, 400, 300, 1000, &d);
+	CHECK(rowswipe_feed(&r, true, 300, 300, 1060, &d) == SWIPE_BEGIN && d == -68);
+	CHECK(rowswipe_feed(&r, true, 220, 300, 1120, &d) == SWIPE_MOVE && d == -148 && r.armed);
+	CHECK(rowswipe_feed(&r, false, 220, 300, 1180, &d) == SWIPE_COMMIT);
 }
 
 static void test_rowswipe_short_cancels(void) {
 	rowswipe_t r;
-	rowswipe_reset(&r, 120);
+	rowswipe_reset(&r, 120, 70);
 	int began;
 	int32_t mn, last;
 	CHECK(rs_drag(&r, 400, 300, 4, -10, 0, 40, &began, &mn, &last) == SWIPE_CANCEL);
-	CHECK(last == -40);
+	CHECK(last == -20);
 }
 
 static void test_rowswipe_rightward_and_vertical_never_begin(void) {
 	rowswipe_t r;
-	rowswipe_reset(&r, 120);
+	rowswipe_reset(&r, 120, 70);
 	int began;
 	int32_t mn, last;
 	CHECK(rs_drag(&r, 200, 300, 10, 10, 0, 20, &began, &mn, &last) == SWIPE_NONE);
@@ -519,24 +570,24 @@ static void test_rowswipe_rightward_and_vertical_never_begin(void) {
 
 static void test_rowswipe_dx_clamped(void) {
 	rowswipe_t r;
-	rowswipe_reset(&r, 120);
+	rowswipe_reset(&r, 120, 70);
 	int began;
 	int32_t mn, last;
 	CHECK(rs_drag(&r, 440, 300, 20, -10, 0, 40, &began, &mn, &last) == SWIPE_COMMIT);
 	CHECK(mn == -120 && last == -120);
 }
 
-/* A flick commits only past 48 px (as the pull-down and swipe.c): a quick 30 px brush does not
- * reveal Remove, a quick 60 px flick does (both short of the half-way 61 px). */
-static void test_rowswipe_flick_needs_48px(void) {
+/* A flick commits only past 64 px: a quick 50 px brush does nothing, a quick 70 px flick acts short of the arming
+ * distance. */
+static void test_rowswipe_flick_needs_64px(void) {
 	rowswipe_t r;
-	rowswipe_reset(&r, 120);
+	rowswipe_reset(&r, 120, 70);
 	int began;
 	int32_t mn, last;
-	CHECK(rs_drag(&r, 400, 300, 3, -10, 0, 5, &began, &mn, &last) == SWIPE_CANCEL);
+	CHECK(rs_drag(&r, 400, 300, 5, -10, 0, 5, &began, &mn, &last) == SWIPE_CANCEL);
 	CHECK(began == 1);
-	CHECK(rs_drag(&r, 400, 300, 6, -10, 0, 5, &began, &mn, &last) == SWIPE_COMMIT);
-	CHECK(began == 1 && last == -60);
+	CHECK(rs_drag(&r, 400, 300, 7, -10, 0, 5, &began, &mn, &last) == SWIPE_COMMIT);
+	CHECK(began == 1 && last == -50 && !r.armed);
 }
 
 void run_swipe_tests(void) {
@@ -552,11 +603,14 @@ void run_swipe_tests(void) {
 	RUN(test_edgepull);
 	RUN(test_edgepull_upward);
 	RUN(test_edgepull_flick);
-	RUN(test_rowswipe_commits_past_half);
+	RUN(test_rowswipe_commits_when_armed);
+	RUN(test_rowswipe_disarms_going_back);
+	RUN(test_rowswipe_takes_an_arc);
+	RUN(test_rowswipe_sparse_readings);
 	RUN(test_rowswipe_short_cancels);
 	RUN(test_rowswipe_rightward_and_vertical_never_begin);
 	RUN(test_rowswipe_dx_clamped);
-	RUN(test_rowswipe_flick_needs_48px);
+	RUN(test_rowswipe_flick_needs_64px);
 	RUN(test_swipe_right_commits);
 	RUN(test_swipe_left_forward);
 	RUN(test_swipe_back_disabled);

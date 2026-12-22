@@ -1066,8 +1066,14 @@ static void test_library_paging_and_order(void) {
 					   NULL, NULL, NULL) == SQLITE_OK);
 	CHECK(library_track_by_path(l, tr[5].path, &one) && strcmp(one.cover, "0123456789abcdef") == 0 && one.color == 4660);
 	CHECK(library_tracks(l, &q, 0, 1, &one) == 1 && strcmp(one.cover, "0123456789abcdef") == 0 && one.color == 4660);
+	lib_track_brief_t brief;
+	bool found_one;
+	library_tracks_brief(l, (const char *const[]){tr[5].path}, 1, &brief, &found_one);
+	CHECK(found_one && strcmp(brief.cover, "0123456789abcdef") == 0 && brief.color == 4660);
 	CHECK(sqlite3_exec(db, "UPDATE albums SET cover_state = 0", NULL, NULL, NULL) == SQLITE_OK);
 	CHECK(library_track_by_path(l, tr[5].path, &one) && one.cover[0] == '\0');
+	library_tracks_brief(l, (const char *const[]){tr[5].path}, 1, &brief, &found_one);
+	CHECK(found_one && brief.cover[0] == '\0');
 	sqlite3_close(db);
 	free(tr);
 

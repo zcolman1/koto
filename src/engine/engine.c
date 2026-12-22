@@ -1042,6 +1042,8 @@ static void edit_queue(engine_t *e, const engine_cmd_t *c) {
 		pq_set_shuffle(&e->pq, e->shuffle, c->ms ? (uint32_t)(c->ms ^ (c->ms >> 32)) : (uint32_t)now_ms(), c->pos);
 	} else if (c->type == CMD_MOVE) {
 		changed = pq_move(&e->pq, c->pos, c->to);
+	} else if (c->type == CMD_CLEAR) {
+		changed = pq_clear(&e->pq);
 	} else {
 		changed = pq_remove(&e->pq, c->pos);
 	}
@@ -1157,7 +1159,8 @@ static void handle_cmd(engine_t *e, const engine_cmd_t *c, play_req_t *r) {
 	case CMD_REOPEN: do_reopen(e); break;
 	case CMD_SET_SHUFFLE:
 	case CMD_MOVE:
-	case CMD_REMOVE: edit_queue(e, c); break;
+	case CMD_REMOVE:
+	case CMD_CLEAR: edit_queue(e, c); break;
 	case CMD_INSERT: do_insert(e, c, r); break;
 	case CMD_REPATH: do_repath(e, r); break;
 	case CMD_JUMP: do_jump(e, c->pos, c->ms, c->value != 0); break;

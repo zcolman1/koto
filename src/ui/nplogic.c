@@ -310,6 +310,15 @@ size_t np_drag_map(size_t i, size_t from, size_t to) {
 	return i;
 }
 
+size_t np_queue_pos(size_t row, size_t cur) {
+	return row < cur ? row : row + 1;
+}
+
+size_t np_queue_drop(size_t from, size_t to, size_t cur) {
+	if (cur == SIZE_MAX) return to;
+	return to < cur - (from < cur) ? to : to + 1; /* a played one taken out leaves the playing one a place sooner */
+}
+
 size_t np_drop_slot(int32_t content_y, int32_t row_h, size_t n) {
 	if (n == 0 || row_h <= 0 || content_y < 0) return 0;
 	size_t slot = (size_t)(content_y / row_h);

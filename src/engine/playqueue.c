@@ -149,6 +149,14 @@ bool pq_remove(playqueue_t *q, size_t pos) {
 	return true;
 }
 
+bool pq_clear(playqueue_t *q) {
+	if (q->n < 2) return false;
+	q->order[0] = q->list[0] = q->order[q->pos];
+	q->n = 1;
+	q->pos = 0;
+	return true;
+}
+
 /* Opens count entries at `at` in a (of n entries, room for n + count), the
  * tracks first .. first+count-1 in them. */
 static void insert_in(size_t *a, size_t n, size_t at, size_t first, size_t count) {

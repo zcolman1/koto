@@ -1463,6 +1463,7 @@ static void show_background(bool on) {
 	np.grad_ok = on;
 	sync_grad_split();
 	sheetpage_background(on ? &np.grad_dsc : NULL); /* the sheets' second images of the same buffer */
+	queue_page_art_ready(); /* its covers' corners are over it */
 }
 
 static bool pref_on(const char *key) {
@@ -2432,6 +2433,7 @@ void nowplaying_played_out(void) {
 void nowplaying_art_ready(void) {
 	if (!np.ready) return;
 	sheetpage_art_ready(); /* the sheets' 64 px cover may come in apart from the 400 px one */
+	queue_page_art_ready();
 	coverslide_art_ready();
 	if (st.waiting_art) {
 		st.waiting_art = false;

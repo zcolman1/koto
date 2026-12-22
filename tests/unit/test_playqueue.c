@@ -261,6 +261,24 @@ static void test_pq_remove(void) {
 	pq_free(&q);
 }
 
+static void test_pq_clear(void) {
+	playqueue_t q;
+	pq_init(&q, 6, 0);
+	pq_set_shuffle(&q, true, 7, SIZE_MAX);
+	CHECK(pq_jump(&q, 3));
+	size_t cur = pq_current(&q);
+	CHECK(pq_clear(&q));
+	CHECK(q.n == 1 && q.pos == 0 && pq_current(&q) == cur && q.list[0] == cur);
+	CHECK(!pq_clear(&q));
+	CHECK(pq_insert(&q, 6, 2, 1)); /* grows again */
+	pq_set_shuffle(&q, false, 0, SIZE_MAX);
+	CHECK(order_is(&q, (size_t[]){cur, 6, 7}, 3));
+	pq_free(&q);
+	pq_init(&q, 0, 0);
+	CHECK(!pq_clear(&q));
+	pq_free(&q);
+}
+
 static void test_pq_remove_shuffled_then_off(void) {
 	playqueue_t q;
 	pq_init(&q, 6, 0);
@@ -520,6 +538,7 @@ void run_playqueue_tests(void) {
 	RUN(test_pq_move_unshuffled);
 	RUN(test_pq_move_shuffled_keeps_list);
 	RUN(test_pq_remove);
+	RUN(test_pq_clear);
 	RUN(test_pq_remove_shuffled_then_off);
 	RUN(test_pq_unshuffled_move_survives_shuffle_cycle);
 	RUN(test_pq_edits_queue_of_one);

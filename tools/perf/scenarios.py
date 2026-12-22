@@ -313,7 +313,8 @@ def build_session(settings: Dict[str, str]) -> str:
         "#@ page 2 Up next",
         "sdrag 240 560 240 300 450",
         "sleep 500",
-        "sflick 240 220 240 660 200",
+        # Down on its header, as the list scrolls up to the tracks played.
+        "sflick 200 60 200 500 200",
         "sleep 750",
         "#@ page 2 PLAYING FROM",
         # Open Track Info from format badge (top right, x=424, y=32), then dismiss by tapping scrim.

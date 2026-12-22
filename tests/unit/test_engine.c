@@ -3482,6 +3482,25 @@ static void test_engine_remove_next_gapless(void) {
 	edit_next_gapless(CMD_REMOVE, 1, 0, want, 2);
 }
 
+/* Cleared while A plays: A plays to its end, and the queue ends there. */
+static void test_engine_clear_plays_on(void) {
+	ctx_t c;
+	ctx_init(&c, NULL);
+	ref_t b = load_ref(FIX "album_2.flac");
+	const char *paths[] = {FIX "album_1.flac", FIX "album_2.flac", FIX "album_3.flac"};
+	output_capture_set_gate(c.out, 4096);
+	CHECK(play(&c, paths, 3, 1));
+	CHECK(output_capture_wait_blocked(c.out, 2000));
+	CHECK(cmd_at(&c, CMD_CLEAR, 0, 0));
+	output_capture_release(c.out);
+	CHECK(wait_for(&c, EV_QUEUE_END, 5000, NULL));
+	drain(&c);
+	CHECK(c.queue_seq == 2 && c.ntracks == 1 && c.tracks[0] == 1 && c.count[EV_ERROR] == 0);
+	CHECK(captured(&c) == (size_t)b.frames && range_equals(&c, 0, &b, 0, b.frames));
+	free(b.pcm);
+	ctx_free(&c);
+}
+
 /* Removing the current position is refused, and still answered. */
 static void test_engine_remove_current_refused(void) {
 	ctx_t c;
@@ -7500,6 +7519,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_jump_plays);
 	RUN(test_engine_move_next_gapless);
 	RUN(test_engine_remove_next_gapless);
+	RUN(test_engine_clear_plays_on);
 	RUN(test_engine_remove_current_refused);
 	RUN(test_engine_queue_copy_matches_paused);
 	RUN(test_engine_edits_race_track_changes);

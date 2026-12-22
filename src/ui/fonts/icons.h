@@ -88,6 +88,7 @@
 #define ICON_SUN "\xEE\x91\xB2" /* U+E472 */
 #define ICON_TIDAL_LOGO "\xEF\xA3\xA0" /* U+F8E0 */
 #define ICON_TIMER "\xEE\x92\x92" /* U+E492 */
+#define ICON_TRASH "\xEE\x92\xA6" /* U+E4A6 */
 #define ICON_USB "\xEE\xA5\x96" /* U+E956 */
 #define ICON_VINYL_RECORD "\xEE\xB2\xAC" /* U+ECAC */
 #define ICON_WAVEFORM "\xEE\xA0\x82" /* U+E802 */

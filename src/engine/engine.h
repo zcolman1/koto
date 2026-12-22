@@ -50,6 +50,8 @@ typedef enum { ENGINE_STOPPED, ENGINE_PLAYING, ENGINE_PAUSED } engine_state_t;
  *            whatever then follows it, gaplessly.
  *   CMD_REMOVE pos (pq_remove): refused for the current position, and out of
  *            range.
+ *   CMD_CLEAR (pq_clear): every entry but the current one goes; the track
+ *            playing plays on.
  *   CMD_INSERT paths (n of them, copied: the caller's are only read in
  *            engine_cmd), pq_insert: they join the track list, numbered
  *            from `to`, which must be the number of tracks given so far
@@ -156,7 +158,7 @@ typedef enum { ENGINE_STOPPED, ENGINE_PLAYING, ENGINE_PAUSED } engine_state_t;
  * output is not bit-perfect during the fade. */
 typedef enum { CMD_PAUSE, CMD_RESUME, CMD_TOGGLE, CMD_NEXT, CMD_PREV, CMD_SEEK, CMD_STOP,
 			   CMD_SET_SHUFFLE, CMD_SET_REPEAT, CMD_POSITION_EVENTS,
-			   CMD_JUMP, CMD_MOVE, CMD_REMOVE, CMD_INSERT, CMD_RELEASE, CMD_REOPEN, CMD_SET_DOP,
+			   CMD_JUMP, CMD_MOVE, CMD_REMOVE, CMD_CLEAR, CMD_INSERT, CMD_RELEASE, CMD_REOPEN, CMD_SET_DOP,
 			   CMD_REPATH, CMD_SET_CROSSFADE /* last */ } engine_cmd_type_t;
 typedef struct { engine_cmd_type_t type; uint64_t ms; int value; size_t pos, to;
 				 const char *const *paths; size_t n; /* CMD_INSERT, CMD_REPATH */ } engine_cmd_t;
@@ -217,7 +219,7 @@ typedef struct { engine_cmd_type_t type; uint64_t ms; int value; size_t pos, to;
  *                or a refused format ended that track, or nothing more
  *                would open.
  *   EV_QUEUE     after every engine_play, engine_restore, CMD_SET_SHUFFLE,
- *                CMD_MOVE, CMD_REMOVE and CMD_INSERT handled (refused ones too); seq
+ *                CMD_MOVE, CMD_REMOVE, CMD_CLEAR and CMD_INSERT handled (refused ones too); seq
  *                counts them since engine_create (the first is 1). It follows
  *                the request's other events (a play's EV_STATE, a restore's
  *                EV_TRACK and EV_STATE PAUSED, errors), and an edit's is

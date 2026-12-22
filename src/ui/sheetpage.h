@@ -55,6 +55,8 @@ void sheetpage_now(const char *title, const char *artist, const char *cover_key,
 void sheetpage_play(bool playing); /* the strip's play button alone */
 void sheetpage_art_ready(void);
 void sheetpage_background(const lv_image_dsc_t *gradient);
+/* The tint's colour (0xRRGGBB, as shown) at screen y behind a row's cover, for its corners; 0 without a tint. */
+uint32_t sheetpage_rgb(const sheetpage_t *, int32_t y);
 /* Top corner radius while Now Playing's layer rises or falls with a sheet open (0 at rest). */
 void sheetpage_set_radius(int32_t r);
 /* Screen y where a sliding shown sheet page begins covering Now Playing whole, or -1. */

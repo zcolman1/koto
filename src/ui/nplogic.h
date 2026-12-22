@@ -76,6 +76,11 @@ const char *np_queue_last_text(int repeat, bool station);
 void np_chapters_line(char *out, size_t cap, size_t chapters, uint64_t total_ms);
 /* While row `from` is lifted over drop slot `to`: the queue position row i shows. */
 size_t np_drag_map(size_t i, size_t from, size_t to);
+/* The Queue's rows are the queue without the playing track (cur, SIZE_MAX for none): row i's position, and where
+ * CMD_MOVE puts row `from`'s track to have it at row `to`. Between the last played and the first to come it is one
+ * to come. */
+size_t np_queue_pos(size_t row, size_t cur);
+size_t np_queue_drop(size_t from, size_t to, size_t cur);
 size_t np_drop_slot(int32_t content_y, int32_t row_h, size_t n); /* clamped to n - 1 */
 /* 0 outside the 80 px bands at each edge, growing linearly to +-24 px per 16 ms tick at the
  * very edge: negative at the top, positive at the bottom. */

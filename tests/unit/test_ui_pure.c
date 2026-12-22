@@ -1775,6 +1775,28 @@ static void test_np_drag_map(void) {
 	}
 }
 
+/* Every drag among the rows (the queue without the playing track) puts the track at the row it was dropped at. */
+static void test_np_queue_rows(void) {
+	enum { N = 6 };
+	for (size_t cur = 0; cur <= N; cur++) {
+		size_t at = cur == N ? SIZE_MAX : cur, rows = cur == N ? N : N - 1;
+		for (size_t from = 0; from < rows; from++)
+			for (size_t to = 0; to < rows; to++) {
+				if (from == to) continue;
+				playqueue_t q;
+				pq_init(&q, N, cur == N ? 0 : cur);
+				size_t track = q.order[np_queue_pos(from, at)], playing = pq_current(&q);
+				CHECK(pq_move(&q, np_queue_pos(from, at), np_queue_drop(from, to, at)));
+				size_t now = cur == N ? SIZE_MAX : q.pos;
+				CHECK(cur == N || pq_current(&q) == playing);
+				CHECK(q.order[np_queue_pos(to, now)] == track);
+				pq_free(&q);
+			}
+	}
+	/* Dropped between the last played and the first to come, it is to come. */
+	CHECK(np_queue_drop(4, 2, 2) == 3 && np_queue_drop(0, 1, 2) == 2);
+}
+
 static void test_np_drop_slot_and_autoscroll(void) {
 	CHECK(np_drop_slot(-5, 100, 6) == 0);
 	CHECK(np_drop_slot(250, 100, 6) == 2);
@@ -2123,6 +2145,7 @@ void run_ui_pure_tests(void) {
 	RUN(test_cp_log_slider);
 	RUN(test_sheet_typed);
 	RUN(test_np_drag_map);
+	RUN(test_np_queue_rows);
 	RUN(test_np_drop_slot_and_autoscroll);
 	RUN(test_pagebg_parse);
 	RUN(test_pagebg_paint);
