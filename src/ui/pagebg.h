@@ -70,6 +70,19 @@ void pagebg_prepare(const char *cover_key, uint32_t dominant, int fade_y);
  * Always the header's reach, scrolling with the list; a Plain look has Gradient's under it. Without the thumbnail, the
  * look alone. */
 void pagebg_prepare_poster(const char *cover_key, uint32_t dominant, int fade_y, int title_y);
+/* The wall: a poster made of several covers in place of one, PAGEBG_WALL_SIDE to a row, each at its 160 px thumbnail's own
+ * size: the middle row whole, the top one cut by the screen's edge and the last fading under the page's name. It is shaded a little toward the page's colour behind the bars, and what it fades into
+ * is the look of the wall itself. */
+#define PAGEBG_WALL_SIDE 3
+#define PAGEBG_WALL (PAGEBG_WALL_SIDE * PAGEBG_WALL_SIDE)
+typedef struct {
+	char cover[PAGEBG_WALL][17]; /* the cover keys, the first n */
+	uint8_t n;
+	uint16_t in; /* bit k: cover k's thumbnail can be read; another's tiles are left flat until it can */
+} pagebg_wall_t;
+/* The cover (of n) that a cell of the wall shows, row by row: in order from the middle row's first cell, then the last row
+ * and the top one, and again from the first where there are fewer than cells, never beside or under itself when there are two or more. */
+size_t pagebg_wall_cell(size_t cell, size_t n);
 /* A press's build is under way, or done and not yet taken by a page. */
 bool pagebg_preparing(void);
 /* For tests: one slice of the press's build, without its refresh's pointer check (false when nothing is left). */
@@ -114,6 +127,9 @@ bool pagebg_view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant
 bool pagebg_view_bind_playlist(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll);
 bool pagebg_view_bind_poster(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int title_y,
 	int32_t scroll);
+/* The wall's (one cover alone: its poster, shaded the same), gone into the look below by row end_y; the look is the playlist pages'. */
+bool pagebg_view_bind_wall(pagebg_view_t *v, const pagebg_wall_t *wall, uint32_t dominant, int fade_y, int title_y,
+	int end_y, int32_t scroll);
 /* The ink that reads over screen rows y0..y1 of a poster as it is scrolled now, at one of the places the bars have text
  * (was: the ink there so far, kept in a close call); INK_PAGE for any other view. The status bar's the view sets
  * itself. */

@@ -15,6 +15,7 @@
 #include "src/ui/scr_album.h"
 #include "src/ui/scr_albums.h"
 #include "src/ui/scr_history.h"
+#include "src/ui/scr_playlist.h"
 #include "src/ui/scr_search.h"
 #include "src/ui/sheet.h"
 #include "src/ui/theme.h"
@@ -89,6 +90,7 @@ static void on_heart(lv_event_t *e) {
 		[FAV_TRACKS] = {.kind = SHEET_ROW_VALUE, .text = tr("Favourite tracks"), .dim = fav_tracks() == 0},
 	};
 	sheet_open_rows(tr("Favourites"), rows, 2, on_fav_sheet, NULL);
+	playlist_favourites_prepare();
 }
 
 enum { SH_FAV_ALBUMS, SH_FAV_TRACKS, SH_ALBUMS, SH_TRACKS };

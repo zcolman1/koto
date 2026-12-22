@@ -666,7 +666,7 @@ def check_play_album_gapless(rig):
 def check_shuffle_start(rig):
     """Shuffle starts on a song picked at random (Liked: 3 playable of 4), not always on the list's first."""
     out, _ = rig.play("shuffle_start", [*PAGE, *listed("liked"), "splistopen liked Liked Songs", "wait 800",
-                                        *["tapon Shuffle", "wait 300"] * 14], settings="ui.np_on_play=0\n", paced=True)
+                                        *[f"tapon {glyph('shuffle')}", "wait 300"] * 14], settings="ui.np_on_play=0\n", paced=True)
     starts = re.findall(r"^play: (\d+) files from (\d+)$", out, re.M)
     assert len(starts) == 14 and {n for n, _ in starts} == {"3"}, f"shuffle: the plays {starts}\n{out}"
     assert len({at for _, at in starts}) > 1, f"shuffle: always starts on song {starts[0][1]}\n{out}"

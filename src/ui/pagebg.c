@@ -26,6 +26,13 @@ enum { THUMB = 160, BAND = 24, HOLD_PARTS = 4 };
 
 /* The poster's rows: the whole cover down to POSTER_LEAD above the title, gone by POSTER_END. */
 enum { POSTER_SRC = 400, POSTER_BAND = 12, POSTER_LEAD = 84, POSTER_END = 476 };
+/* The wall's shade behind the bars: this much of the page's colour (of 1024) down to WALL_SHADE_FROM, gone by
+ * WALL_SHADE_END. Its covers meet there, and are small enough for a title or a face to lie right behind Back. */
+enum { WALL_SHADE = 640, WALL_SHADE_FROM = 60, WALL_SHADE_END = 190 };
+/* The wall starts this far above the screen, so no edge between two rows of covers runs along the bars' text or the
+ * page's name: they are at rows 60 (between the status bar and Back) and 220, and its foot, 380, is faded away. */
+enum { WALL_UP = 100 };
+_Static_assert(PAGEBG_WALL_SIDE * THUMB == PAGEBG_W && PAGEBG_WALL <= 16, "the wall's tiles are thumbnails as they are");
 /* What the bars' text stands on, for its ink: how much of the cover (of 255) is bright right where the text is, by
  * bands of INK_BAND rows; a pixel counts in full from INK_WHITE, not at all to INK_BLACK and in part between, where
  * either ink reads. Dark text where most is bright and light where most is not, kept within INK_KEEP of half. Not the
@@ -280,7 +287,15 @@ typedef struct {
 	int fade_y, warmth;
 	appearance_t a;
 	int poster; /* a poster: the row its title starts at; 0 none */
+	int end;    /* a poster: the row it is gone by, POSTER_END at most */
+	bool shade; /* a poster: shaded behind the bars (WALL_SHADE) */
+	pagebg_wall_t wall; /* a poster of several covers (n 0: of key's alone), key the first that is in */
 } params_t;
+
+/* The side of the square a poster is scaled from. */
+static int poster_src(const params_t *p) {
+	return p->wall.n ? PAGEBG_W : POSTER_SRC;
+}
 
 /* A build's phases: the thumbnail copied (a press may wait for it); the small image's planes, a part a slice (or the
  * colour's rows, made at once); held, in HOLD_PARTS; the rows, BAND a slice (a colour's all at once); the tint for text
@@ -328,7 +343,8 @@ static pagebg_thumb_t thumb_get(const char *key, int size, uint16_t *px, bool no
 
 pagebg_thumb_t (*pagebg_thumb_fn)(const char *key, int size, uint16_t *px, bool now) = thumb_get;
 
-static void params_now(params_t *p, bool playlist, const char *key, uint32_t dominant, int fade_y, int poster) {
+static void params_now(params_t *p, bool playlist, const char *key, uint32_t dominant, int fade_y, int poster, int end,
+	bool shade, const pagebg_wall_t *wall) {
 	memset(p, 0, sizeof *p);
 	snprintf(p->key, sizeof p->key, "%s", key);
 	p->dominant = dominant;
@@ -336,6 +352,14 @@ static void params_now(params_t *p, bool playlist, const char *key, uint32_t dom
 	p->reach = playlist ? pagebg_playlist_reach() : pagebg_reach();
 	p->poster = poster;
 	if (poster) {
+		p->end = end < POSTER_END ? end : POSTER_END;
+		if (wall && p->end > PAGEBG_W - WALL_UP) p->end = PAGEBG_W - WALL_UP;
+		p->shade = shade;
+		if (wall) {
+			p->wall.n = wall->n;
+			p->wall.in = wall->in;
+			for (int k = 0; k < wall->n; k++) snprintf(p->wall.cover[k], sizeof p->wall.cover[k], "%s", wall->cover[k]);
+		}
 		p->reach = PAGEBG_REACH_HEADER;
 		if (p->bg == NP_BG_PLAIN) p->bg = NP_BG_GRADIENT;
 		if (!dominant) p->dominant = 0x303030;
@@ -347,7 +371,9 @@ static void params_now(params_t *p, bool playlist, const char *key, uint32_t dom
 
 static bool same_params(const params_t *a, const params_t *b) {
 	return a->dominant == b->dominant && a->bg == b->bg && a->reach == b->reach && a->fade_y == b->fade_y &&
-		a->warmth == b->warmth && a->a == b->a && a->poster == b->poster && strcmp(a->key, b->key) == 0;
+		a->warmth == b->warmth && a->a == b->a && a->poster == b->poster && a->end == b->end &&
+		a->shade == b->shade && strcmp(a->key, b->key) == 0 &&
+		memcmp(&a->wall, &b->wall, sizeof a->wall) == 0; /* params_now cleared both whole */
 }
 
 /* The rows the mean and the brightest are of: from under the status bar to the header's fade, or to the bottom. */
@@ -396,6 +422,8 @@ static void slot_free(slot_t *s) {
 }
 
 static void slot_begin(slot_t *s, const params_t *p) {
+	free(s->big); /* a build dropped half way: another poster's may be larger */
+	s->big = NULL;
 	s->p = *p;
 	s->live = true;
 	s->made = s->thumb_ok = s->big_ok = false;
@@ -409,13 +437,54 @@ static bool slot_alloc(slot_t *s) {
 	if (!s->px) s->px = malloc((size_t)PAGEBG_W * PAGEBG_H * sizeof *s->px);
 	if (!s->thumb) s->thumb = malloc((size_t)THUMB * THUMB * sizeof *s->thumb);
 	if (!s->paint) s->paint = malloc(sizeof *s->paint);
-	if (s->p.poster && !s->big) s->big = malloc((size_t)POSTER_SRC * POSTER_SRC * sizeof *s->big);
+	size_t side = (size_t)poster_src(&s->p);
+	if (s->p.poster && !s->big) s->big = malloc(side * side * sizeof *s->big);
 	return s->px && s->thumb && s->paint && (!s->p.poster || s->big);
+}
+
+size_t pagebg_wall_cell(size_t cell, size_t n) {
+	if (!n) return 0;
+	/* A row's length of covers would stand in columns: each row starts one further on. */
+	size_t shift = n == PAGEBG_WALL_SIDE, middle = PAGEBG_WALL_SIDE + shift; /* the middle row's first, for cover 0 */
+	return (cell + shift * (cell / PAGEBG_WALL_SIDE) + n - middle % n) % n;
+}
+
+/* The wall's tiles into the slot, read now (no press begins one), and its look's thumbnail from the whole of it: a
+ * pixel in three each way, for a look that blurs them anyway. */
+static void wall_copy(slot_t *s) {
+	const pagebg_wall_t *w = &s->p.wall;
+	uint16_t flat = to565(style_rgb(ROLE_SURFACE));
+	uint64_t t0 = now_us();
+	for (size_t k = 0; k < w->n; k++) {
+		/* s->thumb holds the tile meanwhile. */
+		bool in = w->in >> k & 1 && pagebg_thumb_fn(w->cover[k], THUMB, s->thumb, true) == PAGEBG_THUMB_IN;
+		s->big_ok |= in;
+		for (size_t c = 0; c < PAGEBG_WALL; c++) {
+			if (pagebg_wall_cell(c, w->n) != k) continue;
+			uint16_t *to = s->big + (c / PAGEBG_WALL_SIDE * PAGEBG_W + c % PAGEBG_WALL_SIDE) * THUMB;
+			for (int y = 0; y < THUMB; y++, to += PAGEBG_W) {
+				if (in) memcpy(to, s->thumb + y * THUMB, THUMB * sizeof *to);
+				else
+					for (int x = 0; x < THUMB; x++) to[x] = flat;
+			}
+		}
+	}
+	if (s->big_ok && cover_look(s->p.bg)) {
+		for (int y = 0; y < THUMB; y++)
+			for (int x = 0; x < THUMB; x++)
+				s->thumb[y * THUMB + x] = s->big[(y * PAGEBG_WALL_SIDE + 1) * PAGEBG_W + x * PAGEBG_WALL_SIDE + 1];
+		s->thumb_ok = true;
+	}
+	printf("pagebg: wall of %d covers in %.1f ms\n", w->n, (double)(now_us() - t0) / 1000);
 }
 
 /* The cover's thumbnail into the slot: false while a press waits for it. At a show (now), one not in yet is read now. */
 static bool slot_copy(slot_t *s, bool now) {
 	s->thumb_ok = false;
+	if (s->p.wall.n) {
+		wall_copy(s);
+		return true;
+	}
 	if (s->p.poster && s->p.key[0] && !s->big_ok) {
 		pagebg_thumb_t big = pagebg_thumb_fn(s->p.key, POSTER_SRC, s->big, false);
 		if (big == PAGEBG_THUMB_COMING) {
@@ -445,45 +514,55 @@ static uint32_t ease(int32_t t) {
 	return (uint32_t)((int64_t)t * t * (3072 - 2 * t) >> 20);
 }
 
-/* Rows y0..y1 of the cover scaled to PAGEBG_W, as it is but for its fade from row fade0 over what px holds: bilinear,
- * dithered last. */
-static void poster_rows(uint16_t *px, const uint16_t *src, int y0, int y1, int fade0, const backdrop_finish_t *fin) {
+/* Rows y0..y1 of the cover (side px square) scaled to PAGEBG_W and starting up rows above the screen, as it is but for its
+ * fade from row fade0 to end over what px holds, and a wall's shade above: bilinear, dithered last. */
+static void poster_rows(uint16_t *px, const uint16_t *src, int side, int up, int y0, int y1, int fade0, int end, bool shade,
+	const backdrop_finish_t *fin) {
 	/* Every row's thresholds have the same mean (to 3/32 of a level), which a 4 x 4 Bayer's do not: on a fade down the
 	 * page those make rows lighter than the ones above them, lines across a plain cover. */
 	static const uint8_t across[8] = {0, 4, 2, 6, 1, 5, 3, 7}, down[4] = {0, 2, 1, 3};
 	static uint16_t cx[PAGEBG_W];
 	static uint8_t cf[PAGEBG_W];
-	if (!cx[PAGEBG_W - 1])
+	static int c_side; /* the one they are of */
+	if (c_side != side) {
+		c_side = side;
 		for (int x = 0; x < PAGEBG_W; x++) {
-			int32_t u = (2 * x + 1) * POSTER_SRC * 128 / PAGEBG_W - 128;
+			int32_t u = (2 * x + 1) * side * 128 / PAGEBG_W - 128;
 			if (u < 0) u = 0;
 			cx[x] = (uint16_t)(u >> 8);
 			cf[x] = (uint8_t)(u & 255);
 		}
+	}
 	for (int y = y0; y < y1; y++) {
-		int32_t v = (2 * y + 1) * POSTER_SRC * 128 / PAGEBG_W - 128;
+		int32_t v = (2 * (y + up) + 1) * side * 128 / PAGEBG_W - 128;
 		if (v < 0) v = 0;
 		int32_t sy = v >> 8, fy = v & 255;
-		const uint16_t *r0 = src + (size_t)sy * POSTER_SRC, *r1 = sy + 1 < POSTER_SRC ? r0 + POSTER_SRC : r0;
-		uint32_t a = 1024 - ease((y - fade0) * 1024 / (POSTER_END - fade0)), under = 1024 - a;
+		const uint16_t *r0 = src + (size_t)sy * side, *r1 = sy + 1 < side ? r0 + side : r0;
+		uint32_t a = 1024 - ease((y - fade0) * 1024 / (end - fade0)), under = 1024 - a;
+		uint32_t dim = shade ? WALL_SHADE * (1024 - ease((y - WALL_SHADE_FROM) * 1024 / (WALL_SHADE_END - WALL_SHADE_FROM))) >> 10 : 0;
+		a = a * (1024 - dim) >> 10;
 		uint32_t mul[3]; /* levels x 2^18, through the night tint */
-		for (int k = 0; k < 3; k++) mul[k] = a * fin->scale[k] >> 12;
-		static int32_t lr[POSTER_SRC + 1], lg[POSTER_SRC + 1], lb[POSTER_SRC + 1];
-		for (int x = 0; x < POSTER_SRC; x++) {
+		int32_t add[3];  /* the shade's: fin->to is levels x 2^6 */
+		for (int k = 0; k < 3; k++) {
+			mul[k] = a * fin->scale[k] >> 12;
+			add[k] = (int32_t)((uint64_t)(fin->to[k] * dim << 2) * fin->scale[k] >> 12);
+		}
+		static int32_t lr[PAGEBG_W + 1], lg[PAGEBG_W + 1], lb[PAGEBG_W + 1];
+		for (int x = 0; x < side; x++) {
 			uint32_t p = r0[x], q = r1[x];
 			lr[x] = (int32_t)(((p >> 11) * (uint32_t)(256 - fy) + (q >> 11) * (uint32_t)fy) * mul[0]);
 			lg[x] = (int32_t)(((p >> 5 & 63) * (uint32_t)(256 - fy) + (q >> 5 & 63) * (uint32_t)fy) * mul[1]);
 			lb[x] = (int32_t)(((p & 31) * (uint32_t)(256 - fy) + (q & 31) * (uint32_t)fy) * mul[2]);
 		}
-		lr[POSTER_SRC] = lr[POSTER_SRC - 1];
-		lg[POSTER_SRC] = lg[POSTER_SRC - 1];
-		lb[POSTER_SRC] = lb[POSTER_SRC - 1];
+		lr[side] = lr[side - 1];
+		lg[side] = lg[side - 1];
+		lb[side] = lb[side - 1];
 		uint16_t *d = px + (size_t)y * PAGEBG_W;
 		for (int x = 0; x < PAGEBG_W; x++) {
 			int32_t i = cx[x], f = cf[x], dz = (2 * (4 * across[(x + 3 * y) & 7] + down[y & 3]) + 1) << 12;
-			int32_t r = lr[i] + ((lr[i + 1] - lr[i]) >> 8) * f + dz;
-			int32_t g = lg[i] + ((lg[i + 1] - lg[i]) >> 8) * f + dz;
-			int32_t b = lb[i] + ((lb[i + 1] - lb[i]) >> 8) * f + dz;
+			int32_t r = lr[i] + ((lr[i + 1] - lr[i]) >> 8) * f + dz + add[0];
+			int32_t g = lg[i] + ((lg[i + 1] - lg[i]) >> 8) * f + dz + add[1];
+			int32_t b = lb[i] + ((lb[i + 1] - lb[i]) >> 8) * f + dz + add[2];
 			if (under) {
 				uint32_t u = d[x];
 				r += (int32_t)((u >> 11) * under << 8);
@@ -549,7 +628,7 @@ static bool slot_step(slot_t *s, bool now) {
 			rows = PAGEBG_H - y < 4 * BAND ? PAGEBG_H - y : 4 * BAND;
 		if (p->cover) paint_rows(p, s->px, y, rows);
 		else backdrop_upscale_flat(&p->small, p->sh, s->px, PAGEBG_H, y, rows, &p->fin);
-		int top = s->big_ok ? POSTER_END : KIT_STATUS_H; /* text over a poster has the page's own colours: no tint to measure for */
+		int top = s->big_ok ? s->p.end : KIT_STATUS_H; /* text over a poster has the page's own colours: no tint to measure for */
 		int y0 = y > top ? y : top, y1 = measure_end_row(s);
 		if (y1 > y + rows) y1 = y + rows;
 		if (y1 > y0) (p->cover ? measure_rows : measure_flat_rows)(s->px, y0, y1, &s->m);
@@ -565,10 +644,10 @@ static bool slot_step(slot_t *s, bool now) {
 		return true;
 	}
 	case PH_POSTER: {
-		int y = s->part, y1 = y + POSTER_BAND < POSTER_END ? y + POSTER_BAND : POSTER_END;
-		poster_rows(s->px, s->big, y, y1, s->p.poster - POSTER_LEAD, &p->fin);
+		int y = s->part, y1 = y + POSTER_BAND < s->p.end ? y + POSTER_BAND : s->p.end;
+		poster_rows(s->px, s->big, poster_src(&s->p), s->p.wall.n ? WALL_UP : 0, y, y1, s->p.poster - POSTER_LEAD, s->p.end, s->p.shade, &p->fin);
 		s->part = y1;
-		if (y1 < POSTER_END) return true;
+		if (y1 < s->p.end) return true;
 		poster_bright(s);
 		free(s->big);
 		s->big = NULL;
@@ -707,7 +786,7 @@ static void prepare(const char *cover_key, uint32_t dominant, int fade_y, int po
 	if (!cover_key || !cover_key[0] || strlen(cover_key) >= sizeof prep->p.key) return;
 	if (!poster && !cover_look(pagebg_bg())) return;
 	params_t p;
-	params_now(&p, false, cover_key, dominant, fade_y, poster);
+	params_now(&p, false, cover_key, dominant, fade_y, poster, POSTER_END, false, NULL);
 	prep_indev = lv_indev_active();
 	if (prep_indev) {
 		if (prep) queue_check(); /* an earlier press's, not taken */
@@ -909,14 +988,15 @@ static void view_drop(pagebg_view_t *v, bool bars) {
 	if (was) minibar_set_page_behind(NULL);
 }
 
-static bool view_bind(pagebg_view_t *v, bool playlist, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll, int poster) {
+static bool view_bind(pagebg_view_t *v, bool playlist, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll,
+	int poster, int end, bool shade, const pagebg_wall_t *wall) {
 	/* A key too long to keep would never match the one kept: none (a thumbnail's key is 16 characters). */
 	if (!cover_key || strlen(cover_key) >= sizeof slots[0].p.key) cover_key = "";
 	v->fade_y = fade_y;
 	v->scroll = scroll;
 	if (!cover_key[0]) poster = 0;
 	params_t p;
-	params_now(&p, playlist, cover_key, dominant, fade_y, poster);
+	params_now(&p, playlist, cover_key, dominant, fade_y, poster, end, shade, wall);
 	v->reach = p.reach;
 	v->will = poster || will_paint(p.bg, cover_key, dominant);
 	if (!v->will) {
@@ -963,16 +1043,26 @@ static bool view_bind(pagebg_view_t *v, bool playlist, const char *cover_key, ui
 }
 
 bool pagebg_view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll) {
-	return view_bind(v, false, cover_key, dominant, fade_y, scroll, 0);
+	return view_bind(v, false, cover_key, dominant, fade_y, scroll, 0, 0, false, NULL);
 }
 
 bool pagebg_view_bind_playlist(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll) {
-	return view_bind(v, true, cover_key, dominant, fade_y, scroll, 0);
+	return view_bind(v, true, cover_key, dominant, fade_y, scroll, 0, 0, false, NULL);
 }
 
 bool pagebg_view_bind_poster(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int title_y,
 	int32_t scroll) {
-	return view_bind(v, false, cover_key, dominant, fade_y, scroll, title_y);
+	return view_bind(v, false, cover_key, dominant, fade_y, scroll, title_y, POSTER_END, false, NULL);
+}
+
+bool pagebg_view_bind_wall(pagebg_view_t *v, const pagebg_wall_t *wall, uint32_t dominant, int fade_y, int title_y,
+	int end_y, int32_t scroll) {
+	const char *first = "";
+	for (int k = wall->n; k-- > 0;)
+		if (wall->in >> k & 1) first = wall->cover[k];
+	/* No cover to show yet: a plain page, not the colour's look with nothing over it. */
+	return view_bind(v, true, first, first[0] ? dominant : 0, fade_y, scroll, title_y, end_y, true,
+		wall->n > 1 ? wall : NULL);
 }
 
 void pagebg_view_scroll(pagebg_view_t *v, int32_t scroll) {

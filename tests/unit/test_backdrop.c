@@ -15,6 +15,7 @@
 #include "src/ui/palette.h"
 #include "src/ui/statusbar.h"
 #include "src/ui/style.h"
+#include "src/ui/wallhdr.h"
 #include "test.h"
 
 #define SW 48
@@ -1449,6 +1450,79 @@ static void test_pagebg_poster(void) {
 	pagebg_thumb_fn = saved;
 }
 
+/* Each cover one grey of its own (its key's first letter, 'a' the darkest), at the wall's tile size only. */
+static pagebg_thumb_t wall_cover(const char *key, int size, uint16_t *px, bool now) {
+	(void)now;
+	CHECK(size == 160);
+	for (int i = 0; i < size * size; i++) px[i] = (uint16_t)((key[0] - 'a' + 1) * 0x0841);
+	return PAGEBG_THUMB_IN;
+}
+
+/* However many covers there are, all of them are on the wall (up to its cells) and none lies beside or under itself. */
+static void test_pagebg_wall_cells(void) {
+	CHECK(pagebg_wall_cell(4, 1) == 0 && pagebg_wall_cell(4, 0) == 0);
+	CHECK(pagebg_wall_cell(3, 9) == 0 && pagebg_wall_cell(8, 9) == 5 && pagebg_wall_cell(0, 9) == 6);
+	for (size_t n = 2; n <= PAGEBG_WALL; n++) {
+		unsigned seen = 0;
+		CHECK(pagebg_wall_cell(PAGEBG_WALL_SIDE, n) == 0); /* the newest leads the row that shows whole */
+		for (size_t c = 0; c < PAGEBG_WALL; c++) {
+			size_t k = pagebg_wall_cell(c, n);
+			CHECK(k < n);
+			seen |= 1u << k;
+			if (c % PAGEBG_WALL_SIDE) CHECK(pagebg_wall_cell(c - 1, n) != k);
+			if (c >= PAGEBG_WALL_SIDE) CHECK(pagebg_wall_cell(c - PAGEBG_WALL_SIDE, n) != k);
+		}
+		CHECK(seen == (1u << n) - 1);
+	}
+}
+
+/* The wall shows each cover's pixels as they are between the shade behind the bars and the title's fade; a cover not in
+ * yet is a flat tile, and comes in with another build; with none in the page is plain. */
+static void test_pagebg_wall(void) {
+	view_setup();
+	pagebg_thumb_t (*saved)(const char *, int, uint16_t *, bool) = pagebg_thumb_fn;
+	pagebg_thumb_fn = wall_cover;
+	prefs_set("ui.pages", "blur");
+	static pagebg_view_t v;
+	lv_obj_t *root = lv_obj_create(lv_screen_active());
+	pagebg_view_create(&v, root);
+	appearance_t was = style_appearance();
+	style_set_appearance(APPEARANCE_DARK);
+	pagebg_wall_t w = {.n = PAGEBG_WALL};
+	for (int k = 0; k < PAGEBG_WALL; k++) memset(w.cover[k], 'a' + k, 16);
+	CHECK(!pagebg_view_bind_wall(&v, &w, 0x808080, 506, 323, 396, 0) && !v.px);
+	w.in = (1u << PAGEBG_WALL) - 1 - (1u << 1);
+	CHECK(pagebg_view_bind_wall(&v, &w, 0x808080, 506, 323, 396, 0) && v.px);
+	if (v.px) {
+		const uint16_t *row = v.px + 200 * PAGEBG_W;
+		uint16_t flat = row[240];
+		CHECK(row[0] == 0x0841 && row[159] == 0x0841 && row[320] == 3 * 0x0841 && row[479] == 3 * 0x0841);
+		CHECK(flat == row[160] && flat == row[319] && flat != 2 * 0x0841);
+		CHECK((v.px[70 * PAGEBG_W + 400] >> 5 & 63) < (row[400] >> 5 & 63)); /* the shade, toward black */
+		CHECK(v.px[219 * PAGEBG_W] == 0x0841 && v.px[220 * PAGEBG_W] == 4 * 0x0841); /* the edge, well above the name */
+		uint32_t serial = v.serial;
+		CHECK(pagebg_view_bind_wall(&v, &w, 0x808080, 506, 323, 396, 0) && v.serial == serial); /* the same: no build */
+		w.in |= 1u << 1;
+		CHECK(pagebg_view_bind_wall(&v, &w, 0x808080, 506, 323, 396, 0) && v.serial != serial);
+		CHECK(v.px[200 * PAGEBG_W + 240] == 2 * 0x0841);
+	}
+	style_set_appearance(was);
+	pagebg_view_hide(&v);
+	statusbar_set_page_bg(ROLE_BG);
+	lv_timer_handler();
+	CHECK(!pagebg_held());
+	lv_obj_delete(root);
+	pagebg_thumb_fn = saved;
+}
+
+static void test_wallhdr_color(void) {
+	const uint32_t covers[] = {0x161A17, 0x98AAB8, 0x4778B7, 0xC60137};
+	CHECK(wallhdr_color(covers, 4) == 0x4778B7); /* the first colour, past the greys */
+	CHECK(wallhdr_color(covers, 2) == 0x161A17);
+	const uint32_t unknown[] = {0, 0x98AAB8};
+	CHECK(wallhdr_color(unknown, 2) == 0x98AAB8 && wallhdr_color(unknown, 1) == 0 && wallhdr_color(NULL, 0) == 0);
+}
+
 /* backdrop_page_top matches the top rows of backdrop_page_kind bit-for-bit, and minibar_style_parse/name round-trips. */
 static void test_backdrop_page_top(void) {
 	enum { SZ = 64, ROWS = 84 };
@@ -1524,4 +1598,7 @@ void run_backdrop_tests(void) {
 	RUN(test_pagebg_two_views);
 	RUN(test_pagebg_poster);
 	RUN(test_pagebg_poster_ink_ends);
+	RUN(test_pagebg_wall_cells);
+	RUN(test_pagebg_wall);
+	RUN(test_wallhdr_color);
 }

@@ -30,6 +30,7 @@
 #include "src/ui/thumbs.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
+#include "src/ui/wallhdr.h"
 
 /* Items from sp_list stay valid only until the next ui_spotify_changed: no screen here keeps a pointer past the
  * call that got it (a bind or a tap asks again and copies what it needs). */
@@ -474,11 +475,12 @@ static void al_create(void) {
 typedef struct {
 	view_t v;
 	char key[KEY_CAP], cover[17], title[128];
-	pagehdr_t hdr;     /* the cover (a one-cover mosaic; Liked Songs' heart), the name and the hairline */
+	pagehdr_t hdr;     /* the cover (a one-cover mosaic), the name and the hairline */
 	lv_obj_t *meta, *play, *shuffle, *more;
 	lv_obj_t *portrait, *follow; /* an artist's round portrait, in the mosaic's place */
 	albumhdr_t ahdr;   /* an album's, in hdr's place: as the library's album page */
-	pagebg_view_t bg;  /* the backdrop, from the header's cover; none for Liked Songs, which shows a heart */
+	wallhdr_t wall;    /* Liked Songs', in hdr's place: as Favourites'. With no songs, or none with a cover, hdr and a heart */
+	pagebg_view_t bg;  /* the backdrop, from the header's cover, or the wall */
 	lib_album_t art;   /* the header's cover; no key: none */
 	bool saved, artist;
 	bool savable;      /* whether the album is saved is known: until then its button waits */
@@ -492,6 +494,7 @@ static tlist_t tls[2];
 #define FOLLOW_H 40 /* the Follow pill; its touch area reaches a button's height */
 #define FOLLOWING_OPA 51 /* 20 %: Following's fill, ROLE_TEXT over the page or its backdrop */
 #define SAVE_WAIT_OPA 102 /* 40 %: the save button before the account's albums are in */
+#define WALL_SCAN 64 /* liked songs looked at for the wall's covers */
 #define NUM_W 44                    /* an album's rows, as rows_make_numbered's: the number's column ... */
 #define NUM_TEXT_X (KIT_MARGIN + NUM_W) /* ... and the title after it */
 #define BAND_OPA 20 /* a section's band over a backdrop, as rows_bind_group_heading's */
@@ -921,6 +924,10 @@ static void tl_refresh_bg(tlist_t *t) {
 		tl_paint_save(t);
 		return;
 	}
+	if (t->wall.on) {
+		wallhdr_bind_bg(&t->wall, v->state == UI_SP_READY);
+		return;
+	}
 	bool playlist = !strncmp(own, "playlist:", 9);
 	bool over = (playlist ? pagebg_view_bind_playlist : pagebg_view_bind)(&t->bg, key, t->hdr.color, PAGEHDR_FADE_Y,
 		vlist_scroll_y(v->list));
@@ -940,6 +947,7 @@ static void tl_refresh_bg(tlist_t *t) {
 static void tl_scrolled(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
 	if (t->album) albumhdr_scrolled(&t->ahdr);
+	else if (t->wall.on) wallhdr_scrolled(&t->wall);
 	else pagebg_view_scroll(&t->bg, vlist_scroll_y(t->v.list));
 }
 
@@ -1007,6 +1015,39 @@ static void tl_bind_album(tlist_t *t, bool ready, const ui_sp_item_t *it, size_t
 	want_cover(t->art.cover); /* last: it may free the items */
 }
 
+/* Liked Songs' header: the covers of the songs liked last, across the top. While the songs are on their way it is there
+ * without them, for them to come into. */
+static void tl_bind_wall(tlist_t *t, bool ready, const ui_sp_item_t *it, size_t n) {
+	lib_album_t *covers = calloc(PAGEBG_WALL, sizeof *covers);
+	size_t k = 0;
+	uint64_t ms = 0;
+	char meta[160] = "";
+	for (size_t i = 0; ready && covers && i < n && i < WALL_SCAN && k < PAGEBG_WALL; i++) {
+		bool seen = !it[i].cover[0];
+		for (size_t j = 0; j < k && !seen; j++) seen = strcmp(covers[j].cover, it[i].cover) == 0;
+		if (!seen) covers[k++] = album_of(&it[i]);
+	}
+	for (size_t i = 0; ready && i < n; i++) ms += it[i].duration_ms;
+	bool on = !ready || k;
+	wallhdr_show(&t->wall, on);
+	set_shown(t->hdr.box, !on);
+	if (on) {
+		if (ready) {
+			char songs[64], length[64];
+			fmt_songs(songs, sizeof songs, n);
+			fmt_listen(length, sizeof length, ms);
+			snprintf(meta, sizeof meta, ms ? "%s \xc2\xb7 %s" : "%s", songs, length);
+		}
+		t->hdr.behind = 0; /* the rows lie on the page's own colour, below the wall */
+		wallhdr_set(&t->wall, t->title, meta, ready, t->v.svc == SVC_SPOTIFY);
+		wallhdr_covers(&t->wall, covers, k);
+		for (size_t j = 0; j < k; j++) want_cover(covers[j].cover); /* last: it may free the items */
+	} else {
+		vlist_set_header_h(t->v.list, PAGEHDR_H);
+	}
+	free(covers);
+}
+
 /* The header: which picture (Liked Songs' heart, else the list's own cover, else the first song's; tl_refresh_bg shows
  * it), the name, the count and the buttons. */
 static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
@@ -1038,7 +1079,14 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	if (t->cover[0] && (!t->artist || !a.cover[0])) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
 	lv_obj_set_flag(t->hdr.art, LV_OBJ_FLAG_HIDDEN, t->artist);
 	lv_obj_set_flag(t->portrait, LV_OBJ_FLAG_HIDDEN, !t->artist);
-	if (liked) a.cover[0] = '\0'; /* a heart */
+	if (liked) {
+		a.cover[0] = '\0'; /* a heart, where there is no wall */
+		tl_bind_wall(t, ready || st != UI_SP_LOADING, it, ready ? n : 0);
+		if (t->wall.on) {
+			t->art = a;
+			return;
+		}
+	}
 	t->art = a;
 	int y = pagehdr_set_name(&t->hdr, t->title, t->meta);
 	lv_obj_set_flag(t->meta, LV_OBJ_FLAG_HIDDEN, t->artist);
@@ -1060,6 +1108,7 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 /* The one of the two headers t's list has. */
 static void tl_pick_header(tlist_t *t) {
 	set_shown(t->hdr.box, !t->album);
+	wallhdr_show(&t->wall, false); /* Liked Songs' bind shows it */
 	if (t->album) return; /* albumhdr_set makes it */
 	if (t->ahdr.built) albumhdr_clear(&t->ahdr);
 	vlist_set_header_h(t->v.list, PAGEHDR_H);
@@ -1071,7 +1120,7 @@ static void tl_refresh(tlist_t *t) {
 	size_t n;
 	ui_sp_list_t st = read_list(t->key, &it, &n);
 	tl_bind_header(t, st, it, n);
-	t->v.top = t->album ? albumhdr_wait_y(&t->ahdr) : PAGEHDR_BUTTONS_Y - PAGEHDR_GAP; /* no buttons while there are no songs */
+	t->v.top = t->album ? albumhdr_wait_y(&t->ahdr) : t->wall.on ? wallhdr_wait_y() : PAGEHDR_BUTTONS_Y - PAGEHDR_GAP; /* no buttons while there are no songs */
 	set_status(&t->v, st);
 	size_t rows = st == UI_SP_READY ? n - t->skip : 0;
 	/* TR: A playlist, an album or Liked Songs on the streaming service, with nothing in it. */
@@ -1223,6 +1272,7 @@ static void tl_create(int k) {
 	t->ahdr = (albumhdr_t){.on_artist = tl_artist, .on_play = tl_on_play, .on_shuffle = tl_on_shuffle, .on_own = tl_on_save,
 		.on_more = tl_on_more, .ud = t, .own = ICON_PLUS_CIRCLE, .own_bare = true};
 	albumhdr_create(&t->ahdr, v->header, v->list, &t->bg);
+	wallhdr_create(&t->wall, v->header, v->list, &t->bg, tl_on_play, tl_on_shuffle, t);
 	pagebg_view_create(&t->bg, root); /* behind the bar and the list */
 	make_status(v, PAGEHDR_BUTTONS_Y - PAGEHDR_GAP);
 	v->retry = hooks[k].retry;

@@ -28,10 +28,12 @@
 #include "src/ui/scr_plname.h"
 #include "src/ui/sheet.h"
 #include "src/ui/theme.h"
+#include "src/ui/thumbs.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
+#include "src/ui/wallhdr.h"
 
-#define COVER_SCAN 64 /* entries looked at for the mosaic; a playlist that stays in fewer albums shows fewer */
+#define COVER_SCAN 64 /* entries looked at for the mosaic or the wall; a list that stays in fewer albums shows fewer */
 #define FAV_PAGE 64
 #define EDIT_PAD 14 /* the header's Edit / Done text to each side of its target, never under KIT_BAR_TARGET wide */
 #define HANDLE_W KIT_TOUCH_MIN
@@ -50,7 +52,8 @@ static struct {
 	nav_screen_t scr;
 	lv_obj_t *header, *meta, *play, *shuffle, *edit, *edit_label, *more, *flt;
 	pagehdr_t hdr;    /* the mosaic (Favourites' heart), the name and the hairline */
-	pagebg_view_t bg; /* the backdrop, from the mosaic's first cover; Favourites, which shows no cover, has none */
+	wallhdr_t wall;   /* Favourites' header in hdr's place, when any of them has a cover */
+	pagebg_view_t bg; /* the backdrop, from the mosaic's first cover, or the wall */
 	vlist_t *list;
 	rowcache_t *cache; /* Favourites' rows */
 	bool favourites;
@@ -58,7 +61,8 @@ static struct {
 	char **paths; /* a file playlist's entries that are on the card */
 	size_t n;
 	size_t listed; /* a file playlist's entries in its file when over PL_MAX_ENTRIES (only those were read), else 0 */
-	lib_album_t covers[MOSAIC_COVERS]; /* the first distinct albums among a file playlist's tracks; title is the album's */
+	lib_album_t covers[PAGEBG_WALL]; /* the first distinct albums among the tracks (a file playlist's: MOSAIC_COVERS at
+	                                  * most; Favourites': those with a cover); title is the album's */
 	size_t n_covers;
 	/* The tracks' total time: read TOTAL_SLICE at a time (a playlist may have thousands), so a long list's comes in
 	 * after the page is up. */
@@ -150,9 +154,13 @@ static void on_shuffle(lv_event_t *e) {
 
 static void refresh(void);
 
+static void refresh_bg(void);
+
 /* A favourite was added or removed from the sheet. */
 static void after_favourite(void) {
-	if (s.favourites) refresh();
+	if (!s.favourites) return;
+	refresh();
+	refresh_bg();
 }
 
 /* The track at a row: Favourites' from the cache, a file entry's when it is in the library. */
@@ -285,23 +293,64 @@ static bool same_album(const lib_album_t *a, const lib_track_t *t) {
 	return strcmp(a->title, t->album) == 0;
 }
 
+/* t's album into the n of them unless it is one already. Their count. */
+static size_t add_cover(lib_album_t *albums, size_t n, const lib_track_t *t) {
+	for (size_t k = 0; k < n; k++)
+		if (same_album(&albums[k], t)) return n;
+	lib_album_t *a = &albums[n];
+	memset(a, 0, sizeof *a);
+	snprintf(a->title, sizeof a->title, "%s", t->album);
+	snprintf(a->cover, sizeof a->cover, "%s", t->cover);
+	a->color = t->color;
+	return n + 1;
+}
+
+/* The covers of the favourites added last, a cover once. */
+static size_t favourite_covers(lib_album_t out[PAGEBG_WALL]) {
+	size_t n = 0;
+	lib_track_t *page = ui_library() ? malloc(COVER_SCAN * sizeof *page) : NULL;
+	size_t got = page ? library_favourite_tracks(ui_library(), ui_userdata(), 0, COVER_SCAN, page) : 0;
+	for (size_t i = 0; i < got && n < PAGEBG_WALL; i++)
+		if (page[i].cover[0]) n = add_cover(out, n, &page[i]);
+	free(page);
+	return n;
+}
+
+void playlist_favourites_prepare(void) {
+	lib_album_t *albums = malloc(PAGEBG_WALL * sizeof *albums);
+	for (size_t n = albums ? favourite_covers(albums) : 0; n-- > 0;)
+		thumbs_prefetch(albums[n].cover, PAGEBG_W / PAGEBG_WALL_SIDE);
+	free(albums);
+}
+
 /* A file playlist's first MOSAIC_COVERS distinct albums, in track order, for the mosaic (an entry the
- * library does not know has none). Looks at the first COVER_SCAN entries. */
+ * library does not know has none), from its first COVER_SCAN entries; Favourites' for the wall. */
 static void pick_covers(void) {
 	s.n_covers = 0;
+	if (s.favourites) {
+		s.n_covers = favourite_covers(s.covers);
+		wallhdr_covers(&s.wall, s.covers, s.n_covers);
+		return;
+	}
 	library_t *lib = ui_library();
 	for (size_t i = 0; lib && i < s.n && i < COVER_SCAN && s.n_covers < MOSAIC_COVERS; i++) {
 		lib_track_t t;
-		if (!library_track_by_path(lib, s.paths[i], &t)) continue;
-		bool seen = false;
-		for (size_t k = 0; k < s.n_covers && !seen; k++)
-			seen = same_album(&s.covers[k], &t);
-		if (seen) continue;
-		lib_album_t *a = &s.covers[s.n_covers++];
-		memset(a, 0, sizeof *a);
-		snprintf(a->title, sizeof a->title, "%s", t.album);
-		snprintf(a->cover, sizeof a->cover, "%s", t.cover);
-		a->color = t.color;
+		if (library_track_by_path(lib, s.paths[i], &t)) s.n_covers = add_cover(s.covers, s.n_covers, &t);
+	}
+}
+
+static void set_name(void);
+
+/* The header the list has: Favourites' wall when there is a cover for it, else the picture with the name beside it. */
+static void pick_header(void) {
+	bool wall = s.favourites && s.n_covers;
+	bool was = s.wall.on;
+	lv_obj_set_flag(s.hdr.box, LV_OBJ_FLAG_HIDDEN, wall);
+	wallhdr_show(&s.wall, wall);
+	if (wall) s.hdr.behind = 0; /* the rows lie on the page's own colour, below the wall */
+	else if (was) {
+		vlist_set_header_h(s.list, PAGEHDR_H);
+		set_name();
 	}
 }
 
@@ -315,12 +364,16 @@ static bool visible(void) {
 	return !lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* The backdrop (none for Favourites, or when no album of the mosaic has art) and what changes over it, as on the
+/* The backdrop (the wall's, or none when no album of the mosaic has art) and what changes over it, as on the
  * artist page: the clear bar, the mosaic's corners and, over the whole page, the rows and the header's hairline. Cheap
  * when nothing changed. */
 static void refresh_bg(void) {
+	if (s.wall.on) {
+		wallhdr_bind_bg(&s.wall, s.n > 0);
+		return;
+	}
 	const lib_album_t *a = NULL;
-	for (size_t i = 0; !s.favourites && !a && i < s.n_covers; i++)
+	for (size_t i = 0; !a && i < s.n_covers; i++)
 		if (s.covers[i].cover[0]) a = &s.covers[i];
 	bool over = pagebg_view_bind_playlist(&s.bg, a ? a->cover : "", a ? a->color : 0, PAGEHDR_FADE_Y,
 		vlist_scroll_y(s.list));
@@ -331,7 +384,8 @@ static void refresh_bg(void) {
 
 static void on_scroll(lv_event_t *e) {
 	(void)e;
-	pagebg_view_scroll(&s.bg, vlist_scroll_y(s.list));
+	if (s.wall.on) wallhdr_scrolled(&s.wall);
+	else pagebg_view_scroll(&s.bg, vlist_scroll_y(s.list));
 }
 
 static void swipe_cancelled(void) {
@@ -357,6 +411,7 @@ static void set_meta(const char *empty) {
 		/* TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each). */
 		snprintf(text + k, sizeof text - k, tr("The first %1$s of %2$s"), max, all);
 	}
+	if (s.wall.on) wallhdr_set(&s.wall, s.name, text, s.n > 0, false); /* it is on only with tracks */
 	kit_label_set(s.meta, s.n ? text : empty);
 	lv_obj_t *b[] = {s.play, s.shuffle};
 	for (int k = 0; k < 2; k++) lv_obj_set_flag(b[k], LV_OBJ_FLAG_HIDDEN, !s.n);
@@ -428,6 +483,8 @@ static void total_start(void) {
 static void refresh(void) {
 	rowcache_clear(s.cache);
 	s.n = ui_library() ? library_favourite_count(ui_library(), ui_userdata()) : 0;
+	pick_covers();
+	pick_header();
 	vlist_set_count(s.list, s.n);
 	set_meta(tr("Long-press a track to add it here"));
 	total_start();
@@ -842,7 +899,6 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	lib_playlist_t p;
 	if (s.favourites) {
 		snprintf(s.name, sizeof s.name, "%s", tr("Favourites"));
-		s.n_covers = 0;
 		set_name();
 		refresh();
 	} else {
@@ -856,6 +912,7 @@ static void show(intptr_t arg, int32_t scroll_y) {
 		}
 		else set_meta(tr("This playlist is gone"));
 		pick_covers();
+		pick_header();
 		vlist_set_count(s.list, s.n);
 	}
 	sync_bar();
@@ -872,6 +929,7 @@ static void library_changed(void) {
 	if (!visible()) return;
 	if (s.favourites) {
 		refresh();
+		refresh_bg();
 	} else {
 		pick_covers();
 		refresh_bg();
@@ -962,6 +1020,7 @@ void playlist_create(void) {
 	s.play = pagehdr_button(&s.hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), on_play, NULL);
 	s.shuffle = pagehdr_button(&s.hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), on_shuffle, NULL);
 	pagehdr_place_buttons(s.play, s.shuffle, NULL);
+	wallhdr_create(&s.wall, s.header, s.list, &s.bg, on_play, on_shuffle, NULL);
 	pagebg_view_create(&s.bg, root); /* behind the bar and the list */
 	style_listen(appearance_changed);
 	nav_register(SCR_PLAYLIST, &s.scr);
