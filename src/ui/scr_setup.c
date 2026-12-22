@@ -37,6 +37,7 @@
 #define ICON_CHIP_R 11
 #define ICON_TEXT_X (ICON_CHIP_X + ICON_CHIP_SIZE + 16) /* 76 */
 #define VALUE_GAP 10
+#define HEAD_SUB_Y 52 /* a step heading's second line */
 #define DOT_H 8
 #define DOT_ACTIVE_W 28
 #define DOT_IDLE_W 8
@@ -172,11 +173,15 @@ static void build_clock_step(void) {
 	lv_label_set_text(title, tr("Date & time"));
 	lv_obj_t *line = kit_label(s.dt_col, type_secondary, ROLE_TEXT_DIM, 480 - 2 * KIT_MARGIN);
 	lv_label_set_text(line, tr("Sync your clock or set it manually."));
-	lv_obj_set_style_margin_bottom(line, 4, 0);
+	/* As make_heading places them, the cards under them. */
+	lv_obj_set_style_margin_bottom(title, HEAD_SUB_Y - lv_font_get_line_height(type_display), 0);
+	lv_obj_set_style_margin_bottom(line, 16, 0);
+	lv_obj_move_to_index(title, 0);
+	lv_obj_move_to_index(line, 1);
 
-	lv_obj_t *order[] = {title, line, datetime_row(DATETIME_ROW_ZONE), lv_obj_get_parent(s.wifi_value),
-		lv_obj_get_parent(sw), datetime_row(DATETIME_ROW_MANUAL), datetime_row(DATETIME_ROW_24H),
-		datetime_row(DATETIME_ROW_SHOW)};
+	/* The first card's rows, the network ones up front. */
+	lv_obj_t *order[] = {datetime_row(DATETIME_ROW_ZONE), lv_obj_get_parent(s.wifi_value), lv_obj_get_parent(sw),
+		datetime_row(DATETIME_ROW_MANUAL)};
 	for (int i = 0; i < (int)(sizeof order / sizeof order[0]); i++)
 		if (order[i]) lv_obj_move_to_index(order[i], i);
 
@@ -309,7 +314,7 @@ static lv_obj_t *make_heading(lv_obj_t *parent, const char *title, const char *s
 	style_text(l, type_secondary, ROLE_TEXT_DIM);
 	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
 	lv_obj_set_width(l, 480 - 2 * KIT_MARGIN);
-	lv_obj_set_pos(l, KIT_MARGIN, 52);
+	lv_obj_set_pos(l, KIT_MARGIN, HEAD_SUB_Y);
 	lv_label_set_text(l, sub);
 	return l;
 }

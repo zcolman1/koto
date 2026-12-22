@@ -15,21 +15,30 @@
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 
-#define GAP 8
 #define ROLLER_GAP 9
-#define ROLLER_LINE_SPACE 16 /* between a roller's rows */
+#define ROLLER_LINE_SPACE 14 /* between a roller's rows */
 #define ROLLER_R 12
+#define FADE_INSET 8 /* the fades' ends short of the row's: clear of its card's round corners, past any text */
 #define ROW_FIRST 1 /* a wheel row's first roller: its band is child 0 */
 #define ROLLER_ROWS 5 /* lines a wheel shows: the selected one and two each side */
-#define SECTION_GAP 16 /* more room above a section label than the column's gap */
-#define SWITCH_W 64    /* kit_switch's width */
+/* The grouped look of Settings (scr_settings.c). */
+#define CARD_W 448      /* kit_card_group's width */
+#define CARD_GAP 16     /* between the two cards */
+#define GROUP_H 43      /* a wheel's section label's band: the label sits at its bottom (both wheels fit over the mini player) */
+#define LABEL_GAP 8     /* from the section label to the card below */
+#define LABEL_X 40      /* a section label: the card's x 16 and the row's inset 24 */
+#define WHEEL_INSET ((CARD_W - (480 - 2 * KIT_MARGIN)) / 2) /* a wheel row in its card */
+#define SWITCH_W 64     /* kit_switch's width */
+#define VALUE_MIN_W 60  /* the least room a row's value is left beside its name (a translated name is wider than English) */
+#define ROW_LINE 1      /* a row's hairline: kit_setting_row's second child */
 #define YEAR_MIN 2025
 #define YEAR_MAX 2037 /* the target's time_t is 32-bit */
-#define VALUE_GAP 10 /* between the Time zone row's value and its caret */
+#define VALUE_GAP 10 /* between a row's name, its value and its caret or switch */
 
 static struct {
 	lv_obj_t *col;
-	lv_obj_t *wheels; /* the Date and Time wheels' column: col itself (Setup), or the Set manually page's */
+	lv_obj_t *clock_card; /* the first card: Set manually, Time zone and what the caller adds (the second has the switches) */
+	lv_obj_t *wheels; /* the Date and Time wheels' column: the Set manually page's, or col itself */
 	lv_obj_t *manual_value; /* the Set manually row's date and time; NULL with the wheels in col */
 	lv_obj_t *day, *month, *year, *hour, *ampm, *minute, *zone_value, *sw24, *swshow;
 	char zone_name[64]; /* the named zone ("" = the fixed offset): from init, then the zone page's choice */
@@ -77,25 +86,37 @@ static void on_deleted(lv_event_t *e) {
 	if (wheels) lv_obj_delete(wheels); /* on another page's root: it goes with the column */
 }
 
-/* A section label in the wheels' column (the column's padding is its x). */
-static void section(const char *text) {
-	lv_obj_t *l = kit_section_label(dt.wheels, text, 0, 0);
-	lv_obj_set_style_pad_top(l, SECTION_GAP, 0);
+static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
+	lv_obj_t *g = lv_obj_create(col);
+	lv_obj_remove_style_all(g);
+	lv_obj_set_size(g, 480, h);
+	lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	return g;
 }
 
-/* A wheel row: the rollers stand on the page with no box of their own; one band the row's width marks
- * the selected line behind all of them, and the lines above and below it fade into the page. */
+/* A section label in the wheels' column, then the card its wheel row goes in. */
+static lv_obj_t *wheel_card(const char *text) {
+	lv_obj_t *g = spacer(dt.wheels, GROUP_H);
+	kit_section_label(g, text, LABEL_X, GROUP_H - lv_font_get_line_height(type_caption) - LABEL_GAP);
+	lv_obj_t *card = kit_card_group(dt.wheels);
+	lv_obj_set_style_pad_hor(card, WHEEL_INSET, 0);
+	return card;
+}
+
+/* A wheel row: the rollers stand on the card with no box of their own; one band the row's width marks
+ * the selected line behind all of them, and the lines above and below it fade into the card. */
 
 static int32_t pitch(void) { /* a roller line and the space under it */
 	return lv_font_get_line_height(type_body) + ROLLER_LINE_SPACE;
 }
 
-/* The fades' colour: the page's (or the sheet's) background, both ends of the gradient alike, so only
+/* The fades' colour: the card's (or the sheet's) background, both ends of the gradient alike, so only
  * the opacity runs. One shared style per background role, refilled on a theme change. */
+#define FADES 3 /* two are used: the wheels' card and Night mode's sheet (surface) */
 static struct {
 	role_t role;
 	lv_style_t style;
-} fade[2];
+} fade[FADES];
 static int n_fade;
 
 static void fade_fill(int i) {
@@ -113,7 +134,7 @@ static lv_style_t *fade_style(role_t bg) {
 	for (int i = 0; i < n_fade; i++)
 		if (fade[i].role == bg) return &fade[i].style;
 	if (n_fade == 0) style_listen(fades_changed);
-	int i = n_fade < 2 ? n_fade++ : 1; /* two pages use rows: Date & time (bg) and Night mode's sheet */
+	int i = n_fade < FADES ? n_fade++ : FADES - 1;
 	fade[i].role = bg;
 	lv_style_init(&fade[i].style);
 	lv_style_set_bg_opa(&fade[i].style, LV_OPA_COVER);
@@ -122,7 +143,7 @@ static lv_style_t *fade_style(role_t bg) {
 	return &fade[i].style;
 }
 
-/* An overlay of the row, out of its layout and of touch: the page's colour over the wheels' outer lines,
+/* An overlay of the row, out of its layout and of touch: bg's colour over the wheels' outer lines,
  * opaque at the row's edge (top or bottom) and clear at the band. */
 static void fade_over(lv_obj_t *r, role_t bg, bool top) {
 	lv_obj_t *f = lv_obj_create(r);
@@ -132,11 +153,11 @@ static void fade_over(lv_obj_t *r, role_t bg, bool top) {
 	lv_obj_add_style(f, fade_style(bg), 0);
 	lv_obj_set_style_bg_main_opa(f, top ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
 	lv_obj_set_style_bg_grad_opa(f, top ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-	lv_obj_set_size(f, LV_PCT(100), (ROLLER_ROWS / 2) * pitch());
+	lv_obj_set_size(f, 480 - 2 * KIT_MARGIN - 2 * FADE_INSET, (ROLLER_ROWS / 2) * pitch());
 	lv_obj_align(f, top ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID, 0, 0);
 }
 
-/* The row on bg (the page's or the sheet's background), its band band; the rollers go in with roller(),
+/* The row on bg (the card's or the sheet's background), its band band; the rollers go in with roller(),
  * then row_done() puts the fades over them. */
 static lv_obj_t *row(lv_obj_t *parent, role_t band) {
 	lv_obj_t *r = lv_obj_create(parent);
@@ -239,29 +260,46 @@ static void on_24h(lv_event_t *e) {
 	manual_refresh();
 }
 
-/* A KIT_ROW_TEXT_H row: the text at left, a switch at right; a tap anywhere on the row toggles it. */
+/* The rows of a card can be added to and moved (Setup orders its own), so each has a hairline and the last one's hides. */
+static void card_lines(lv_obj_t *card) {
+	int32_t n = (int32_t)lv_obj_get_child_count(card);
+	for (int32_t i = 0; i < n; i++) {
+		lv_obj_t *line = lv_obj_get_child(lv_obj_get_child(card, i), ROW_LINE);
+		if (line) lv_obj_set_flag(line, LV_OBJ_FLAG_HIDDEN, i == n - 1); /* none yet: the row is being made */
+	}
+}
+
+static void on_card_changed(lv_event_t *e) {
+	card_lines(lv_event_get_current_target_obj(e));
+}
+
+static lv_obj_t *rows_card(void) {
+	lv_obj_t *c = kit_card_group(dt.col);
+	lv_obj_add_event_cb(c, on_card_changed, LV_EVENT_CHILD_CHANGED, NULL); /* a row moved */
+	return c;
+}
+
+/* A row with its name, name_w wide. */
+static lv_obj_t *card_row(lv_obj_t *card, const char *name, int32_t name_w) {
+	lv_obj_t *r = kit_setting_row(card, name, false);
+	lv_obj_set_width(lv_obj_get_child(r, 0), name_w);
+	card_lines(card);
+	return r;
+}
+
+/* A row with the text at left, a switch at right; a tap anywhere on the row toggles it. */
 static void on_row(lv_event_t *e) {
 	lv_obj_t *sw = lv_event_get_user_data(e);
-	if (lv_obj_has_state(sw, LV_STATE_CHECKED)) lv_obj_remove_state(sw, LV_STATE_CHECKED);
-	else lv_obj_add_state(sw, LV_STATE_CHECKED);
+	lv_obj_set_state(sw, LV_STATE_CHECKED, !lv_obj_has_state(sw, LV_STATE_CHECKED));
 	lv_obj_send_event(sw, LV_EVENT_VALUE_CHANGED, NULL);
 }
 
-static lv_obj_t *switch_row(lv_obj_t *parent, const char *text, bool on, bool tracked) {
-	lv_obj_t *r = lv_obj_create(parent);
-	lv_obj_remove_style_all(r);
-	lv_obj_set_size(r, 480 - 2 * KIT_MARGIN, KIT_ROW_TEXT_H);
-	lv_obj_set_style_radius(r, KIT_R_BUTTON, 0);
-	style_apply(r, PROP_BG, ROLE_SURFACE, LV_STATE_PRESSED); /* transparent until pressed */
-	lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_t *l = kit_label(r, type_body, ROLE_TEXT, 480 - 2 * KIT_MARGIN - SWITCH_W - GAP);
-	lv_label_set_text(l, text);
-	lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+static lv_obj_t *switch_row(lv_obj_t *card, const char *text, bool on, bool tracked) {
+	lv_obj_t *r = card_row(card, text, CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP);
 	/* The row is the target, the full KIT_ROW_TEXT_H; the switch itself is only 38 tall. */
 	lv_obj_t *sw = kit_switch(r);
 	lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_align(sw, LV_ALIGN_RIGHT_MID, 0, 0);
+	lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 	if (on) lv_obj_add_state(sw, LV_STATE_CHECKED);
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, sw);
 	if (tracked) {
@@ -309,24 +347,16 @@ static void on_link_row(lv_event_t *e) {
 static lv_obj_t *link_row(const char *name, lv_event_cb_t cb, void *ud) {
 	static int32_t caret_w;
 	if (!caret_w) caret_w = lv_text_get_width(ICON_CARET_RIGHT, (uint32_t)strlen(ICON_CARET_RIGHT), &icons_r24, 0);
-	const int32_t w = 480 - 2 * KIT_MARGIN;
-	lv_obj_t *r = lv_obj_create(dt.col);
-	lv_obj_remove_style_all(r);
-	lv_obj_set_size(r, w, KIT_ROW_TEXT_H);
-	lv_obj_set_style_radius(r, KIT_R_BUTTON, 0);
-	style_apply(r, PROP_BG, ROLE_SURFACE, LV_STATE_PRESSED); /* transparent until pressed */
-	lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
-	lv_obj_t *n = kit_label(r, type_body, ROLE_TEXT, w);
-	lv_label_set_text(n, name);
-	lv_obj_align(n, LV_ALIGN_LEFT_MID, 0, 0);
+	const int32_t right = KIT_MARGIN + caret_w + VALUE_GAP, w = CARD_W - KIT_MARGIN - right;
+	/* The name as wide as its text, the value the rest. */
 	int32_t nw = lv_text_get_width(name, (uint32_t)strlen(name), type_body, 0);
-	lv_obj_t *c = kit_icon(r, &icons_r24, ICON_CARET_RIGHT, ROLE_TEXT_FAINT);
-	lv_obj_align(c, LV_ALIGN_RIGHT_MID, 0, 0);
-	lv_obj_t *v = kit_label(r, type_secondary, ROLE_TEXT_DIM, w - nw - 2 * VALUE_GAP - caret_w);
+	if (nw > w - VALUE_GAP - VALUE_MIN_W) nw = w - VALUE_GAP - VALUE_MIN_W;
+	lv_obj_t *r = card_row(dt.clock_card, name, nw);
+	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
+	lv_obj_t *v = kit_label(r, type_secondary, ROLE_TEXT_DIM, w - nw - VALUE_GAP);
 	lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
-	lv_obj_align(v, LV_ALIGN_RIGHT_MID, -(caret_w + VALUE_GAP), 0);
+	lv_obj_align(v, LV_ALIGN_RIGHT_MID, -right, 0);
+	lv_obj_align(kit_icon(r, &icons_r24, ICON_CARET_RIGHT, ROLE_TEXT_FAINT), LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 	return v;
 }
 
@@ -348,14 +378,13 @@ static void manual_refresh(void) {
 	lv_label_set_text(dt.manual_value, text);
 }
 
-/* A flex column, 480 wide, scrolling vertically, with the page margins. */
+/* A flex column, 480 wide, scrolling vertically, its children centred (the cards). */
 static lv_obj_t *column(lv_obj_t *parent) {
 	lv_obj_t *c = lv_obj_create(parent);
 	lv_obj_remove_style_all(c);
 	lv_obj_set_width(c, 480);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_style_pad_hor(c, KIT_MARGIN, 0);
-	lv_obj_set_style_pad_row(c, GAP, 0);
+	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
 	lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_set_scroll_dir(c, LV_DIR_VER);
 	return c;
@@ -372,8 +401,7 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	dt.offset_min = init->offset_min;
 	away = false;
 
-	section(tr("Date"));
-	lv_obj_t *r = row(dt.wheels, ROLE_SURFACE);
+	lv_obj_t *r = row(wheel_card(tr("Date")), ROLE_PRESSED);
 	numbers(opts, sizeof opts, 1, 31, false);
 	dt.day = roller(r, opts);
 	char mopts[512] = "";
@@ -384,28 +412,30 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	dt.month = roller(r, mopts);
 	numbers(opts, sizeof opts, YEAR_MIN, YEAR_MAX, false);
 	dt.year = roller(r, opts);
-	row_done(r, ROLE_BG);
+	row_done(r, ROLE_CARD);
 	lv_roller_set_selected(dt.day, (uint32_t)clampi(init->day, 1, 31) - 1, LV_ANIM_OFF);
 	lv_roller_set_selected(dt.month, (uint32_t)clampi(init->month, 1, 12) - 1, LV_ANIM_OFF);
 	lv_roller_set_selected(dt.year, (uint32_t)clampi(init->year, YEAR_MIN, YEAR_MAX) - YEAR_MIN, LV_ANIM_OFF);
 
-	section(tr("Time"));
-	r = row(dt.wheels, ROLE_SURFACE);
+	r = row(wheel_card(tr("Time")), ROLE_PRESSED);
 	dt.hour = roller(r, "0");
 	ampm_options(opts, sizeof opts);
 	dt.ampm = roller(r, opts);
 	numbers(opts, sizeof opts, 0, 59, true);
 	dt.minute = roller(r, opts);
 	lv_obj_move_to_index(dt.ampm, ROW_FIRST + 2); /* hour, minute, then AM/PM */
-	row_done(r, ROLE_BG);
+	row_done(r, ROLE_CARD);
 	lv_roller_set_selected(dt.minute, (uint32_t)clampi(init->minute, 0, 59), LV_ANIM_OFF);
 
+	dt.clock_card = rows_card();
 	if (wheels_parent) dt.manual_value = link_row(tr("Set manually"), on_link_row, (void *)(intptr_t)SCR_DATETIME_SET);
 	dt.zone_value = link_row(tr("Time zone"), on_zone_row, NULL);
 	zone_refresh();
 
-	dt.sw24 = switch_row(dt.col, tr("24-hour clock"), init->h24, true);
-	dt.swshow = switch_row(dt.col, tr("Show time"), init->show, true);
+	spacer(dt.col, CARD_GAP);
+	lv_obj_t *display = rows_card();
+	dt.sw24 = switch_row(display, tr("24-hour clock"), init->h24, true);
+	dt.swshow = switch_row(display, tr("Show time"), init->show, true);
 	lv_obj_add_event_cb(dt.sw24, on_24h, LV_EVENT_VALUE_CHANGED, NULL);
 	set_hours(init->h24, clampi(init->hour, 0, 23));
 	manual_refresh();
@@ -445,7 +475,7 @@ void datetime_on_change(void (*fn)(void)) {
 
 lv_obj_t *datetime_add_switch_first(const char *text, bool on) {
 	if (!dt.col) return NULL;
-	lv_obj_t *sw = switch_row(dt.col, text, on, false);
+	lv_obj_t *sw = switch_row(dt.clock_card, text, on, false);
 	lv_obj_move_to_index(lv_obj_get_parent(sw), 0);
 	return sw;
 }
