@@ -7,25 +7,30 @@
 #include "src/core/lang.h"
 #include "src/library/lrc.h"
 #include "src/ui/kit.h"
-#include "src/ui/nighttint.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 
-#define PAD 24          /* the text's margin in the box */
+#define PAD_L 40        /* the text's margins: the seek bar's at the left; less at the right, where lines end unevenly */
+#define PAD_R 24
+#define FADE_TOP 56     /* the lines go under these at the edges: none is cut across */
+#define FADE_BOTTOM 72
 #define PLAIN_GAP 6     /* between plain lines */
 #define SYNCED_GAP 16   /* between synced lines; a tap in the gap goes to the nearer line */
 #define TICK_MS 100     /* the current line's clock, while shown and playing */
 #define FOLLOW_MS 200   /* the scroll to a new current line */
 #define HAND_MS 5000    /* a drag by hand stops the following until this long after it ends */
-#define FLAT 0x1c1c1e   /* the box with no backdrop: dark in either appearance, as the backdrop is */
 #define OPA_OTHER LV_OPA_50 /* synced lines but the current one; "No lyrics" too */
 
 struct lyricsview {
-	lv_obj_t *frame; /* the cover's box gone dark: the backdrop under the box */
-	lv_obj_t *bd; /* the blurred cover (lyricsview_backdrop), or hidden over the flat colour */
+	lv_obj_t *frame; /* the box and, over it, the fades: nothing of its own, the page's background shows */
+	struct {
+		lv_obj_t *img;
+		uint8_t *px; /* the page's background again, more and more of it toward the edge; NULL while there is none */
+		lv_image_dsc_t dsc;
+	} fade[2]; /* top, bottom */
 	lv_obj_t *box; /* scrolls; its children are the lines (or the one "No lyrics" label) */
 	lv_style_t row; /* the lines' width cap: they wrap in the box */
-	int32_t h;
+	int32_t w, h;
 	void (*seek)(uint64_t ms);
 	lrc_t lrc; /* the lines' text lives in its buffer */
 	bool synced; /* lrc holds timed lines: they follow the position and seek on a tap */
@@ -157,30 +162,26 @@ static void on_tap(lv_event_t *e) {
 lyricsview_t *lyricsview_create(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, void (*seek)(uint64_t ms)) {
 	lyricsview_t *v = calloc(1, sizeof *v);
 	if (!v) return NULL;
+	v->w = w;
 	v->h = h;
 	v->seek = seek;
 	v->current = -1;
 	lv_style_init(&v->row);
-	lv_style_set_max_width(&v->row, w - 2 * PAD);
+	lv_style_set_max_width(&v->row, w - PAD_L - PAD_R);
 
-	/* White text over a dark box in either appearance (the blurred cover darkened, or a flat dark grey), so the
-	 * current line stands out from the others by opacity alone. */
+	/* The page's own text colour over its background, so the current line stands out from the others by opacity
+	 * alone. */
 	lv_obj_t *f = v->frame = lv_obj_create(parent);
 	lv_obj_remove_style_all(f);
 	lv_obj_set_pos(f, x, y);
 	lv_obj_set_size(f, w, h);
-	lv_obj_set_style_radius(f, KIT_R_COVER_L, 0); /* the cover's corners; the text's margin keeps clear of them */
-	lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);
 	lv_obj_remove_flag(f, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_add_flag(f, LV_OBJ_FLAG_EVENT_BUBBLE | LV_OBJ_FLAG_HIDDEN); /* a tap or hold is the parent's */
-	v->bd = lv_image_create(f);
-	lv_obj_set_pos(v->bd, 0, 0);
-	lv_obj_add_flag(v->bd, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_t *b = v->box = lv_obj_create(f);
 	lv_obj_remove_style_all(b);
 	lv_obj_set_size(b, w, h);
-	lv_obj_set_style_text_font(b, type_body, 0); /* the lines inherit it */
-	lv_obj_set_style_pad_hor(b, PAD, 0);
+	style_text(b, type_body, ROLE_TEXT); /* the lines inherit it */
+	lv_obj_set_style_pad_right(b, PAD_R, 0);
 	lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_scroll_dir(b, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(b, LV_SCROLLBAR_MODE_OFF);
@@ -190,12 +191,22 @@ lyricsview_t *lyricsview_create(lv_obj_t *parent, int32_t x, int32_t y, int32_t 
 	lv_obj_add_event_cb(b, on_scroll, LV_EVENT_SCROLL_BEGIN, v);
 	lv_obj_add_event_cb(b, on_scroll, LV_EVENT_SCROLL_END, v);
 
+	for (int i = 0; i < 2; i++) {
+		lv_obj_t *o = v->fade[i].img = lv_image_create(f);
+		lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_set_pos(o, 0, i ? h - FADE_BOTTOM : 0);
+		lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+	}
+
 	v->tick = lv_timer_create(on_tick, TICK_MS, v);
 	lv_timer_pause(v->tick);
 	v->back = lv_timer_create(on_back, HAND_MS, v);
 	lv_timer_pause(v->back);
-	lyricsview_restyle(v);
 	return v;
+}
+
+lv_obj_t *lyricsview_obj(const lyricsview_t *v) {
+	return v->frame;
 }
 
 static lv_obj_t *line(lyricsview_t *v, const char *text, lv_opa_t opa) {
@@ -226,6 +237,7 @@ void lyricsview_set(lyricsview_t *v, char *text) {
 	v->synced = ok && v->lrc.synced;
 
 	int32_t lh = lv_font_get_line_height(type_body);
+	lv_obj_set_style_pad_left(v->box, ok ? PAD_L : PAD_R, 0); /* the one line of none is centred */
 	if (!ok) {
 		lv_obj_set_style_pad_top(v->box, (v->h - lh) / 2, 0);
 		lv_obj_set_style_pad_bottom(v->box, 0, 0);
@@ -240,7 +252,8 @@ void lyricsview_set(lyricsview_t *v, char *text) {
 		for (size_t i = 0; i < v->lrc.n; i++)
 			line(v, v->lrc.lines[i].text, OPA_OTHER);
 	} else {
-		lv_obj_set_style_pad_ver(v->box, PAD, 0);
+		lv_obj_set_style_pad_top(v->box, FADE_TOP, 0); /* at either end of the scroll no line is under a fade */
+		lv_obj_set_style_pad_bottom(v->box, FADE_BOTTOM, 0);
 		lv_obj_set_style_pad_row(v->box, PLAIN_GAP, 0);
 		for (size_t i = 0; i < v->lrc.n; i++)
 			line(v, v->lrc.lines[i].text, LV_OPA_COVER);
@@ -283,19 +296,34 @@ bool lyricsview_owns_touch(const lyricsview_t *v, int32_t x, int32_t y) {
 	return x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2;
 }
 
-void lyricsview_restyle(lyricsview_t *v) {
-	if (!v) return;
-	lv_obj_set_style_bg_color(v->frame, nighttint_color(FLAT), 0);
-	lv_obj_set_style_text_color(v->box, nighttint_color(0xFFFFFF), 0);
-}
-
-void lyricsview_backdrop(lyricsview_t *v, const lv_image_dsc_t *dsc) {
-	if (!dsc) {
-		lv_obj_add_flag(v->bd, LV_OBJ_FLAG_HIDDEN);
-		return;
+void lyricsview_fade(lyricsview_t *v, uint16_t (*behind)(int32_t x, int32_t y)) {
+	for (int k = 0; k < 2; k++) {
+		int32_t w = v->w, h = k ? FADE_BOTTOM : FADE_TOP, y0 = k ? v->h - FADE_BOTTOM : 0;
+		size_t n = (size_t)w * (size_t)h;
+		lv_image_dsc_t *d = &v->fade[k].dsc;
+		lv_obj_t *img = v->fade[k].img;
+		if (behind && !v->fade[k].px) v->fade[k].px = malloc(n * 3);
+		if (!behind || !v->fade[k].px) { /* none (no memory: the lines are cut at the edge) */
+			lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
+			if (!v->fade[k].px) continue;
+			lv_image_cache_drop(d);
+			free(v->fade[k].px);
+			v->fade[k].px = NULL;
+			continue;
+		}
+		uint16_t *px = (uint16_t *)v->fade[k].px;
+		uint8_t *a = v->fade[k].px + n * 2;
+		for (int32_t y = 0; y < h; y++) {
+			int32_t t = (k ? y + 1 : h - y) * 256 / h; /* 256 at the edge */
+			t = t * t * (768 - 2 * t) >> 16;           /* eased at both ends */
+			memset(a + (size_t)y * (size_t)w, t > 255 ? 255 : t, (size_t)w);
+			for (int32_t x = 0; x < w; x++) px[y * w + x] = behind(x, y0 + y);
+		}
+		*d = (lv_image_dsc_t){.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565A8,
+			.w = (uint32_t)w, .h = (uint32_t)h, .stride = (uint32_t)w * 2}, .data_size = (uint32_t)n * 3, .data = v->fade[k].px};
+		lv_image_cache_drop(d); /* the pixels changed under the same source */
+		lv_image_set_src(img, d);
+		lv_obj_remove_flag(img, LV_OBJ_FLAG_HIDDEN);
+		lv_obj_invalidate(img);
 	}
-	lv_image_cache_drop(dsc); /* the pixels changed under the same source */
-	lv_image_set_src(v->bd, dsc);
-	lv_obj_remove_flag(v->bd, LV_OBJ_FLAG_HIDDEN);
-	lv_obj_invalidate(v->bd);
 }

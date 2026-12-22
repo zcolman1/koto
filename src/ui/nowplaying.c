@@ -128,7 +128,10 @@ static const sheet_page_t chapters_sheet = {chapters_page_pull, chapters_page_op
 #define LYRICS_SETTLE_MS 300
 #define LYR_BTN_CHIP 40 /* the lyrics button's disc, 12 px in from the cover's bottom-right corner */
 #define LYR_BTN_REACH 20 /* the button answers this far around its disc */
-#define BACKDROP_KEEP 115 /* the lyrics' blurred cover keeps 45% of its light, as the lock screen's does */
+/* The lyrics take the page from under the header to the seek bar, the title's place too: the header names the song. */
+#define LYR_Y 64
+#define LYR_H (526 - LYR_Y)
+#define LYR_OFF_Y 498 /* the button that turns them off: its centre, in the heart's column */
 
 /* The lyrics view is on (the lyrics button, or a hold on the cover): held across tracks and opens until the player
  * restarts. */
@@ -200,10 +203,10 @@ static struct {
 
 	/* Buffers, once at create. */
 	/* cover_px: the cover as read (untinted, never rounded); cover_show: what the image draws, tinted and rounded;
-	 * lyr_px: the lyrics' backdrop, made when they first show a cover. grad_px and lyr_px are tinted too. */
-	uint16_t *cover_px, *cover_show, *grad_px, *lyr_px;
-	lv_image_dsc_t cover_dsc, grad_dsc, grad_cap_dsc, grad_body_dsc, lyr_dsc;
-	bool lyr_bd; /* the backdrop is the cover's now (else made at the next showing) */
+	 * grad_px is tinted too. */
+	uint16_t *cover_px, *cover_show, *grad_px;
+	lv_image_dsc_t cover_dsc, grad_dsc, grad_cap_dsc, grad_body_dsc;
+	bool lyr_fade; /* the lyrics' fades are made of the background now (else at the next showing) */
 
 	/* Pull-down. */
 	pulldown_t pd;
@@ -266,9 +269,12 @@ static struct {
 	lv_obj_t *upnext_bar, *upnext_hdr, *upnext_text, *upnext_icon;
 	lv_obj_t *live_label, *radio_icon; /* a station's: "Live", and the radio icon on the accent while it has no logo */
 
-	/* Lyrics, in the cover's box (lyricsview); the glyph on the cover says a track has them. */
+	/* Lyrics, in place of the cover and the title's lines (lyricsview); the glyph on the cover says a track has them. */
 	lyricsview_t *lyrics;
-	lv_obj_t *lyr_btn;
+	lv_obj_t *lyr_btn, *lyr_off; /* on, over the cover; off, over the lyrics */
+	lv_obj_t *about; /* holds the title's and the artist's lines, their hold target and the heart: the lyrics hide it */
+	bool lyr_page;   /* the page is laid out for the lyrics: no cover, no lines, the song in the header */
+	char artist_text[256]; /* the artist line in full */
 	lv_timer_t *lyr_settle; /* LYRICS_SETTLE_MS after a track change while the layer shows */
 	char lyr_path[512]; /* the track lyr_has and the view are for ("": none yet) */
 	bool lyr_has, lyr_read; /* it has lyrics (a tag, or an .lrc beside it); the view holds them */
@@ -802,25 +808,33 @@ static void lyrics_feed(void) {
 		lyricsview_position(np.lyrics, np.pos_ms + (np.playing ? lv_tick_elaps(np.pos_at) : 0), np.playing);
 }
 
-/* The cover blurred and darkened under the lyrics (made once per cover, and only once they show), else flat. The
- * corners are rounded into the page's background as the cover's are. Made from the cover as shown, already tinted:
- * averaging, darkening and dithering are linear, so it is not tinted again. */
-static void lyrics_backdrop(void) {
-	if (np.lyr_bd) return;
-	np.lyr_bd = true;
-	if (np.cover_ok && !np.lyr_px) {
-		np.lyr_px = malloc((size_t)COVER * COVER * 2);
-		if (np.lyr_px) init_dsc(&np.lyr_dsc, np.lyr_px, COVER, COVER);
-	}
-	bool ok = np.cover_ok && np.lyr_px && np_backdrop(np.cover_show, np.lyr_px, COVER, BACKDROP_KEEP);
-	if (ok) round_cover(np.lyr_px);
-	lyricsview_backdrop(np.lyrics, ok ? &np.lyr_dsc : NULL);
+static uint16_t behind_lyrics(int32_t x, int32_t y) {
+	return np.grad_ok ? np.grad_px[(size_t)(LYR_Y + y) * W + (size_t)x] : nighttint_px(style_rgb(ROLE_BG));
+}
+
+/* The header's two lines: where the queue came from, or, over the lyrics, whose song it is. */
+static void paint_source(void) {
+	set_text(np.from_label, np.lyr_page ? np.artist_text : tr("PLAYING FROM"));
+	set_text(np.src_label, np.lyr_page ? np.title_text : np.source);
+	lv_obj_set_style_text_letter_space(np.from_label, np.lyr_page ? 0 : 1, 0);
+}
+
+static void title_roll(bool restart);
+
+/* The page with the lyrics or without. While the cover moves to or from the mini player it is as without. */
+static void lyrics_layout(bool on) {
+	if (on == np.lyr_page) return;
+	np.lyr_page = on;
+	lv_obj_set_flag(np.about, LV_OBJ_FLAG_HIDDEN, on);
+	lv_obj_set_flag(np.cover_box, LV_OBJ_FLAG_HIDDEN, on || np.morphing);
+	paint_source();
+	title_roll(false);
 }
 
 static void refl_visible(void);
 
 /* A title too long for its line waits, scrolls to its end, waits, jumps back to its start and goes again; only
- * while the layer shows, the screen is on and the track plays: hidden, in the dark or paused, it is cut with dots at
+ * while its line shows (not under the lyrics), the screen is on and the track plays: hidden, in the dark or paused, it is cut with dots at
  * its start and nothing is animating.
  * One animation is the whole round, from the time in it (np_title_x); the waits move nothing, so draw nothing. */
 #define TITLE_LINE_W 344
@@ -844,7 +858,7 @@ static void title_still(void) {
 /* restart: a new title, from its start; else a roll already going goes on. */
 static void title_roll(bool restart) {
 	bool going = lv_anim_get(&np.title_x, title_step) != NULL;
-	bool may = layer_shown() && !np.dark && np.playing && !sheetpage_covering();
+	bool may = layer_shown() && !np.dark && np.playing && !np.lyr_page && !sheetpage_covering();
 	if (going && !restart && may) return;
 	title_still();
 	if (!may) return;
@@ -866,21 +880,23 @@ static void title_roll(bool restart) {
 	lv_anim_start(&a);
 }
 
-/* The view over the cover while chosen and on screen (the layer shown, the screen lit); the button on the cover side
- * only, while the track has lyrics. */
+/* The view while chosen and on screen (the layer shown, the screen lit, the cover not on its way to or from the mini
+ * player); the button on the cover while the track has lyrics, and the one over them, which takes them off. */
 static void paint_lyrics(void) {
 	bool on = lyrics_chosen && lyrics_allowed();
 	if (on) lyrics_feed(); /* the line right at once (a reopen, a wake) */
-	bool shown = on && !np.dark && layer_shown();
-	if (shown) lyrics_backdrop();
-	lyricsview_show(np.lyrics, shown);
-	if (!shown && np.lyr_px) {
-		lyricsview_backdrop(np.lyrics, NULL);
-		lv_image_cache_drop(&np.lyr_dsc);
-		free(np.lyr_px);
-		np.lyr_px = NULL;
-		np.lyr_bd = false;
+	bool shown = on && !np.dark && layer_shown() && !np.morphing;
+	lyrics_layout(on && !np.morphing);
+	if (shown && !np.lyr_fade) {
+		np.lyr_fade = true;
+		lyricsview_fade(np.lyrics, behind_lyrics);
 	}
+	lyricsview_show(np.lyrics, shown);
+	if (!shown && np.lyr_fade) {
+		np.lyr_fade = false;
+		lyricsview_fade(np.lyrics, NULL);
+	}
+	lv_obj_set_flag(np.lyr_off, LV_OBJ_FLAG_HIDDEN, !(np.lyr_page && lyrics_button_pref()));
 	bool glyph = !on && lyrics_allowed() && lyrics_button_pref() && np.lyr_has && strcmp(np.lyr_path, np.path) == 0;
 	if (glyph) lv_obj_remove_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN);
@@ -955,10 +971,18 @@ static void lyrics_choose(bool on) {
 	paint_lyrics();
 }
 
-/* The lyrics button: on. */
+/* The lyrics buttons: the one on the cover, on; the one over the lyrics, off. */
 static void on_lyrics_button(lv_event_t *e) {
-	(void)e;
-	lyrics_choose(true);
+	lyrics_choose(lv_event_get_current_target(e) == np.lyr_btn);
+}
+
+static lv_obj_t *lyrics_button(lv_obj_t *parent, int32_t x, int32_t y) {
+	lv_obj_t *b = box(parent, x, y, LYR_BTN_CHIP, LYR_BTN_CHIP);
+	lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+	lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(b, on_lyrics_button, LV_EVENT_CLICKED, NULL);
+	kit_press_fade(b);
+	return b;
 }
 
 static void lyrics_choose_async(void *on) {
@@ -1107,21 +1131,18 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_center(np.radio_icon);
 	lv_obj_add_flag(np.radio_icon, LV_OBJ_FLAG_HIDDEN);
 	/* The lyrics button (a disc in the cover's bottom-right corner, shown while the track has them) or a hold on the
-	 * cover turns it into the lyrics; a hold on them turns it back, and a tap that is not level with a synced line (the
-	 * view's bubble here). */
+	 * cover turns it into the lyrics; their own button, a hold on them and a tap that is not level with a synced line
+	 * turn it back. */
 	lv_obj_add_flag(np.cover_box, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(np.cover_box, on_cover_hold, LV_EVENT_LONG_PRESSED, NULL);
-	lv_obj_add_event_cb(np.cover_box, on_cover_tap, LV_EVENT_SHORT_CLICKED, NULL); /* not the click after a hold */
-	np.lyr_btn = box(np.cover_box, COVER - 12 - LYR_BTN_CHIP, COVER - 12 - LYR_BTN_CHIP, LYR_BTN_CHIP, LYR_BTN_CHIP);
-	lv_obj_set_style_radius(np.lyr_btn, LV_RADIUS_CIRCLE, 0);
+	np.lyr_btn = lyrics_button(np.cover_box, COVER - 12 - LYR_BTN_CHIP, COVER - 12 - LYR_BTN_CHIP);
 	style_bg(np.lyr_btn, ROLE_BG);
 	lv_obj_set_style_bg_opa(np.lyr_btn, LV_OPA_60, 0); /* the glyph reads over any cover */
 	lv_obj_center(icon(np.lyr_btn, &icons_f24, ICON_SUBTITLES, ROLE_TEXT));
-	lv_obj_add_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_ext_click_area(np.lyr_btn, LYR_BTN_REACH);
-	lv_obj_add_event_cb(np.lyr_btn, on_lyrics_button, LV_EVENT_CLICKED, NULL);
-	kit_press_fade(np.lyr_btn);
-	np.lyrics = lyricsview_create(np.cover_box, 0, 0, COVER, COVER, lyrics_seek);
+	np.lyrics = lyricsview_create(np.page, 0, LYR_Y, W, LYR_H, lyrics_seek);
+	lv_obj_add_event_cb(lyricsview_obj(np.lyrics), on_cover_hold, LV_EVENT_LONG_PRESSED, NULL);
+	lv_obj_add_event_cb(lyricsview_obj(np.lyrics), on_cover_tap, LV_EVENT_SHORT_CLICKED, NULL); /* not the click after a hold */
 	np.lyr_settle = lv_timer_create(on_lyr_settle, LYRICS_SETTLE_MS, NULL);
 	lv_timer_pause(np.lyr_settle);
 	coverslide_init(&(coverslide_cfg_t){.box = np.cover_box, .img = np.cover_img, .dsc = &np.cover_dsc, .px = &np.cover_show,
@@ -1142,11 +1163,13 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_add_flag(np.morph_img, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_move_foreground(down); /* over the cover's corner (not the lyrics': on_close_hit) */
 
-	/* The two lines are 36 + 30 px tall from y 480; the heart is centred on them (y 513). */
-	np.title_box = box(np.page, 40, 480, TITLE_LINE_W, lv_font_get_line_height(type_np_title));
+	/* The two lines are 36 + 30 px tall from y 480; the heart is centred on them (y 513). In one box with their targets
+	 * (the page's size, so each keeps the page's coordinates), which goes over the seek zone below. */
+	np.about = box(np.page, 0, 0, W, H);
+	np.title_box = box(np.about, 40, 480, TITLE_LINE_W, lv_font_get_line_height(type_np_title));
 	np.title = label_at(np.title_box, type_np_title, ROLE_TEXT, 0, 0, TITLE_LINE_W);
 	lv_label_set_text(np.title, ""); /* as np.title_text is: bind sets it when they differ */
-	np.artist = label_at(np.page, type_np_body, ROLE_NP_DIM, 40, 516, 344);
+	np.artist = label_at(np.about, type_np_body, ROLE_NP_DIM, 40, 516, 344);
 
 	/* Seek bar. */
 	np.track = box(np.page, BAR_X, BAR_Y, BAR_W, BAR_H);
@@ -1178,10 +1201,11 @@ void nowplaying_create(lv_obj_t *parent) {
 
 	/* The lines' target and the heart's 64 px one reach up into the seek zone (y 532-545): created after it, they win
 	 * there, so a hold on the artist line never seeks. */
-	np.lines_target = box(np.page, LINES_X, LINES_Y, LINES_W, LINES_H);
+	lv_obj_move_foreground(np.about);
+	np.lines_target = box(np.about, LINES_X, LINES_Y, LINES_W, LINES_H);
 	lv_obj_add_flag(np.lines_target, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_event_cb(np.lines_target, on_lines_hold, LV_EVENT_LONG_PRESSED, NULL);
-	np.heart = target(np.page, 424, 513, 64, 64, on_heart);
+	np.heart = target(np.about, 424, 513, 64, 64, on_heart);
 	lv_obj_remove_event_cb(np.heart, on_heart); /* a tap toggles; the long press that ends in a click must not */
 	lv_obj_add_event_cb(np.heart, on_heart, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(np.heart, on_heart_long, LV_EVENT_LONG_PRESSED, NULL);
@@ -1190,6 +1214,10 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_obj_set_style_transform_pivot_x(np.fav_icon, lv_pct(50), 0); /* the pop grows it round its middle */
 	lv_obj_set_style_transform_pivot_y(np.fav_icon, lv_pct(50), 0);
 	lv_obj_center(np.fav_icon);
+	np.lyr_off = lyrics_button(np.page, 424 - LYR_BTN_CHIP / 2, LYR_OFF_Y - LYR_BTN_CHIP / 2);
+	style_bg(np.lyr_off, ROLE_CTL_FILL); /* on */
+	lv_obj_center(icon(np.lyr_off, &icons_f24, ICON_SUBTITLES, ROLE_ON_CTL));
+	lv_obj_set_ext_click_area(np.lyr_off, 12);
 
 	np.elapsed = label_at(np.page, type_np_caption, ROLE_NP_DIM, BAR_X, 578, 120);
 	np.total = label_at(np.page, type_np_caption, ROLE_NP_DIM, BAR_X + BAR_W - 100, 578, 100);
@@ -1596,7 +1624,7 @@ static bool learn_colour(void) {
 /* Copies the cover in and shows it (once per track, not per frame). */
 static void load_cover(void) {
 	np.cover_ok = false;
-	np.lyr_bd = false; /* the next showing makes the new cover's */
+	np.lyr_fade = false; /* the background may be a new one */
 	mips_free();
 	if (np.cover_key[0] && np.cover_px && np.cover_show) np.cover_ok = thumbs_copy(np.cover_key, COVER, np.cover_px);
 	if (learn_colour()) paint_background(np.dominant);
@@ -1631,8 +1659,7 @@ static void repaint(void) {
 		round_cover(np.cover_show);
 		show_image(np.cover_img, &np.cover_dsc, true);
 	}
-	lyricsview_restyle(np.lyrics);
-	np.lyr_bd = false; /* its corners are rounded into the new background */
+	np.lyr_fade = false;
 	paint_lyrics();
 }
 
@@ -1749,12 +1776,11 @@ static void bind(bool reread_heart) {
 		}
 		np.live = ui_is_station(np.path);
 		show_kind(np.episode ? NPBOOK_EPISODE : np.book ? NPBOOK_BOOK : NPBOOK_MUSIC, np.live);
-		if (np.episode) set_text(np.artist, episode_date());
-		else {
-			char shown[256];
-			set_text(np.artist, ui_station_line(np.path, in_lib ? fmt_shown_name(t.artist, shown, sizeof shown) : "", NULL));
-		} /* a station's: "Connecting…" meanwhile */
-		set_text(np.src_label, np.source);
+		char shown_artist[256];
+		snprintf(np.artist_text, sizeof np.artist_text, "%s", np.episode ? episode_date() :
+			ui_station_line(np.path, in_lib ? fmt_shown_name(t.artist, shown_artist, sizeof shown_artist) : "", NULL));
+		set_text(np.artist, np.artist_text); /* a station's: "Connecting…" meanwhile */
+		paint_source();
 		const char *key = in_lib ? t.cover : "";
 		uint32_t dominant = in_lib ? t.color : 0;
 		bool key_changed = !np.bound || strcmp(np.cover_key, key) != 0;
@@ -1904,7 +1930,7 @@ static void settle_commit(void) {
 		}
 	}
 	np.cover_ok = st.cover_ok;
-	np.lyr_bd = false;
+	np.lyr_fade = false;
 	mips_free();
 	if (np.cover_ok) {
 		if (st.cover_tinted) memcpy(np.cover_show, st.cover_tinted, (size_t)COVER * COVER * 2);
@@ -2275,7 +2301,6 @@ static void prep(void *ud) {
 	case PREP_LYRICS:
 		step = "lyrics";
 		if (strcmp(np.lyr_path, np.path) != 0) lyrics_load();
-		if (lyrics_chosen && lyrics_allowed() && layer_shown()) lyrics_backdrop();
 		prep_step = PREP_NONE;
 		break;
 	default: return;
@@ -2766,6 +2791,7 @@ static void morph_show(bool on) {
 		lv_obj_remove_flag(np.cover_box, LV_OBJ_FLAG_HIDDEN);
 		refl_visible();
 	}
+	paint_lyrics(); /* not under a cover on its way */
 }
 
 static void morph_end(void) {

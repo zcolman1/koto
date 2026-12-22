@@ -54,9 +54,6 @@ const char *np_bg_label(np_bg_t t); /* what Settings calls it: "Gradient", "Blur
 void np_gradient(uint16_t *px, int w, int h, uint32_t top, uint32_t bottom, int y0, int y1);
 /* Rows row0 .. row0 + rows - 1 of np_gradient's w x h image (px points to row 0). */
 void np_gradient_rows(uint16_t *px, int w, int h, int row0, int rows, uint32_t top, uint32_t bottom, int y0, int y1);
-/* The lyrics' backdrop: src (RGB565, size x size, size a multiple of 8 up to 512) blurred into dst, its light kept to
- * keep / 256 (up to 256), 8x8 Bayer dither. False (dst untouched) for a size it cannot take or no memory. */
-bool np_backdrop(const uint16_t *src, uint16_t *dst, int size, int keep);
 uint64_t np_seek_ms(int32_t x, int32_t bar_x, int32_t bar_w, uint64_t duration_ms); /* clamped; 0 when duration 0 */
 int32_t np_seek_fill(uint64_t ms, uint64_t duration_ms, int32_t bar_w);              /* 0..bar_w */
 /* lib_fmt when non-empty ("AAC 256k", "FLAC 16/44.1"); else for a DSD source "DSD64" or

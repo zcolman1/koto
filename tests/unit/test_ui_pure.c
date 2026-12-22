@@ -1532,37 +1532,6 @@ static void test_np_bg_parse(void) {
 	CHECK(NP_BG_COUNT == 6);
 }
 
-/* A flat cover stays its colour (darkened by keep, within the dither); a hard edge comes out a soft ramp. */
-static void test_np_backdrop(void) {
-	enum { S = 256 };
-	static uint16_t src[S * S], dst[S * S];
-	CHECK(!np_backdrop(src, dst, 44, 256)); /* not a multiple of 8 */
-	for (int i = 0; i < S * S; i++) src[i] = 0xF800;
-	CHECK(np_backdrop(src, dst, S, 256));
-	bool same = true;
-	for (int i = 0; i < S * S; i++) same = same && dst[i] == 0xF800;
-	CHECK(same);
-	for (int i = 0; i < S * S; i++) src[i] = 0xFFFF;
-	CHECK(np_backdrop(src, dst, S, 128));
-	bool half = true;
-	for (int i = 0; i < S * S; i++) {
-		int r = dst[i] >> 11, g = dst[i] >> 5 & 63;
-		half = half && (r == 15 || r == 16) && (g == 31 || g == 32);
-	}
-	CHECK(half);
-	for (int y = 0; y < S; y++)
-		for (int x = 0; x < S; x++) src[y * S + x] = x < S / 2 ? 0x0000 : 0xFFFF;
-	CHECK(np_backdrop(src, dst, S, 256));
-	int worst = 0;
-	for (int x = 0; x + 1 < S; x++) {
-		int d = (dst[S * 8 + x + 1] >> 11) - (dst[S * 8 + x] >> 11);
-		if (d < 0) d = -d;
-		if (d > worst) worst = d;
-	}
-	CHECK(dst[S * 8] >> 11 == 0 && dst[S * 8 + S - 1] >> 11 == 31);
-	CHECK(worst <= 2); /* no step: 31 levels spread over the middle cells */
-}
-
 static void test_np_gradient(void) {
 	uint16_t px[4 * 10];
 	np_gradient(px, 4, 10, 0xff0000, 0, 2, 8);
@@ -2144,7 +2113,6 @@ void run_ui_pure_tests(void) {
 	RUN(test_np_sets_defaults);
 	RUN(test_np_sets_per_background);
 	RUN(test_np_prof_sets);
-	RUN(test_np_backdrop);
 	RUN(test_np_gradient);
 	RUN(test_np_gradient_matches_reference);
 	RUN(test_cp_slider);
