@@ -47,10 +47,12 @@ void statusbar_set_page_bg(role_t r);
  * with the same dsc after its pixels or data pointer changed (the header reach's scroll): it is drawn anew. Over the
  * Control Panel the image waits, hidden, for the panel to close. */
 void statusbar_set_page_image(const lv_image_dsc_t *dsc);
-/* The bar's text over a page's picture: light or dark whatever the appearance; INK_PAGE the theme's, as every page
- * change leaves it (statusbar_set_page_bg). */
-void statusbar_set_ink(style_ink_t ink);
+/* The bar's text over a page's picture, light or dark whatever the appearance: the left end's (the time and what
+ * follows it) and the right's (the volume and the battery), which a cover may have different things under. INK_PAGE the
+ * theme's, as every page change leaves both (statusbar_set_page_bg). */
+void statusbar_set_ink(style_ink_t left, style_ink_t right);
 style_ink_t statusbar_ink(void);
+style_ink_t statusbar_ink_right(void);
 /* The dsc statusbar_set_page_image shows now, or NULL. */
 const lv_image_dsc_t *statusbar_page_image(void);
 /* statusbar_set_page_bg's role. */
@@ -61,7 +63,7 @@ typedef struct {
 	role_t role;
 	const lv_image_dsc_t *img;
 	int32_t x;
-	style_ink_t ink; /* statusbar_set_ink's for the page */
+	style_ink_t ink, ink_right; /* statusbar_set_ink's for the page */
 	bool fullscreen; /* the page owns y 0..KIT_STATUS_H-1: this side of a split bar stays transparent */
 } statusbar_page_t;
 /* While two pages show side by side (a slide, a swipe): the bar's background is left's over x 0 .. seam - 1 and

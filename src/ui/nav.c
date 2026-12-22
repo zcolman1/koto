@@ -175,6 +175,7 @@ static statusbar_page_t bar_now(void) {
 		.role = statusbar_page_bg(),
 		.img = statusbar_page_image(),
 		.ink = statusbar_ink(),
+		.ink_right = statusbar_ink_right(),
 		.fullscreen = statusbar_is_hidden(),
 	};
 }
@@ -399,7 +400,7 @@ typedef struct {
 	bool title_up;       /* the small title's state as last laid out */
 	int32_t line_at;     /* nav_header_set_line_at: the scroll from which the hairline shows; 0: any */
 	bool clear;          /* nav_header_set_clear: over a backdrop */
-	style_ink_t ink;     /* nav_header_set_ink */
+	style_ink_t ink, ink_right; /* nav_header_set_ink */
 	char text[NAV_TITLE_MAX]; /* the title in full: a DOTS label cuts its own text to "..." */
 } header_t;
 
@@ -686,8 +687,8 @@ static void paint_parts(header_t *h) {
 		if (c == h->title || c == h->back || c == h->hairline) continue;
 		lv_obj_t *glyph = lv_obj_get_child(c, 0);
 		if (!glyph || !lv_obj_check_type(glyph, &lv_label_class)) continue;
-		style_apply_ink(glyph, PROP_TEXT, r, 0, h->ink);
-		style_apply_ink(c, PROP_BG, ROLE_SURFACE, LV_STATE_PRESSED, h->ink);
+		style_apply_ink(glyph, PROP_TEXT, r, 0, h->ink_right);
+		style_apply_ink(c, PROP_BG, ROLE_SURFACE, LV_STATE_PRESSED, h->ink_right);
 	}
 }
 
@@ -698,10 +699,11 @@ void nav_header_set_clear(lv_obj_t *header, bool clear) {
 	paint_parts(h);
 }
 
-void nav_header_set_ink(lv_obj_t *header, style_ink_t ink) {
+void nav_header_set_ink(lv_obj_t *header, style_ink_t ink, style_ink_t right) {
 	header_t *h = header_find(header);
-	if (!h || h->ink == ink) return;
+	if (!h || (h->ink == ink && h->ink_right == right)) return;
 	h->ink = ink;
+	h->ink_right = right;
 	paint_parts(h);
 }
 

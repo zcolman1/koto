@@ -165,9 +165,9 @@ void nav_header_set_large_title(lv_obj_t *header, bool large);
 void nav_header_set_large_title_at(lv_obj_t *header, int32_t y);
 /* The hairline waits until the tracked scroller is past y (0, as at first: it shows at any scroll). */
 void nav_header_set_line_at(lv_obj_t *header, int32_t y);
-/* The bar's title, back and icons over a picture: light or dark whatever the appearance (INK_PAGE, the theme's, at
- * first). An icon added later takes it at the next change. */
-void nav_header_set_ink(lv_obj_t *header, style_ink_t ink);
+/* The bar over a picture, its title and back and (right) its icons: light or dark whatever the appearance (INK_PAGE,
+ * the theme's, at first). An icon added later takes it at the next change. */
+void nav_header_set_ink(lv_obj_t *header, style_ink_t ink, style_ink_t right);
 /* Over a backdrop (the album and artist pages'): the bar, which has no background of its own, lets it show, and the
  * back chevron and label and the screen's icons in the bar take ROLE_TEXT instead of the accent (ROLE_HEADER); the
  * scrolled hairline as ever. Off at first. A screen that colours an icon itself (a favourite's heart) paints it again

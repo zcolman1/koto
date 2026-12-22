@@ -1313,6 +1313,38 @@ static pagebg_thumb_t grey_cover(const char *key, int size, uint16_t *px, bool n
 	return PAGEBG_THUMB_IN;
 }
 
+/* White but for a black block behind the clock and Back. */
+static pagebg_thumb_t parted_cover(const char *key, int size, uint16_t *px, bool now) {
+	(void)key;
+	(void)now;
+	for (int y = 0; y < size; y++)
+		for (int x = 0; x < size; x++) px[y * size + x] = x < size * 3 / 10 ? 0 : 0xFFFF;
+	return PAGEBG_THUMB_IN;
+}
+
+/* Each end of the bars takes the ink that reads over its own part of the cover. */
+static void test_pagebg_poster_ink_ends(void) {
+	view_setup();
+	pagebg_thumb_t (*saved)(const char *, int, uint16_t *, bool) = pagebg_thumb_fn;
+	pagebg_thumb_fn = parted_cover;
+	prefs_set("ui.pages", "gradient");
+	static pagebg_view_t v;
+	lv_obj_t *root = lv_obj_create(lv_screen_active());
+	pagebg_view_create(&v, root);
+	appearance_t was = style_appearance();
+	style_set_appearance(APPEARANCE_DARK); /* the page's own text is light */
+	CHECK(pagebg_view_bind_poster(&v, "pppppppppppppppp", 0x808080, 586, 400, 0));
+	CHECK(statusbar_ink() == INK_PAGE && statusbar_ink_right() == INK_DARK);
+	CHECK(pagebg_view_ink(&v, PAGEBG_INK_LEFT, 70, 102, INK_PAGE) == INK_PAGE);
+	CHECK(pagebg_view_ink(&v, PAGEBG_INK_CORNER, 70, 102, INK_PAGE) == INK_DARK);
+	style_set_appearance(was);
+	pagebg_view_hide(&v);
+	statusbar_set_page_bg(ROLE_BG);
+	lv_timer_handler();
+	lv_obj_delete(root);
+	pagebg_thumb_fn = saved;
+}
+
 /* A poster shows its cover as it is above the title's fade, which then only goes toward the page's colour. The bars'
  * text is dark over a white cover and light over a black one in either appearance, and the page's own below it. */
 static void test_pagebg_poster(void) {
@@ -1343,9 +1375,9 @@ static void test_pagebg_poster(void) {
 			}
 			CHECK(white == light_page || back == 0); /* the page's own colour goes by the gradient's tint and back */
 			style_ink_t want = white == light_page ? INK_PAGE : white ? INK_DARK : INK_LIGHT;
-			CHECK(pagebg_view_ink(&v, 50, 122, INK_PAGE) == want && statusbar_ink() == want);
+			CHECK(pagebg_view_ink(&v, PAGEBG_INK_LEFT, 70, 102, INK_PAGE) == want && statusbar_ink() == want && statusbar_ink_right() == want);
 			pagebg_view_scroll(&v, 470);
-			CHECK(pagebg_view_ink(&v, 50, 122, want) == INK_PAGE && statusbar_ink() == INK_PAGE);
+			CHECK(pagebg_view_ink(&v, PAGEBG_INK_LEFT, 70, 102, want) == INK_PAGE && statusbar_ink() == INK_PAGE && statusbar_ink_right() == INK_PAGE);
 		}
 	style_set_appearance(was);
 	pagebg_view_hide(&v);
@@ -1428,4 +1460,5 @@ void run_backdrop_tests(void) {
 	RUN(test_pagebg_press_dropped);
 	RUN(test_pagebg_two_views);
 	RUN(test_pagebg_poster);
+	RUN(test_pagebg_poster_ink_ends);
 }

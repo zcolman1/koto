@@ -101,7 +101,7 @@ typedef struct pagebg_view {
 	bool edge;       /* the frame is one flat colour ending sharp at fade_y (pagebg_view_edge) */
 	uint32_t serial; /* the build the image shows */
 	int slot;        /* the buffer the page has, -1 none */
-	style_ink_t ink; /* the status bar's over it */
+	style_ink_t ink, ink_right; /* the status bar's over it: the time's end, and the battery's */
 	struct pagebg_view *next; /* every view made, listed */
 } pagebg_view_t;
 void pagebg_view_create(pagebg_view_t *v, lv_obj_t *root);
@@ -114,9 +114,11 @@ bool pagebg_view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant
 bool pagebg_view_bind_playlist(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll);
 bool pagebg_view_bind_poster(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int title_y,
 	int32_t scroll);
-/* The ink that reads over screen rows y0..y1 of a poster as it is scrolled now (was: the ink there so far, kept in a
- * close call); INK_PAGE for any other view. The status bar's the view sets itself. */
-style_ink_t pagebg_view_ink(const pagebg_view_t *v, int y0, int y1, style_ink_t was);
+/* The ink that reads over screen rows y0..y1 of a poster as it is scrolled now, at one of the places the bars have text
+ * (was: the ink there so far, kept in a close call); INK_PAGE for any other view. The status bar's the view sets
+ * itself. */
+typedef enum { PAGEBG_INK_LEFT, PAGEBG_INK_RIGHT, PAGEBG_INK_CORNER, PAGEBG_INKS } pagebg_ink_t;
+style_ink_t pagebg_view_ink(const pagebg_view_t *v, pagebg_ink_t at, int y0, int y1, style_ink_t was);
 /* The list scrolled: the header reach's image and slice follow it (nothing for the whole page or none). */
 void pagebg_view_scroll(pagebg_view_t *v, int32_t scroll);
 /* The shown frame is one flat colour ending sharp at fade_y (Cover colour on the header, or a cover look without its

@@ -26,9 +26,20 @@ enum { THUMB = 160, BAND = 24, HOLD_PARTS = 4 };
 
 /* The poster's rows: the whole cover down to POSTER_LEAD above the title, gone by POSTER_END. */
 enum { POSTER_SRC = 400, POSTER_BAND = 12, POSTER_LEAD = 84, POSTER_END = 476 };
-/* What the bars' text stands on, for its ink: the levels of the cover's two sides (INK_SIDE wide, where the text is), by
- * bands of INK_BAND rows. Dark text over INK_LEVEL and light under it, kept within INK_KEEP of it. */
-enum { INK_BAND = 10, INK_BANDS = (POSTER_END + INK_BAND - 1) / INK_BAND, INK_SIDE = 160, INK_LEVEL = 140, INK_KEEP = 14 };
+/* What the bars' text stands on, for its ink: how much of the cover (of 255) is bright right where the text is, by
+ * bands of INK_BAND rows; a pixel counts in full from INK_WHITE, not at all to INK_BLACK and in part between, where
+ * either ink reads. Dark text where most is bright and light where most is not, kept within INK_KEEP of half. Not the
+ * average over a wider strip: a cover black and white in parts averages to a grey that is nowhere on it. The status
+ * bar's two ends have one ink unless more than INK_SHARE of an end would be lost in it. */
+enum { INK_BAND = 10, INK_BANDS = (POSTER_END + INK_BAND - 1) / INK_BAND, INK_BLACK = 110, INK_WHITE = 170, INK_KEEP = 14,
+	INK_SHARE = 153 };
+#define STATUS_TEXT_Y0 10 /* the rows of the status bar its text is in */
+#define STATUS_TEXT_Y1 40
+static const struct { int16_t x0, x1; } ink_at[PAGEBG_INKS] = {
+	[PAGEBG_INK_LEFT] = {12, 132},     /* the time; Back */
+	[PAGEBG_INK_RIGHT] = {300, 468},   /* the volume and the battery */
+	[PAGEBG_INK_CORNER] = {424, 472},  /* a bar's button */
+};
 
 np_bg_t pagebg_bg_parse(const char *s) {
 	if (s)
@@ -281,7 +292,7 @@ typedef enum { PH_COPY, PH_PLANES, PH_HOLD, PH_ROWS, PH_POSTER, PH_TINT, PH_DONE
 typedef struct {
 	uint16_t *px, *thumb;
 	uint16_t *big; /* a poster's cover, while it is painted */
-	uint8_t level[INK_BANDS]; /* a poster's, for the bars' ink */
+	uint8_t bright[PAGEBG_INKS][INK_BANDS]; /* a poster's, for the bars' ink */
 	paint_t *paint;
 	params_t p;
 	bool live, made, fresh, thumb_ok, big_ok;
@@ -484,18 +495,21 @@ static void poster_rows(uint16_t *px, const uint16_t *src, int y0, int y1, int f
 	}
 }
 
-/* The painted rows' levels at the two sides, by bands (a row in two, a pixel in four). */
-static void poster_levels(slot_t *s) {
-	for (int b = 0; b < INK_BANDS; b++) {
-		uint32_t sum = 0, n = 0;
-		for (int y = b * INK_BAND; y < (b + 1) * INK_BAND; y += 2)
-			for (int x = 0; x < INK_SIDE; x += 4, n += 2) {
+/* How much of the painted rows is bright under the bars' texts, by bands (a row in two, a pixel in two). */
+static void poster_bright(slot_t *s) {
+	for (int k = 0; k < PAGEBG_INKS; k++)
+		for (int b = 0; b < INK_BANDS; b++) {
+			uint32_t bright = 0, n = 0;
+			for (int y = b * INK_BAND; y < (b + 1) * INK_BAND; y += 2) {
 				const uint16_t *row = s->px + (size_t)y * PAGEBG_W;
-				uint32_t p[2] = {row[x], row[PAGEBG_W - 1 - x]};
-				for (int k = 0; k < 2; k++) sum += 2 * ((p[k] >> 11) << 3) + 5 * ((p[k] >> 5 & 63) << 2) + ((p[k] & 31) << 3);
+				for (int x = ink_at[k].x0; x < ink_at[k].x1; x += 2, n++) {
+					uint32_t p = row[x];
+					int32_t level = (int32_t)(2 * ((p >> 11) << 3) + 5 * ((p >> 5 & 63) << 2) + ((p & 31) << 3)) / 8;
+					bright += (uint32_t)(level < INK_BLACK ? 0 : level > INK_WHITE ? INK_WHITE - INK_BLACK : level - INK_BLACK);
+				}
 			}
-		s->level[b] = (uint8_t)(sum / (8 * n));
-	}
+			s->bright[k][b] = (uint8_t)(bright * 255 / ((INK_WHITE - INK_BLACK) * n));
+		}
 }
 
 /* One slice of the slot's build. False when it did nothing (a press waiting for the thumbnail, or done). */
@@ -555,7 +569,7 @@ static bool slot_step(slot_t *s, bool now) {
 		poster_rows(s->px, s->big, y, y1, s->p.poster - POSTER_LEAD, &p->fin);
 		s->part = y1;
 		if (y1 < POSTER_END) return true;
-		poster_levels(s);
+		poster_bright(s);
 		free(s->big);
 		s->big = NULL;
 		s->phase = PH_TINT;
@@ -788,16 +802,47 @@ static bool view_on_top(const pagebg_view_t *v) {
 	return !cur || cur->root == root;
 }
 
-style_ink_t pagebg_view_ink(const pagebg_view_t *v, int y0, int y1, style_ink_t was) {
+/* How bright the poster is at a bar's text on screen rows y0..y1 (0-255), or -1: no poster there. */
+static int32_t bright_at(const pagebg_view_t *v, pagebg_ink_t at, int y0, int y1) {
 	const slot_t *s = v->px && v->slot >= 0 ? &slots[v->slot] : NULL;
 	int32_t scroll = v->scroll > 0 ? v->scroll : 0;
 	int b0 = (y0 + scroll) / INK_BAND, b1 = (y1 + scroll + INK_BAND - 1) / INK_BAND;
-	if (!s || !s->made || !s->big_ok || b1 > INK_BANDS) return INK_PAGE; /* below the cover: the page's own */
+	if (!s || !s->made || !s->big_ok || b1 > INK_BANDS) return -1;
 	int32_t sum = 0;
-	for (int b = b0; b < b1; b++) sum += s->level[b];
-	bool page_light = s->p.a == APPEARANCE_DARK, was_light = was == INK_PAGE ? page_light : was == INK_LIGHT;
-	bool light = sum < (INK_LEVEL + (was_light ? INK_KEEP : -INK_KEEP)) * (b1 - b0);
-	return light == page_light ? INK_PAGE : light ? INK_LIGHT : INK_DARK;
+	for (int b = b0; b < b1; b++) sum += s->bright[at][b];
+	return sum / (b1 - b0);
+}
+
+static bool page_light(const pagebg_view_t *v) {
+	return slots[v->slot].p.a == APPEARANCE_DARK;
+}
+
+static bool was_light(const pagebg_view_t *v, style_ink_t was) {
+	return was == INK_PAGE ? page_light(v) : was == INK_LIGHT;
+}
+
+static style_ink_t ink_of(const pagebg_view_t *v, bool light) {
+	return light == page_light(v) ? INK_PAGE : light ? INK_LIGHT : INK_DARK;
+}
+
+style_ink_t pagebg_view_ink(const pagebg_view_t *v, pagebg_ink_t at, int y0, int y1, style_ink_t was) {
+	int32_t bright = bright_at(v, at, y0, y1);
+	if (bright < 0) return INK_PAGE; /* below the cover: the page's own */
+	return ink_of(v, bright < 128 + (was_light(v, was) ? INK_KEEP : -INK_KEEP));
+}
+
+/* The status bar's two inks, one for both ends where it reads at both. */
+static void status_ink(pagebg_view_t *v) {
+	style_ink_t l = pagebg_view_ink(v, PAGEBG_INK_LEFT, STATUS_TEXT_Y0, STATUS_TEXT_Y1, v->ink);
+	style_ink_t r = pagebg_view_ink(v, PAGEBG_INK_RIGHT, STATUS_TEXT_Y0, STATUS_TEXT_Y1, v->ink_right);
+	if (l != r) {
+		int32_t a = bright_at(v, PAGEBG_INK_LEFT, STATUS_TEXT_Y0, STATUS_TEXT_Y1);
+		int32_t b = bright_at(v, PAGEBG_INK_RIGHT, STATUS_TEXT_Y0, STATUS_TEXT_Y1);
+		int32_t lost_light = LV_MAX(a, b), lost_dark = 255 - LV_MIN(a, b); /* the worse end's, in either */
+		if (LV_MIN(lost_light, lost_dark) <= INK_SHARE + (v->ink == v->ink_right ? INK_KEEP : -INK_KEEP) / 2)
+			l = r = ink_of(v, lost_light <= lost_dark);
+	}
+	statusbar_set_ink(v->ink = l, v->ink_right = r);
 }
 
 static void view_place(pagebg_view_t *v, int32_t scroll) {
@@ -807,7 +852,7 @@ static void view_place(pagebg_view_t *v, int32_t scroll) {
 	if (past) {
 		lv_obj_add_flag(v->img, LV_OBJ_FLAG_HIDDEN);
 		if (view_on_top(v)) {
-			statusbar_set_ink(v->ink = INK_PAGE);
+			statusbar_set_ink(v->ink = INK_PAGE, v->ink_right = INK_PAGE);
 			statusbar_set_page_image(NULL);
 		}
 		return;
@@ -823,7 +868,7 @@ static void view_place(pagebg_view_t *v, int32_t scroll) {
 	if (!view_on_top(v)) return; /* a page swiped or sliding away: the bars are the arriving page's */
 	/* The mini player's top corners over the whole page's backdrop; the header's ends in the page colour there. */
 	minibar_set_page_behind(v->reach == PAGEBG_REACH_PAGE ? v->px : NULL);
-	statusbar_set_ink(v->ink = pagebg_view_ink(v, 0, KIT_STATUS_H, v->ink));
+	status_ink(v);
 	if (statusbar_page_image() == &v->bar && same) return; /* shows it already */
 	statusbar_set_page_image(&v->bar);
 }
@@ -859,7 +904,7 @@ static void view_drop(pagebg_view_t *v, bool bars) {
 	if (!bars) return;
 	if (statusbar_page_image() == &v->bar) {
 		statusbar_set_page_image(NULL);
-		statusbar_set_ink(v->ink = INK_PAGE);
+		statusbar_set_ink(v->ink = INK_PAGE, v->ink_right = INK_PAGE);
 	}
 	if (was) minibar_set_page_behind(NULL);
 }

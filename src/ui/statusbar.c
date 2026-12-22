@@ -3,6 +3,7 @@
 #include "lvgl_private.h" /* lv_cover_check_info_t */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
@@ -42,7 +43,7 @@ static struct {
 	} part[2];
 	bool split;
 	int32_t seam; /* ... where they meet, and their inks */
-	style_ink_t side[2];
+	style_ink_t side[2][2]; /* each page's, for the bar's left end and its right */
 	bool clear; /* statusbar_set_clear: transparent background over a full-height transition card */
 	int volume_step, battery;
 	bool charging;
@@ -52,7 +53,7 @@ static struct {
 	int wifi;   /* statusbar_set_wifi's state: 0 hidden, 1 faint, 2 connected */
 	bool volume_host; /* the USB DAC's One volume: the host holds the level */
 	role_t bg; /* the background role, from statusbar_set_page_bg */
-	style_ink_t ink; /* statusbar_set_ink's */
+	style_ink_t ink[2]; /* statusbar_set_ink's: the left end's and the right's */
 	bool over_panel;
 	bool panel_dark; /* ... a dark one: the dark set's text */
 	int32_t index; /* the bar's child index before it moved over the panel */
@@ -86,11 +87,13 @@ static lv_obj_t *make_box(lv_obj_t *parent, int x, int y, int w, int h, role_t r
 }
 
 /* A colour role from the dark set while the bar is over the Control Panel (dark in both appearances), else in the
- * page's ink (while two pages show, the one's its middle is over). */
+ * page's ink for its end of the bar (while two pages show, the page's its middle is over). */
 static void paint(lv_obj_t *o, style_prop_t p, role_t r) {
-	style_ink_t ink = sb.ink;
+	int32_t mid = lv_obj_get_x(o) + lv_obj_get_width(o) / 2;
+	bool right = mid >= SCREEN_W_BAR / 2;
+	style_ink_t ink = sb.ink[right];
 	if (sb.over_panel) ink = sb.panel_dark ? INK_LIGHT : INK_PAGE;
-	else if (sb.split) ink = sb.side[lv_obj_get_x(o) + lv_obj_get_width(o) / 2 >= sb.seam];
+	else if (sb.split) ink = sb.side[mid >= sb.seam][right];
 	style_apply_ink(o, p, r, 0, ink);
 }
 
@@ -290,9 +293,14 @@ void statusbar_split(int32_t seam, const statusbar_page_t *left, const statusbar
 	part_set(0, 0, left->fullscreen ? 0 : seam, left);
 	part_set(1, seam, right->fullscreen ? 0 : SCREEN_W_BAR - seam, right);
 	sb.seam = seam;
-	sb.side[0] = left->ink;
-	sb.side[1] = right->ink;
-	if (left->ink != sb.ink || right->ink != sb.ink) repaint(); /* else every part has its colour */
+	const statusbar_page_t *pages[2] = {left, right};
+	bool differ = false; /* else every part has its colour */
+	for (int i = 0; i < 2; i++) {
+		sb.side[i][0] = pages[i]->ink;
+		sb.side[i][1] = pages[i]->ink_right;
+		differ |= sb.side[i][0] != sb.ink[0] || sb.side[i][1] != sb.ink[1];
+	}
+	if (differ) repaint();
 }
 
 void statusbar_unsplit(void) {
@@ -305,7 +313,7 @@ void statusbar_unsplit(void) {
 	if (!sb.over_panel && !sb.clear) lv_obj_remove_local_style_prop(sb.bar, LV_STYLE_BG_OPA, 0);
 	if (!sb.over_panel) lv_obj_set_flag(sb.bar, LV_OBJ_FLAG_HIDDEN, sb.hidden);
 	apply_page_image();
-	if (sb.side[0] != sb.side[1] || sb.side[0] != sb.ink) repaint();
+	if (memcmp(sb.side[0], sb.ink, sizeof sb.ink) != 0 || memcmp(sb.side[1], sb.ink, sizeof sb.ink) != 0) repaint();
 }
 
 void statusbar_set_clear(bool clear) {
@@ -321,7 +329,7 @@ role_t statusbar_page_bg(void) {
 
 void statusbar_set_page_bg(role_t r) {
 	sb.bg = r;
-	statusbar_set_ink(INK_PAGE); /* as the image: a page over a cover sets its own in its show */
+	statusbar_set_ink(INK_PAGE, INK_PAGE); /* as the image: a page over a cover sets its own in its show */
 	if (sb.page_dsc) {
 		sb.page_dsc = NULL; /* every page change: a backdrop page sets it again in its show */
 		apply_page_image();
@@ -362,14 +370,19 @@ void statusbar_over_panel(bool on, bool dark) {
 	repaint();
 }
 
-void statusbar_set_ink(style_ink_t ink) {
-	if (ink == sb.ink) return;
-	sb.ink = ink;
+void statusbar_set_ink(style_ink_t left, style_ink_t right) {
+	if (left == sb.ink[0] && right == sb.ink[1]) return;
+	sb.ink[0] = left;
+	sb.ink[1] = right;
 	if (sb.bar && !sb.over_panel) repaint(); /* over the panel: kept for the close */
 }
 
 style_ink_t statusbar_ink(void) {
-	return sb.ink;
+	return sb.ink[0];
+}
+
+style_ink_t statusbar_ink_right(void) {
+	return sb.ink[1];
 }
 
 /* The speaker and its number; in the USB DAC's One volume the speaker stays, without a number. */

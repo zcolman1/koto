@@ -98,6 +98,7 @@
  *                              library, albums, artists, tracks, genres (Albums'), books, playlists, folders, search
  *                              (cleared first), podsearch, radio, radio-search, settings, bluetooth, wifi, datetime, lists, sound, lockset, night, eq, filepick or dac. Home is nav_home; the others push onto the
  *                              history (from Home: [Home, page]). Follow it with "wait 400" for the slide.
+ *   go album <id>              an album's page, by the library's id; go eqedit <id> an EQ setting's editor
  *   pageslide <0|1|start>      nav_set_page_slide; start: as nav_init read it from the pref. A script starts with it
  *                              off, so a check reads a page right after the tap that opens it; the row and pref stay
  *   volume-raw                 "volume-raw: <n>", the attenuation sent to the DAC (half-dB units)
@@ -1496,6 +1497,8 @@ static void step(lv_timer_t *t) {
 			if (a && a->play_episode) a->play_episode(v.x0);
 		} else if (sscanf(l, "go eqedit %d", &v.x0) == 1 && nav_registered(SCR_EQ_EDIT)) {
 			nav_go(SCR_EQ_EDIT, v.x0); /* a setting's editor, by its id */
+		} else if (sscanf(l, "go album %d", &v.x0) == 1) {
+			nav_go(SCR_ALBUM, v.x0); /* an album's page, by the library's id */
 		} else if (strncmp(l, "go ", 3) == 0 && ui_go(l + 3)) {
 			/* the page is open (an unknown name falls through to "cannot read") */
 		} else if (strcmp(l, "volume-raw") == 0) {

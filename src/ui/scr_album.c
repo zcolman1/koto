@@ -75,7 +75,7 @@ static struct {
 	char label[128];
 	album_layout_t lay; /* the layout built */
 	place_t at;
-	style_ink_t ink; /* the bar's */
+	style_ink_t ink, ink_right; /* the bar's: Back's, and its button's */
 	lv_obj_t *more;
 	size_t n; /* the album's tracks */
 	/* Two discs or more: a heading row for each, then its tracks (groups maps the rows); else none, a row a track. */
@@ -456,8 +456,11 @@ static void paint_artist(bool over) {
 
 /* The bar's text reads over what a poster has behind it as it scrolls. */
 static void ink_bar(void) {
-	s.ink = pagebg_view_ink(&s.bg, KIT_STATUS_H, PAGEBG_LIST_Y, s.ink);
-	nav_header_set_ink(s.bar, s.ink);
+	/* The rows the text is in, the middle of the bar. */
+	int mid = (KIT_STATUS_H + PAGEBG_LIST_Y) / 2;
+	s.ink = pagebg_view_ink(&s.bg, PAGEBG_INK_LEFT, mid - 16, mid + 16, s.ink);
+	s.ink_right = pagebg_view_ink(&s.bg, PAGEBG_INK_CORNER, mid - 16, mid + 16, s.ink_right);
+	nav_header_set_ink(s.bar, s.ink, s.ink_right);
 }
 
 /* The backdrop for the album's cover (an album without art: none), and what changes over it: the clear bar, the
@@ -597,7 +600,7 @@ static void build_header(album_layout_t lay) {
 	if (s.heart && lv_obj_get_parent(s.heart) == s.bar) lv_obj_delete(s.heart);
 	if (s.more && lv_obj_get_parent(s.more) == s.bar) lv_obj_delete(s.more);
 	lv_obj_clean(h);
-	nav_header_set_ink(s.bar, s.ink = INK_PAGE); /* the new icons are made in it */
+	nav_header_set_ink(s.bar, s.ink = INK_PAGE, s.ink_right = INK_PAGE); /* the new icons are made in it */
 	s.art = s.heart = s.heart_icon = s.more = s.play = s.shuffle = NULL;
 	s.lay = lay;
 	place_t p = place_of(lay, "");
