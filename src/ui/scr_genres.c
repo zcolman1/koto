@@ -5,6 +5,7 @@
 
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
+#include "src/ui/fmt.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
 #include "src/ui/rowcache.h"
@@ -54,7 +55,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 		return;
 	}
 	char line[64];
-	snprintf(line, sizeof line, trn("%d album", "%d albums", (long)g->albums), g->albums);
+	fmt_albums(line, sizeof line, (size_t)g->albums);
 	rows_bind(row, NULL, g->name, strcmp(saved, g->key) == 0 ? ROLE_ACCENT : ROLE_TEXT, line, NULL);
 }
 

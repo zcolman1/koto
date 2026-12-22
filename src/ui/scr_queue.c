@@ -357,7 +357,7 @@ static void update_line(void) {
 	size_t n = count();
 	char text[160];
 	if (q.ep) { /* the Queue tab's line: "2 episodes" */
-		snprintf(text, sizeof text, trn("%zu episode", "%zu episodes", (long)n), n);
+		fmt_episodes(text, sizeof text, n);
 		sheetpage_set_text(q.tabs.line[BMTABS_FIRST], text);
 		return;
 	}

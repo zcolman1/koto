@@ -8,6 +8,7 @@
 
 #include "src/core/lang.h"
 #include "src/engine/playqueue.h"
+#include "src/ui/fmt.h"
 #include "src/ui/palette.h"
 
 /* np_accent's fallback for a cover with no colour of its own: the periwinkle that was the dark
@@ -354,8 +355,8 @@ size_t np_queue_remaining(size_t current, size_t count) {
 
 void np_queue_line(char *out, size_t cap, size_t tracks, uint64_t total_ms, bool known) {
 	if (cap == 0) return;
-	int n = snprintf(out, cap, trn("%zu track", "%zu tracks", (long)tracks), tracks);
-	if (known) append_hours_minutes(out, cap, n, total_ms);
+	fmt_tracks(out, cap, tracks);
+	if (known) append_hours_minutes(out, cap, (int)strlen(out), total_ms);
 }
 
 const char *np_queue_last_text(int repeat, bool station) {

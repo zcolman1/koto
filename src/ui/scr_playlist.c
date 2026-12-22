@@ -341,7 +341,7 @@ static void swipe_cancelled(void) {
 /* The header's line ("4 tracks · 16 min", the time once it is known) and buttons for s.n entries; empty says why. */
 static void set_meta(const char *empty) {
 	char text[256];
-	if (s.n) snprintf(text, sizeof text, trn("%zu track", "%zu tracks", (long)s.n), s.n);
+	if (s.n) fmt_tracks(text, sizeof text, s.n);
 	if (s.n && s.total_ms) {
 		char len[48];
 		fmt_listen(len, sizeof len, s.total_ms);

@@ -383,8 +383,8 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 		const lib_artist_t *a = &s.res.artists[i];
 		form(row, false, false, false);
 		char na[64], nt[64];
-		snprintf(na, sizeof na, trn("%d album", "%d albums", (long)a->albums), a->albums);
-		snprintf(nt, sizeof nt, trn("%d track", "%d tracks", (long)a->tracks), a->tracks);
+		fmt_albums(na, sizeof na, (size_t)a->albums);
+		fmt_tracks(nt, sizeof nt, (size_t)a->tracks);
 		snprintf(line, sizeof line, "%s \xc2\xb7 %s", na, nt);
 		char shown[128];
 		const char *name = title_text(row, a->name, marked, sizeof marked);

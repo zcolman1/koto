@@ -21,6 +21,11 @@ void fmt_album_meta(char *out, size_t cap, const lib_album_t *a);
 
 /* "4,083": n with comma thousands. Truncates to cap, always terminated. */
 void fmt_count(char *out, size_t cap, size_t n);
+/* "5,104 tracks", "1 album", "1,204 songs", "1 episode". */
+void fmt_tracks(char *out, size_t cap, size_t n);
+void fmt_albums(char *out, size_t cap, size_t n);
+void fmt_songs(char *out, size_t cap, size_t n);
+void fmt_episodes(char *out, size_t cap, size_t n);
 /* "1,240 / 4,083": a place from 1 in a count, the fast-scroll bar's bubble on a list with no sort to name (on a
  * grid the top row's first item and the item count). */
 void fmt_place(char *out, size_t cap, size_t n, size_t total);

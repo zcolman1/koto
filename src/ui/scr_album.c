@@ -272,7 +272,7 @@ static void bind_heading(lv_obj_t *row, const lib_disc_t *d) {
 	char title[64], count[64], len[64], line[160];
 	if (d->disc > 0) snprintf(title, sizeof title, tr("Disc %d"), d->disc);
 	else snprintf(title, sizeof title, "%s", tr("No disc number"));
-	snprintf(count, sizeof count, trn("%d track", "%d tracks", (long)d->tracks), d->tracks);
+	fmt_tracks(count, sizeof count, (size_t)d->tracks);
 	fmt_listen(len, sizeof len, d->duration_ms);
 	snprintf(line, sizeof line, "%s \xc2\xb7 %s", count, len);
 	rows_bind_group_heading(row, title, line, s.behind);

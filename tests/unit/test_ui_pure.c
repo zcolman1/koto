@@ -326,6 +326,24 @@ static void test_rowcache_global_evict(void) {
 	rowcache_destroy(c);
 }
 
+static void test_fmt_counts(void) {
+	char b[64];
+	fmt_tracks(b, sizeof b, 5104);
+	CHECK(strcmp(b, "5,104 tracks") == 0);
+	fmt_tracks(b, sizeof b, 1);
+	CHECK(strcmp(b, "1 track") == 0);
+	fmt_albums(b, sizeof b, 999);
+	CHECK(strcmp(b, "999 albums") == 0);
+	fmt_songs(b, sizeof b, 0);
+	CHECK(strcmp(b, "0 songs") == 0);
+	fmt_episodes(b, sizeof b, 1234567);
+	CHECK(strcmp(b, "1,234,567 episodes") == 0);
+	np_queue_line(b, sizeof b, 1204, 6120000, true);
+	CHECK(strcmp(b, "1,204 tracks \xc2\xb7 1 h 42 min") == 0);
+	hub_library_line(b, sizeof b, 1396, 5104);
+	CHECK(strcmp(b, "1,396 albums \xc2\xb7 5,104 tracks") == 0);
+}
+
 static void test_fmt_shown_name(void) {
 	char buf[64], want[64], pseudo[64];
 	static const char *const fixed[] = {UNKNOWN_ARTIST, VARIOUS_ARTISTS, VARIOUS_AUTHORS};
@@ -2178,5 +2196,6 @@ void run_ui_pure_tests(void) {
 	RUN(test_np_title_scroll);
 	RUN(test_hilite_find);
 	RUN(test_hilite_markup);
+	RUN(test_fmt_counts);
 	RUN(test_fmt_shown_name);
 }

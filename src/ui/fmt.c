@@ -48,14 +48,10 @@ static void append(char *out, size_t cap, const char *fmt, ...) {
 	utf8_cut_end(out + len); /* cut between characters */
 }
 
-static void tracks_text(char *buf, size_t cap, int n) {
-	snprintf(buf, cap, trn("%d track", "%d tracks", (long)n), n);
-}
-
 void fmt_album_line(char *out, size_t cap, const lib_album_t *a) {
 	if (!cap) return;
 	char t[96];
-	tracks_text(t, sizeof t, a->tracks);
+	fmt_tracks(t, sizeof t, a->tracks);
 	out[0] = 0;
 	char shown[128];
 	append(out, cap, "%s", fmt_shown_name(a->artist, shown, sizeof shown));
@@ -66,7 +62,7 @@ void fmt_album_line(char *out, size_t cap, const lib_album_t *a) {
 void fmt_group_line(char *out, size_t cap, const lib_album_t *a) {
 	if (!cap) return;
 	char t[96];
-	tracks_text(t, sizeof t, a->tracks);
+	fmt_tracks(t, sizeof t, a->tracks);
 	out[0] = 0;
 	if (a->year) append(out, cap, "%d" SEP, a->year);
 	append(out, cap, "%s", t);
@@ -75,7 +71,7 @@ void fmt_group_line(char *out, size_t cap, const lib_album_t *a) {
 void fmt_album_meta(char *out, size_t cap, const lib_album_t *a) {
 	if (!cap) return;
 	char t[96], d[24];
-	tracks_text(t, sizeof t, a->tracks);
+	fmt_tracks(t, sizeof t, a->tracks);
 	fmt_duration(d, sizeof d, a->duration_ms);
 	out[0] = 0;
 	if (a->year) append(out, cap, "%d" SEP, a->year);
@@ -96,6 +92,34 @@ void fmt_count(char *out, size_t cap, size_t n) {
 		out[o++] = d[i];
 	}
 	out[o] = 0;
+}
+
+void fmt_tracks(char *out, size_t cap, size_t n) {
+	char d[24];
+	fmt_count(d, sizeof d, n);
+	/* TR: %s is a count, "1,204" */
+	snprintf(out, cap, trn("%s track", "%s tracks", (long)n), d);
+}
+
+void fmt_albums(char *out, size_t cap, size_t n) {
+	char d[24];
+	fmt_count(d, sizeof d, n);
+	/* TR: %s is a count, "1,204" */
+	snprintf(out, cap, trn("%s album", "%s albums", (long)n), d);
+}
+
+void fmt_songs(char *out, size_t cap, size_t n) {
+	char d[24];
+	fmt_count(d, sizeof d, n);
+	/* TR: %s is a count, "1,204" */
+	snprintf(out, cap, trn("%s song", "%s songs", (long)n), d);
+}
+
+void fmt_episodes(char *out, size_t cap, size_t n) {
+	char d[24];
+	fmt_count(d, sizeof d, n);
+	/* TR: %s is a count, "1,204" */
+	snprintf(out, cap, trn("%s episode", "%s episodes", (long)n), d);
 }
 
 void fmt_place(char *out, size_t cap, size_t n, size_t total) {

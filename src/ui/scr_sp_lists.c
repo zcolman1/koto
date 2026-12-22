@@ -928,7 +928,7 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	bool ready = st == UI_SP_READY && n;
 	bool buttons = ready;
 	char meta[96] = "";
-	if (ready) snprintf(meta, sizeof meta, trn("%zu song", "%zu songs", (long)n), n);
+	if (ready) fmt_songs(meta, sizeof meta, n);
 	lib_album_t a = {0};
 	bool liked = !strcmp(own, "liked");
 	t->artist_key[0] = '\0';
@@ -1145,7 +1145,7 @@ static void tl_create(int k) {
 	t->save = pagehdr_circle(&t->hdr, tl_on_save, t); /* a bare icon, as Spotify's */
 	pagehdr_place_buttons(t->play, t->shuffle, t->save);
 	pagebg_view_create(&t->bg, root); /* behind the bar and the list */
-	make_status(v, PAGEHDR_H);
+	make_status(v, PAGEHDR_BUTTONS_Y - PAGEHDR_GAP); /* from the picture down: no buttons while there are no songs */
 	v->retry = hooks[k].retry;
 	nav_register(tl_ids[k], &v->scr);
 }

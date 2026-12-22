@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/ui/fmt.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
@@ -278,7 +279,7 @@ static void refresh(page_t *p) {
 		spinner_set(p->spinner, false, 0);
 		show_rows(p, true);
 		char count[96] = "";
-		if (p->st.liked >= 0) snprintf(count, sizeof count, trn("%zu song", "%zu songs", p->st.liked), (size_t)p->st.liked);
+		if (p->st.liked >= 0) fmt_songs(count, sizeof count, (size_t)p->st.liked);
 		else if (a && a->sp_list && !p->liked_asked) { /* the count comes with the list */
 			p->liked_asked = true;
 			const ui_sp_item_t *items;

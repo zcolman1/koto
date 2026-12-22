@@ -487,7 +487,7 @@ static void sync_summary(void) {
 	char text[128] = "";
 	size_t dl = 0;
 	for (size_t i = 0; i < s.n; i++) dl += s.eps[i].downloaded;
-	if (s.n) snprintf(text, sizeof text, trn("%zu episode", "%zu episodes", (long)s.n), s.n);
+	if (s.n) fmt_episodes(text, sizeof text, s.n);
 	if (dl) {
 		size_t k = strlen(text);
 		k += (size_t)snprintf(text + k, sizeof text - k, " \xc2\xb7 ");

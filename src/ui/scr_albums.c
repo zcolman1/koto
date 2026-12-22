@@ -202,9 +202,9 @@ static void check_genre(void) {
 /* The views share one strip and preference. The list view's rows and empty-state line reserve its
  * touch column. The cover grid keeps its full width, so its 220 px covers draw unscaled, and the
  * strip lies over it as a pill, which may fade while the grid is idle; over Cover Flow it stays, bare (the covers
- * keep clear of it). */
+ * keep clear of it). An empty list has none. */
 static void update_strip(void) {
-	bool eligible = sorts[s.sort].sort == LIB_SORT_TITLE || sorts[s.sort].sort == LIB_SORT_ARTIST;
+	bool eligible = s.count && (sorts[s.sort].sort == LIB_SORT_TITLE || sorts[s.sort].sort == LIB_SORT_ARTIST);
 	coverflow_set_letters(eligible); /* over Cover Flow's right edge too, in place of its fast-scroll bar */
 	int inset = azstrip_apply(s.strip, eligible);
 	azstrip_set_overlay(s.strip, s.view != V_LIST, s.view == V_GRID, s.view == V_GRID && azstrip_autohide());
@@ -257,7 +257,9 @@ static void refresh(void) {
 	s.held.seen = 0; /* the albums may be others now */
 	rowcache_clear(s.cache);
 	size_t n = ui_library() ? library_album_count(ui_library(), &s.q) : 0;
+	bool was_empty = !s.count;
 	s.count = n;
+	if (was_empty != !n) update_strip();
 	if (s.view == V_FLOW) coverflow_set_count(n);
 	else vlist_set_count(active()->list, s.view == V_GRID ? (n + 1) / 2 : n);
 	update_empty(n);

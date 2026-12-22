@@ -80,10 +80,10 @@ static void check_genre(void) {
 		snprintf(s.genre_name, sizeof s.genre_name, "%s", s.genre_key);
 }
 
-/* The sort button's dot and the strip (Name only). */
+/* The sort button's dot and the strip (Name only, and not beside an empty list). */
 static void update_controls(void) {
 	sortsheet_set_dot(s.sort_button, s.favourites || s.genre_key[0]);
-	int inset = azstrip_apply(s.scr.azstrip, sorts[s.sort].sort == LIB_ARTIST_SORT_NAME);
+	int inset = azstrip_apply(s.scr.azstrip, s.count && sorts[s.sort].sort == LIB_ARTIST_SORT_NAME);
 	vlist_set_right_inset(s.list, inset);
 	vlist_set_fastscroll_allowed(s.list, inset == 0); /* the fast-scroll bar, where the strip is not */
 	lv_obj_set_width(s.empty, 480 - 2 * KIT_MARGIN - inset);
@@ -156,8 +156,8 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 		return;
 	}
 	char line[160], na[64], nt[64];
-	snprintf(na, sizeof na, trn("%d album", "%d albums", (long)a->albums), a->albums);
-	snprintf(nt, sizeof nt, trn("%d track", "%d tracks", (long)a->tracks), a->tracks);
+	fmt_albums(na, sizeof na, (size_t)a->albums);
+	fmt_tracks(nt, sizeof nt, (size_t)a->tracks);
 	snprintf(line, sizeof line, "%s \xc2\xb7 %s", na, nt);
 	char shown[128];
 	rows_bind(row, NULL, fmt_shown_name(a->name, shown, sizeof shown), ROLE_TEXT, line, NULL);
@@ -169,9 +169,9 @@ static void on_label(void *ud, size_t row, char *buf, size_t cap) {
 	const lib_artist_t *a = rowcache_get(s.cache, row);
 	lib_artist_sort_t sort = sorts[s.sort].sort;
 	if (sort == LIB_ARTIST_SORT_TRACKS) {
-		if (a) snprintf(buf, cap, trn("%d track", "%d tracks", (long)a->tracks), a->tracks);
+		if (a) fmt_tracks(buf, cap, (size_t)a->tracks);
 	} else if (sort == LIB_ARTIST_SORT_ALBUMS) {
-		if (a) snprintf(buf, cap, trn("%d album", "%d albums", (long)a->albums), a->albums);
+		if (a) fmt_albums(buf, cap, (size_t)a->albums);
 	} else {
 		fmt_place(buf, cap, row + 1, s.count);
 	}
@@ -181,7 +181,9 @@ static void refresh(void) {
 	set_query();
 	rowcache_clear(s.cache);
 	size_t n = ui_library() ? library_artist_count(ui_library(), &s.q) : 0;
+	bool was_empty = !s.count;
 	s.count = n;
+	if (was_empty != !n) update_controls(); /* the strip goes with the list */
 	vlist_set_count(s.list, n);
 	update_empty(n);
 	s.loaded = true;

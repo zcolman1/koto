@@ -55,6 +55,7 @@
 #include "src/engine/output_router.h"
 #include "src/library/fname.h"
 #include "src/library/text.h"
+#include "src/ui/fmt.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/scr_folders.h"
 #include "src/ui/nplogic.h"
@@ -2469,10 +2470,14 @@ static bool queue_insert(const char *const *paths, size_t n, bool next, const ch
 	save_soon();
 	if (n == 1)
 		ui_toast("%s: %s", next ? tr("Playing next") : tr("Added to queue"), title && *title ? title : base_name(paths[0]));
-	else
-		ui_toast(next ? trn("Playing next: %zu track", "Playing next: %zu tracks", (long)n)
-					  : trn("Added to queue: %zu track", "Added to queue: %zu tracks", (long)n),
-				 n);
+	else {
+		char count[24];
+		fmt_count(count, sizeof count, n);
+		/* TR: %s is a count, "1,204" */
+		ui_toast(next ? trn("Playing next: %s track", "Playing next: %s tracks", (long)n)
+					  : trn("Added to queue: %s track", "Added to queue: %s tracks", (long)n),
+				 count);
+	}
 	ui_queue_changed();
 	return true;
 }

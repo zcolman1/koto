@@ -286,8 +286,8 @@ static void refresh(void) {
 	}
 	find_bg(lib, &q);
 	char text[160], na[64], nt[64];
-	snprintf(na, sizeof na, trn("%zu album", "%zu albums", (long)s.albums), s.albums);
-	snprintf(nt, sizeof nt, trn("%zu track", "%zu tracks", (long)s.tracks), s.tracks);
+	fmt_albums(na, sizeof na, s.albums);
+	fmt_tracks(nt, sizeof nt, s.tracks);
 	snprintf(text, sizeof text, "%s \xc2\xb7 %s", na, nt);
 	view_t *v = active();
 	lv_label_set_text(v->counts, text);

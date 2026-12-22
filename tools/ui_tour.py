@@ -359,7 +359,8 @@ def tour(rig):
     spotify = [*rig.tap(streaming, "Spotify", True), "wait 800"]
     take("27-spotify.png", spotify, True)
     take("28-spotify-signin.png", [*WIFI_WORLD, "sppage 1", "wait 600", "spfake signed-out", "wait 300", *go("spotify"), "wait 400"], True)
-    take("29-spotify-quality.png", [*rig.tap(spotify, "Quality", True), "wait 400"], True)
+    # the row can sit under the mini player, so it is scrolled clear first
+    take("29-spotify-quality.png", [*spotify, "tapon Quality", "wait 1000"], True)
     take("30-spotify-playlists.png", [*rig.tap(spotify, "Playlists", True), "wait 2500"], True)
     albums_sp = [*rig.tap(spotify, "Albums", True), "wait 2500"]
     take("31-spotify-albums.png", albums_sp, True)

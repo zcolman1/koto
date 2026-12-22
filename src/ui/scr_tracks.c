@@ -60,6 +60,7 @@ static struct {
 	groups_t groups; /* the grouped view's rows */
 	lib_album_t *albums; /* its albums, by the groups' own index */
 	char label[128];
+	size_t rows; /* the list's rows, an artist's headers too; 0 has no strip */
 	size_t count; /* every track's list: the tracks listed */
 	bool loaded;
 	int64_t loaded_artist;
@@ -106,12 +107,12 @@ static size_t fetch(void *ud, size_t offset, size_t limit, void *out) {
 
 /* ---- controls ------------------------------------------------------------------ */
 
-/* The sort button's dot (Favourites only is on) and the strip. */
+/* The sort button's dot (Favourites only is on) and the strip (not beside an empty list). */
 static void update_controls(void) {
 	sortsheet_set_dot(s.sort_button, s.favourites || (!s.artist && s.genre_key[0]));
 	show_view();
 	lib_track_sort_t sort = sorts[s.sort].sort;
-	bool eligible = s.artist || sort == LIB_TRACK_SORT_TITLE || sort == LIB_TRACK_SORT_ARTIST || sort == LIB_TRACK_SORT_ALBUM;
+	bool eligible = s.rows && (s.artist || sort == LIB_TRACK_SORT_TITLE || sort == LIB_TRACK_SORT_ARTIST || sort == LIB_TRACK_SORT_ALBUM);
 	int inset = azstrip_apply(s.strip, eligible);
 	vlist_set_right_inset(active(), inset);
 	vlist_set_fastscroll_allowed(active(), inset == 0); /* the fast-scroll bar, where the strip is not */
@@ -207,6 +208,9 @@ static void refresh(void) {
 		n = ui_library() ? library_track_count(ui_library(), &s.q) : 0;
 		if (!s.artist) s.count = n;
 	}
+	bool was_empty = !s.rows;
+	s.rows = n;
+	if (was_empty != !n) update_controls(); /* the strip goes with the list */
 	vlist_set_count(active(), n);
 	update_empty(n);
 	s.loaded = true;

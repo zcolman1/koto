@@ -141,12 +141,6 @@ msgid "%d %% of everything you played"
 msgstr ""
 
 #, c-format
-msgid "%d album"
-msgid_plural "%d albums"
-msgstr[0] ""
-msgstr[1] ""
-
-#, c-format
 msgid "%d book"
 msgid_plural "%d books"
 msgstr[0] ""
@@ -174,12 +168,6 @@ msgstr[1] ""
 #, c-format
 msgid "%d s"
 msgstr ""
-
-#, c-format
-msgid "%d track"
-msgid_plural "%d tracks"
-msgstr[0] ""
-msgstr[1] ""
 
 #. TR: a day of the month or a rank with its ordinal ending (2nd); write e.g. "%d." in German.
 #, c-format
@@ -233,6 +221,13 @@ msgstr ""
 msgid "%s Radio"
 msgstr ""
 
+#. TR: %s is a count, "1,204"
+#, c-format
+msgid "%s album"
+msgid_plural "%s albums"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TR: %s is the sending device's name, or "The sender" when it gave none.
 #. TR: %s is the sending device's name: "Pixel 8 cancelled".
 #, c-format
@@ -243,6 +238,13 @@ msgstr ""
 #, c-format
 msgid "%s disconnected"
 msgstr ""
+
+#. TR: %s is a count, "1,204"
+#, c-format
+msgid "%s episode"
+msgid_plural "%s episodes"
+msgstr[0] ""
+msgstr[1] ""
 
 #. TR: storage free, %s is a size like "12.5 GB".
 #, c-format
@@ -314,6 +316,7 @@ msgid "%s refused this song"
 msgstr ""
 
 #. TR: %s is a number of songs written as text (a playlist's count): "12 songs".
+#. TR: %s is a count, "1,204"
 #, c-format
 msgid "%s song"
 msgid_plural "%s songs"
@@ -325,6 +328,7 @@ msgstr[1] ""
 msgid "%s stopped"
 msgstr ""
 
+#. TR: %s is a count, "1,204"
 #, c-format
 msgid "%s track"
 msgid_plural "%s tracks"
@@ -392,12 +396,6 @@ msgid "%u.%u kHz"
 msgstr ""
 
 #, c-format
-msgid "%zu album"
-msgid_plural "%zu albums"
-msgstr[0] ""
-msgstr[1] ""
-
-#, c-format
 msgid "%zu book"
 msgid_plural "%zu books"
 msgstr[0] ""
@@ -407,12 +405,6 @@ msgstr[1] ""
 #, c-format
 msgid "%zu downloaded"
 msgid_plural "%zu downloaded"
-msgstr[0] ""
-msgstr[1] ""
-
-#, c-format
-msgid "%zu episode"
-msgid_plural "%zu episodes"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -455,20 +447,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, c-format
-msgid "%zu song"
-msgid_plural "%zu songs"
-msgstr[0] ""
-msgstr[1] ""
-
-#, c-format
 msgid "%zu this year"
 msgid_plural "%zu this year"
-msgstr[0] ""
-msgstr[1] ""
-
-#, c-format
-msgid "%zu track"
-msgid_plural "%zu tracks"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -670,8 +650,8 @@ msgid "Added to queue"
 msgstr ""
 
 #, c-format
-msgid "Added to queue: %zu track"
-msgid_plural "Added to queue: %zu tracks"
+msgid "Added to queue: %s track"
+msgid_plural "Added to queue: %s tracks"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2696,9 +2676,10 @@ msgstr ""
 msgid "Playing next"
 msgstr ""
 
+#. TR: %s is a count, "1,204"
 #, c-format
-msgid "Playing next: %zu track"
-msgid_plural "Playing next: %zu tracks"
+msgid "Playing next: %s track"
+msgid_plural "Playing next: %s tracks"
 msgstr[0] ""
 msgstr[1] ""
 

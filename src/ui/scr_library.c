@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/ui/fmt.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/libshuffle.h"
@@ -178,7 +179,7 @@ static void on_shuffle(lv_event_t *e) {
 
 static void set_count(int i, size_t n) {
 	char buf[24];
-	snprintf(buf, sizeof buf, "%zu", n);
+	fmt_count(buf, sizeof buf, n);
 	if (strcmp(buf, lp.count[i]) == 0) return;
 	snprintf(lp.count[i], sizeof lp.count[i], "%s", buf);
 	kit_hub_row_set(lp.row[i], NULL, ROLE_TEXT_DIM, buf);
