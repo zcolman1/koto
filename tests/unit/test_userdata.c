@@ -1521,7 +1521,7 @@ static void test_show_unsubscribe_keeps_downloads(void) {
 		CHECK(userdata_episodes_merge(ud, b, eps, 1, 5000, false));
 		ud_episode_t f, x;
 		CHECK(ep_find(ud, a, "file", &f) && userdata_episode_set_file(ud, f.id, "Podcasts/A/f.mp3"));
-		CHECK(userdata_episode_set_place(ud, f.id, 4321) && userdata_episode_listened_add(ud, f.id, 1500));
+		CHECK(userdata_episode_set_place(ud, f.id, 43210) && userdata_episode_listened_add(ud, f.id, 1500));
 		CHECK(userdata_episode_set_paused(ud, f.id, 77));
 		CHECK(ep_find(ud, a, "part", &x) && userdata_episode_set_partial(ud, x.id, "Podcasts/A/p.mp3"));
 		CHECK(ep_find(ud, a, "place", &x) && userdata_episode_set_place(ud, x.id, 99));
@@ -1529,7 +1529,7 @@ static void test_show_unsubscribe_keeps_downloads(void) {
 		CHECK(userdata_show_unsubscribe(ud, a, &kept) && kept);
 		CHECK(userdata_show_get(ud, a, &got) && !got.subscribed);
 		ud_episode_t *v = NULL;
-		CHECK(userdata_episodes(ud, a, &v) == 1 && v[0].id == f.id && v[0].pos_ms == 4321 && v[0].listened_ms == 1500);
+		CHECK(userdata_episodes(ud, a, &v) == 1 && v[0].id == f.id && v[0].pos_ms == 43210 && v[0].listened_ms == 1500);
 		CHECK(v && v[0].paused_at == 77 && strcmp(v[0].file, "Podcasts/A/f.mp3") == 0);
 		free(v);
 		CHECK(userdata_episode_continue(ud, &x) && x.id == f.id); /* the Continue card still has it */
@@ -1541,7 +1541,7 @@ static void test_show_unsubscribe_keeps_downloads(void) {
 		CHECK(userdata_episodes_merge(ud, a, eps, 4, 6000, true));
 		CHECK(userdata_episodes(ud, a, &v) == 4);
 		free(v);
-		CHECK(ep_find(ud, a, "file", &x) && x.id == f.id && x.pos_ms == 4321 && x.listened_ms == 1500);
+		CHECK(ep_find(ud, a, "file", &x) && x.id == f.id && x.pos_ms == 43210 && x.listened_ms == 1500);
 		CHECK(userdata_show_counts(ud, a, &nw, &dl) && nw == 0 && dl == 1);
 		/* unsubscribed again, then its last download deleted: the show goes with it */
 		CHECK(userdata_show_unsubscribe(ud, a, &kept) && kept);
@@ -1594,11 +1594,14 @@ static void test_episode_continue(void) {
 		ud_episode_t a, b, c, got;
 		CHECK(ep_find(ud, id, "g1", &a) && ep_find(ud, id, "g2", &b) && ep_find(ud, id, "g3", &c));
 		CHECK(!userdata_episode_continue(ud, &got));
-		CHECK(userdata_episode_set_place(ud, a.id, 1000)); /* not downloaded */
+		CHECK(userdata_episode_set_place(ud, a.id, 31000)); /* not downloaded */
 		CHECK(!userdata_episode_continue(ud, &got));
 		CHECK(userdata_episode_set_file(ud, a.id, "a.mp3") && userdata_episode_set_file(ud, b.id, "b.mp3"));
-		CHECK(userdata_episode_continue(ud, &got) && got.id == a.id && got.pos_ms == 1000);
-		CHECK(userdata_episode_set_place(ud, b.id, 2000)); /* set last */
+		CHECK(userdata_episode_continue(ud, &got) && got.id == a.id && got.pos_ms == 31000);
+		CHECK(userdata_episode_set_place(ud, b.id, UD_EPISODE_BEGUN_MS - 1)); /* set last, but hardly begun */
+		CHECK(userdata_episode_continue(ud, &got) && got.id == a.id);
+		CHECK(userdata_show_continue(ud, id, &got) && got.id == a.id);
+		CHECK(userdata_episode_set_place(ud, b.id, UD_EPISODE_BEGUN_MS)); /* set last */
 		CHECK(userdata_episode_continue(ud, &got) && got.id == b.id);
 		/* One show's: another show's place, set later, is not its. */
 		ud_show_t s2 = show_of("http://b/feed", "B");
@@ -1606,10 +1609,10 @@ static void test_episode_continue(void) {
 		ud_episode_t other = ep_of("h1", "Other", 40), o;
 		CHECK(userdata_episodes_merge(ud, id2, &other, 1, 5000, false) && ep_find(ud, id2, "h1", &o));
 		CHECK(!userdata_show_continue(ud, id2, &got) && !userdata_show_continue(ud, 0, &got));
-		CHECK(userdata_episode_set_file(ud, o.id, "o.mp3") && userdata_episode_set_place(ud, o.id, 3000));
+		CHECK(userdata_episode_set_file(ud, o.id, "o.mp3") && userdata_episode_set_place(ud, o.id, 33000));
 		CHECK(userdata_episode_continue(ud, &got) && got.id == o.id);
 		CHECK(userdata_show_continue(ud, id2, &got) && got.id == o.id);
-		CHECK(userdata_show_continue(ud, id, &got) && got.id == b.id && got.pos_ms == 2000);
+		CHECK(userdata_show_continue(ud, id, &got) && got.id == b.id && got.pos_ms == UD_EPISODE_BEGUN_MS);
 		CHECK(userdata_episode_set_place(ud, o.id, 0));
 		CHECK(userdata_episode_set_played(ud, b.id, true, 8000));
 		CHECK(userdata_episode_get(ud, b.id, &got) && got.played && got.pos_ms == 0 && got.played_at == 8000);

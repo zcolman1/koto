@@ -46,13 +46,8 @@ int32_t pagehdr_set_name(pagehdr_t *h, const char *text, lv_obj_t *below);
  * where a language's is too long. pagehdr_place_buttons sizes it. */
 lv_obj_t *pagehdr_button(pagehdr_t *h, kit_button_t kind, const char *glyph, const char *text, lv_event_cb_t cb,
 	void *ud);
-/* A bare round icon at the row's right end, a KIT_BUTTON_H target: a save or a subscription. A press dims it. */
-lv_obj_t *pagehdr_circle(pagehdr_t *h, lv_event_cb_t cb, void *ud);
-/* The circle's icon: a plus, or a filled tick in `on` (the accent, Spotify's green) once done. */
-void pagehdr_circle_set(lv_obj_t *circle, bool done, role_t on);
-/* Lays the row out: the buttons shown among first and second (either may be NULL) side by side, 16 apart, over the
- * width that the circle (NULL, or hidden: none) leaves. */
-void pagehdr_place_buttons(lv_obj_t *first, lv_obj_t *second, lv_obj_t *circle);
+/* Lays the row out: the buttons shown among first and second (either may be NULL) side by side, 16 apart. */
+void pagehdr_place_buttons(lv_obj_t *first, lv_obj_t *second);
 
 /* Whether the cover's colour is known, reading the cover's thumbnail now if its file is there (so a page opened again
  * has its backdrop in its first frame); its colour then in h->color. False while it is on its way or there is none. */

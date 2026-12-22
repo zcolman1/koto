@@ -1120,7 +1120,7 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	}
 	lv_obj_set_flag(t->play, LV_OBJ_FLAG_HIDDEN, !buttons);
 	lv_obj_set_flag(t->shuffle, LV_OBJ_FLAG_HIDDEN, !buttons);
-	pagehdr_place_buttons(t->play, t->shuffle, NULL);
+	pagehdr_place_buttons(t->play, t->shuffle);
 	want_cover(t->art.cover); /* last: it may free the items */
 }
 
@@ -1303,7 +1303,7 @@ static void tl_create(int k) {
 	tl_bind_follow(t);
 	t->play = pagehdr_button(&t->hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), tl_on_play, t);
 	t->shuffle = pagehdr_button(&t->hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), tl_on_shuffle, t);
-	pagehdr_place_buttons(t->play, t->shuffle, NULL);
+	pagehdr_place_buttons(t->play, t->shuffle);
 	t->ahdr = (albumhdr_t){.on_artist = tl_artist, .on_play = tl_on_play, .on_shuffle = tl_on_shuffle, .on_own = tl_on_save,
 		.on_more = tl_on_more, .ud = t, .own = ICON_PLUS_CIRCLE, .own_bare = true};
 	albumhdr_create(&t->ahdr, v->header, v->list, &t->bg);

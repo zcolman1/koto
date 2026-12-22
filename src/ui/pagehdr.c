@@ -59,23 +59,6 @@ lv_obj_t *pagehdr_button(pagehdr_t *h, kit_button_t kind, const char *glyph, con
 	return b;
 }
 
-lv_obj_t *pagehdr_circle(pagehdr_t *h, lv_event_cb_t cb, void *ud) {
-	lv_obj_t *c = kit_icon_button_sized(h->box, ICON_PLUS_CIRCLE, 480 - KIT_MARGIN - KIT_BUTTON_H, PAGEHDR_BUTTONS_Y,
-		KIT_BUTTON_H, cb, ud);
-	lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_STATE_PRESSED); /* a bare icon: no disc at rest or pressed */
-	lv_obj_set_style_opa(c, LV_OPA_60, LV_STATE_PRESSED);
-	pagehdr_circle_set(c, false, ROLE_ACCENT);
-	return c;
-}
-
-void pagehdr_circle_set(lv_obj_t *circle, bool done, role_t on) {
-	lv_obj_t *icon = lv_obj_get_child(circle, 0);
-	const lv_font_t *font = done ? &icons_f44 : &icons_r44;
-	if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
-	kit_label_set(icon, done ? ICON_CHECK_CIRCLE : ICON_PLUS_CIRCLE);
-	style_apply(icon, PROP_TEXT, done ? on : ROLE_TEXT, 0);
-}
-
 /* A button at x, w wide, its text no wider than it leaves (beside the icon, when it has one). */
 static void place(lv_obj_t *b, int32_t x, int32_t w) {
 	if (lv_obj_get_style_x(b, 0) != x) lv_obj_set_x(b, x);
@@ -86,15 +69,14 @@ static void place(lv_obj_t *b, int32_t x, int32_t w) {
 	if (lv_obj_get_style_max_width(l, 0) != room) lv_obj_set_style_max_width(l, room, 0);
 }
 
-void pagehdr_place_buttons(lv_obj_t *first, lv_obj_t *second, lv_obj_t *circle) {
-	int32_t w = ROW_W - (shown(circle) ? KIT_BUTTON_H + BUTTON_GAP : 0);
+void pagehdr_place_buttons(lv_obj_t *first, lv_obj_t *second) {
 	bool a = shown(first), b = shown(second);
 	if (a && b) {
-		int32_t each = (w - BUTTON_GAP) / 2;
+		int32_t each = (ROW_W - BUTTON_GAP) / 2;
 		place(first, KIT_MARGIN, each);
 		place(second, KIT_MARGIN + each + BUTTON_GAP, each);
 	} else if (a || b) {
-		place(a ? first : second, KIT_MARGIN, w);
+		place(a ? first : second, KIT_MARGIN, ROW_W);
 	}
 }
 

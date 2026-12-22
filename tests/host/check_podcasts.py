@@ -214,25 +214,64 @@ def case_refresh_new(rig):
     return "refresh: 1 new in Fork Talk, \"Bad Show: couldn't check\", Checking 1 of 2"
 
 
+def case_latest_button(rig):
+    """The show header's button with no episode begun is the newest episode's, never an older download's: not
+    downloaded, one tap downloads it (the button counts the download) and plays it once it is down; played, it is
+    Replay latest. A row's tap meanwhile forgets the play."""
+    fork_show(rig.srv)
+    rig.subscribe("fork")
+    older = rig.episode_id("f2")
+    show = ["go podcasts", "wait 400", "tapon Fork Talk", "wait 400", "dump"]
+    rig.srv.throttle("/audio/tone_long.mp3", 400_000)
+    out = rig.run([*WIFI, f"pod download {older}", "podwait idle 20000", *show, "tapon Play latest", "wait 300",
+                   "tapon Knives Out", "podwait idle 20000", "wait 600", "playing"])
+    assert "tapon: none" not in out and re.search(r"^playing: 0$", out, re.M), out
+    assert rig.db("SELECT count(*) FROM episodes WHERE file != ''") == [(3,)]
+    newest = rig.episode_id("f3")
+    show[2] = "tapon 2 downloaded"
+    fifo = PacedFifo(rig.base / "pcm", 44100 * 4)
+    try:
+        out = rig.run([*WIFI, f"pod delete {newest}", *show, "tapon Play latest", "wait 200", "dump",
+                       "podwait idle 20000", "await playing 1 5000", "wait 400"], env={"R1_PCM": fifo.pcm})
+    finally:
+        fifo.close()
+    assert "tapon: none" not in out and "await: timed out" not in out, out
+    assert re.search(r"^dump: \d+ Downloading", out, re.M), out
+    assert rig.db("SELECT file != '' FROM episodes WHERE guid = 'f3'") == [(1,)]
+    with sqlite3.connect(rig.base / "db/user.db") as db:
+        db.execute("UPDATE episodes SET played = 1, pos_ms = 0 WHERE guid = 'f3'")
+    show[2] = "tapon 3 downloaded"
+    out = rig.run(show)
+    assert re.search(r"^dump: \d+ Replay latest$", out, re.M), out
+    return "Play latest downloads the newest episode and plays it, not after a row's tap; Replay latest once played"
+
+
 def case_resume_button(rig):
-    """The show header's button: the subscription alone while no episode is begun, whatever is downloaded; Resume for
-    the one begun last, not the newest, with the time left, which plays it and then pauses it."""
+    """The show header's button: Play latest while no episode is begun, whatever is downloaded; Resume for the one begun
+    last, not the newest, with the time left, which plays it and then pauses it. One opened for a few
+    seconds is not begun. The subscription is in the bar; Subscribe is the button of a show not subscribed to."""
     fork_show(rig.srv)
     rig.subscribe("fork")
     ids = [rig.episode_id(g) for g in ("f2", "f3")]
     # The Continue card repeats the show title. Open the show row via its count.
     show = ["go podcasts", "wait 400", "tapon 2 downloaded", "wait 400", "dump"]
+    tick, plus = "\ue184", "\ue3d6"
     out = rig.run([*WIFI, *(f"pod download {i}" for i in ids), "podwait idle 20000", *show])
-    assert re.search(r"^dump: \d+ Subscribed$", out, re.M) and "Resume" not in out, out
+    assert re.search(r"^dump: \d+ Play latest$", out, re.M) and "Resume" not in out and tick in out, out
+    assert "3 episodes \u00b7 2 downloaded" in out, out
 
-    def begun(played):
+    def begun(played, pos=31000):
         with sqlite3.connect(rig.base / "db/user.db") as db:
-            db.execute("UPDATE episodes SET pos_ms = 1000, placed = 1, duration_ms = 1500000 WHERE guid = 'f3'")
-            db.execute("UPDATE episodes SET pos_ms = 1000, placed = 2, duration_ms = 1381000, played = ?"
-                       " WHERE guid = 'f2'", (played,))
+            db.execute("UPDATE episodes SET pos_ms = 31000, placed = 1, duration_ms = 1530000 WHERE guid = 'f3'")
+            db.execute("UPDATE episodes SET pos_ms = ?, placed = 2, duration_ms = 1411000, played = ?"
+                       " WHERE guid = 'f2'", (pos, played))
     begun(0)
     out = rig.run(show)
-    assert "Resume \u00b7 23 min left" in out and not re.search(r"^dump: \d+ Subscribed$", out, re.M), out
+    assert "Resume \u00b7 23 min left" in out and "Play latest" not in out and tick in out, out
+    assert "3 episodes \u00b7 2 downloaded" in out, out
+    begun(0, 5000)  # opened and left at once
+    out = rig.run(show)
+    assert "Resume \u00b7 25 min left" in out, out
     begun(1)  # played: the one begun before it
     fifo = PacedFifo(rig.base / "pcm", 44100 * 4)  # in real time: the null PCM is at the episode's end at once
     try:
@@ -242,7 +281,15 @@ def case_resume_button(rig):
         fifo.close()
     assert "tapon: none" not in out and "await: timed out" not in out, out
     assert "Resume" in out[out.rindex("tapon:"):], out
-    return "show header resumes the episode begun last and pauses it, and is the subscription with none begun"
+    fork = rig.db("SELECT id FROM shows")[0][0]
+    show[2] = "tapon Not subscribed \u00b7 2 downloaded"
+    out = rig.run([f"pod unsubscribe {fork} 0", *show])  # kept for its downloads
+    assert "Resume" in out and plus in out and tick not in out, out
+    with sqlite3.connect(rig.base / "db/user.db") as db:
+        db.execute("UPDATE episodes SET pos_ms = 0")
+    out = rig.run(show)
+    assert re.search(r"^dump: \d+ Subscribe$", out, re.M) and "Play latest" not in out and plus not in out, out
+    return "show header resumes the episode begun last and pauses it; Play latest with none; the subscription in the bar"
 
 
 def case_download(rig):
@@ -370,8 +417,8 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_resume_button, case_download, case_cancel,
-                                  case_space, case_import, case_unsubscribe)]
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_download,
+                                  case_cancel, case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]
     failed = 0

@@ -7,11 +7,13 @@
  * begun) and its state at the right (the download icon, a progress ring, a play icon once downloaded, the level bars
  * for the one loaded, a tick for played). A tap plays a downloaded episode, starts the download of one that is not,
  * cancels one that downloads; a hold opens its sheet (podhold_episode). The header: with an
- * episode begun (downloaded, not played), "Resume · 23 min left" for the one heard last, wherever it is in the list
- * (Pause while it plays), and beside it the subscription's circle (a plus; a tick once subscribed, which opens
- * Unsubscribe too); with none, one wide button, Subscribe or Subscribed, to the same end. A show kept for its downloads
- * (not subscribed) has only those, no hold on the header, and the plus or Subscribe (pod_subscribe: dim while its feed
- * is read). With no
+ * episode begun (UD_EPISODE_BEGUN_MS in, downloaded, not played), "Resume · 23 min left" for the one heard last,
+ * wherever it is in the list; with none, of a subscribed show, Play latest (Replay
+ * latest once played) for the newest: not downloaded, a tap downloads it, the button counts the download, and it plays
+ * once down unless the page was left or a row tapped meanwhile. Either is Pause while its episode plays. The
+ * subscription is then in the bar: a tick, which opens Unsubscribe too, or a plus. Else the button is Subscribe (a
+ * preview, or a show kept for its downloads; pod_subscribe: dim while its feed is read). A show kept for its downloads
+ * (not subscribed) has only those, and no hold on the header. With no
  * episodes a line says so; a tap on it checks the shows. Not available once the show is gone; shown, the page goes
  * back when it goes (unsubscribed with nothing kept, or its last download deleted). */
 void show_page_create(void);

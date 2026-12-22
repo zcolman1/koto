@@ -1514,9 +1514,17 @@ msgstr ""
 msgid "Download failed"
 msgstr ""
 
+msgid "Downloading"
+msgstr ""
+
 #. TR: an update's download, in a row's value
 #, c-format
 msgid "Downloading %d %%"
+msgstr ""
+
+#. TR: The newest episode of a podcast, coming down before it plays; %d is how far, 0 to 100.
+#, c-format
+msgid "Downloading %d%%"
 msgstr ""
 
 msgid "Duotone"
@@ -2735,6 +2743,9 @@ msgstr ""
 msgid "Play"
 msgstr ""
 
+msgid "Play latest"
+msgstr ""
+
 msgid "Play next"
 msgstr ""
 
@@ -2994,6 +3005,10 @@ msgid "Repeats from the start"
 msgstr ""
 
 msgid "Replace"
+msgstr ""
+
+#. TR: Short actions for the newest episode of a podcast (downloaded first when it is not).
+msgid "Replay latest"
 msgstr ""
 
 msgid "ReplayGain"

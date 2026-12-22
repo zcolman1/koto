@@ -1178,7 +1178,7 @@ void playlist_create(void) {
 	s.meta = pagehdr_label(&s.hdr, type_caption, ROLE_TEXT_DIM, 1); /* set_name sizes it */
 	s.play = pagehdr_button(&s.hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), on_play, NULL);
 	s.shuffle = pagehdr_button(&s.hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), on_shuffle, NULL);
-	pagehdr_place_buttons(s.play, s.shuffle, NULL);
+	pagehdr_place_buttons(s.play, s.shuffle);
 	wallhdr_create(&s.wall, s.header, s.list, &s.bg, on_play, on_shuffle, NULL);
 	pagebg_view_create(&s.bg, root); /* behind the bar and the list */
 	style_listen(appearance_changed);

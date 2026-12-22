@@ -296,7 +296,10 @@ bool userdata_episode_set_place(userdata_t *ud, int64_t id, uint64_t pos_ms);
 bool userdata_episode_set_paused(userdata_t *ud, int64_t id, int64_t paused_at);
 /* played: played_at now; either way the place goes back to 0. */
 bool userdata_episode_set_played(userdata_t *ud, int64_t id, bool played, int64_t now);
-/* The unplayed, downloaded episode with a place that was set last; false if none. */
+/* An episode is begun, to be gone on with, from this place: one opened by mistake and left at once does not take the
+ * place of the one listened to. */
+#define UD_EPISODE_BEGUN_MS 30000
+/* The unplayed, downloaded episode begun whose place was set last; false if none. */
 bool userdata_episode_continue(userdata_t *ud, ud_episode_t *out);
 /* The same among one show's episodes. */
 bool userdata_show_continue(userdata_t *ud, int64_t show, ud_episode_t *out);
