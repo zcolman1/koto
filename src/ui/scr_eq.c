@@ -4,10 +4,12 @@
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/ui/eqcurve.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
@@ -21,29 +23,52 @@
 #define SWITCH_W 64
 #define EDIT_W 64 /* the trailing edit button: 64 x 64 */
 #define EDIT_INSET 8
-#define TICK_W 24
-#define TEXT_GAP 8
+#define SPARK_W 56 /* a setting's curve, before its name */
+#define SPARK_H 40
+#define SPARK_GAP 12
+#define NOW_H 150 /* the active setting's curve, in the first card */
 
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *col;
 	lv_obj_t *sw;                 /* the switch */
-	lv_obj_t *auto_sw;            /* Auto preamp's switch */
-	lv_obj_t *tick[UI_EQ_MAX];    /* each row's tick */
+	lv_obj_t *auto_sw, *headroom; /* Auto preamp's switch, and the cut it makes */
+	lv_obj_t *name, *now_kind;    /* the switch's row: the active setting's name and kind */
+	lv_obj_t *now, *curve;        /* under it its curve, hidden with none */
+	lv_obj_t *spark[UI_EQ_MAX], *kind[UI_EQ_MAX]; /* each row's curve and second line */
 	int id[UI_EQ_MAX];            /* each row's setting */
 	size_t count;
 	ui_eq_item_t items[UI_EQ_MAX];
 } s;
 
+/* The active setting in the first card, and its row marked. */
 static void refresh_marks(void) {
 	const ui_actions_t *a = ui_actions();
 	ui_eq_state_t st = {.active = -1};
+	dsp_eq_settings_t eq = {0};
 	if (a && a->eq_state) a->eq_state(&st);
+	bool shown = st.active >= 0 && a->eq_get && a->eq_get(st.active, &eq);
 	lv_obj_set_state(s.sw, LV_STATE_CHECKED, st.on);
 	lv_obj_set_state(s.auto_sw, LV_STATE_CHECKED, st.auto_preamp);
+	lv_obj_set_flag(s.now, LV_OBJ_FLAG_HIDDEN, !shown);
+	char t[96] = "";
+	kit_label_set(s.name, shown ? st.name : tr("Equalizer"));
+	kit_label_set(s.now_kind, s.count ? tr("Choose a setting below") : tr("Tap + to add a setting"));
+	if (shown) {
+		eqcurve_refit(s.curve);
+		eqcurve_set(s.curve, &eq, -1, st.on);
+		eqcurve_headroom(&eq, t, sizeof t);
+	}
+	kit_label_set(s.headroom, t[0] ? t : tr("Prevents clipping"));
 	for (size_t i = 0; i < s.count; i++) {
-		lv_obj_set_flag(s.tick[i], LV_OBJ_FLAG_HIDDEN, s.id[i] != st.active);
-		style_text(s.tick[i], NULL, st.on ? ROLE_ACCENT : ROLE_TEXT_FAINT);
+		bool active = s.id[i] == st.active, on = active && st.on;
+		const char *kind = s.items[i].graphic ? tr("Graphic") : tr("Parametric");
+		eqcurve_spark_lit(s.spark[i], on);
+		/* TR: under the name of the equalizer setting that is chosen; %s is "Graphic" or "Parametric" */
+		if (active && shown) kit_label_set(s.now_kind, kind);
+		if (active) snprintf(t, sizeof t, tr("In use \xc2\xb7 %s"), kind);
+		kit_label_set(s.kind[i], active ? t : kind);
+		style_text(s.kind[i], NULL, on ? ROLE_ACCENT : ROLE_TEXT_DIM);
 	}
 }
 
@@ -76,30 +101,28 @@ static void on_setting(lv_event_t *e) {
 	refresh_marks();
 }
 
-static void on_edit(lv_event_t *e) {
+/* The active setting's curve. */
+static void on_now(lv_event_t *e) {
+	(void)e;
 	const ui_actions_t *a = ui_actions();
-	int id = s.id[(intptr_t)lv_event_get_user_data(e)];
-	if (a && a->eq_set) a->eq_set(true, id);
-	refresh_marks();
-	nav_go(SCR_EQ_EDIT, id);
+	ui_eq_state_t st = {.active = -1};
+	if (a && a->eq_state) a->eq_state(&st);
+	if (st.active >= 0) nav_go(SCR_EQ_EDIT, st.active);
+}
+
+/* The editor alone: what is heard stays as it is. */
+static void on_edit(lv_event_t *e) {
+	nav_go(SCR_EQ_EDIT, s.id[(intptr_t)lv_event_get_user_data(e)]);
 }
 
 static void rebuild(void);
 
-static void rebuild_later(void *ud) {
-	(void)ud;
-	rebuild();
-}
-
 typedef enum { ADD_GRAPHIC, ADD_PARAMETRIC, ADD_IMPORT } add_t;
 
-static void on_add(lv_event_t *e) {
+static void on_add_choice(void *ud, int what) {
+	(void)ud;
 	const ui_actions_t *a = ui_actions();
-	add_t what = (add_t)(intptr_t)lv_event_get_user_data(e);
-	if (s.count >= UI_EQ_MAX) {
-		ui_toast(tr("Equalizer list full"));
-		return;
-	}
+	if (what < 0) return;
 	if (what == ADD_IMPORT) {
 		nav_go(SCR_FILEPICK, 0);
 		return;
@@ -107,8 +130,20 @@ static void on_add(lv_event_t *e) {
 	if (!a || !a->eq_create) return;
 	int id = a->eq_create(what == ADD_GRAPHIC);
 	if (id < 0) return; /* toasted */
-	lv_async_call(rebuild_later, NULL); /* the row that was tapped goes with the old list */
+	rebuild(); /* the page a swipe back uncovers has it */
 	nav_go(SCR_EQ_EDIT, id);
+}
+
+/* The bar's plus. */
+static void on_add(lv_event_t *e) {
+	if (s.count >= UI_EQ_MAX) {
+		ui_toast(tr("Equalizer list full"));
+		return;
+	}
+	const char *const options[] = {tr("New graphic"), tr("New parametric"), tr("Import from card\xe2\x80\xa6")};
+	sheet_pop_from(lv_event_get_current_target_obj(e));
+	/* TR: the title of the menu that makes a new equalizer setting */
+	sheet_open(tr("Add a setting"), options, 3, on_add_choice, NULL);
 }
 
 /* ---- the page -------------------------------------------------------------- */
@@ -127,20 +162,28 @@ static lv_obj_t *section(lv_obj_t *col, const char *name) {
 	return kit_card_group(col);
 }
 
-static void make_setting(lv_obj_t *card, size_t i, const ui_eq_item_t *it, bool last) {
-	lv_obj_t *r = kit_setting_row(card, it->name, last);
-	lv_obj_add_event_cb(r, on_setting, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-	int32_t tick_x = CARD_W - EDIT_INSET - EDIT_W - TEXT_GAP - TICK_W;
+/* A row's two lines: its name, and a second under it, which it returns. */
+static lv_obj_t *two_lines(lv_obj_t *r, int32_t x, int32_t w) {
 	lv_obj_t *name = lv_obj_get_child(r, 0);
-	int32_t lh = lv_font_get_line_height(type_body), sh = lv_font_get_line_height(type_secondary);
-	int32_t top = (KIT_ROW_TEXT_H - lh - sh) / 2;
-	lv_obj_set_width(name, tick_x - TEXT_GAP - KIT_MARGIN);
-	lv_obj_set_y(name, top);
-	lv_obj_t *kind = kit_label(r, type_secondary, ROLE_TEXT_DIM, tick_x - TEXT_GAP - KIT_MARGIN);
-	lv_obj_set_pos(kind, KIT_MARGIN, top + lh);
-	lv_label_set_text(kind, it->graphic ? tr("Graphic") : tr("Parametric"));
-	s.tick[i] = kit_icon(r, &icons_r24, ICON_CHECK, ROLE_ACCENT);
-	lv_obj_align(s.tick[i], LV_ALIGN_LEFT_MID, tick_x, 0);
+	int32_t lh = lv_font_get_line_height(type_body), top = (KIT_ROW_TEXT_H - lh - lv_font_get_line_height(type_secondary)) / 2;
+	lv_obj_set_width(name, w);
+	lv_obj_set_pos(name, x, top);
+	lv_obj_t *l = kit_label(r, type_secondary, ROLE_TEXT_DIM, w);
+	lv_obj_set_pos(l, x, top + lh);
+	return l;
+}
+
+/* A setting: its curve, its name over its kind, and the edit button. */
+static void make_setting(lv_obj_t *card, size_t i, bool last) {
+	const ui_actions_t *a = ui_actions();
+	lv_obj_t *r = kit_setting_row(card, s.items[i].name, last);
+	lv_obj_add_event_cb(r, on_setting, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+	int32_t x = KIT_MARGIN + SPARK_W + SPARK_GAP;
+	s.kind[i] = two_lines(r, x, CARD_W - EDIT_INSET - EDIT_W - x);
+	dsp_eq_settings_t eq = {0};
+	if (a && a->eq_get) a->eq_get(s.id[i], &eq);
+	s.spark[i] = eqcurve_spark(r, SPARK_W, SPARK_H, &eq);
+	lv_obj_align(s.spark[i], LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
 	lv_obj_t *b = lv_obj_create(r);
 	lv_obj_remove_style_all(b);
 	lv_obj_set_size(b, EDIT_W, EDIT_W);
@@ -153,14 +196,28 @@ static void make_setting(lv_obj_t *card, size_t i, const ui_eq_item_t *it, bool 
 	lv_obj_center(kit_icon(b, &icons_r28, ICON_SLIDERS_HORIZONTAL, ROLE_TEXT_DIM));
 }
 
-static void make_add(lv_obj_t *card, add_t what, const char *text, bool dim, bool last) {
-	lv_obj_t *r = kit_setting_row(card, text, last);
-	lv_obj_add_event_cb(r, on_add, LV_EVENT_CLICKED, (void *)(intptr_t)what);
-	if (dim) style_text(lv_obj_get_child(r, 0), NULL, ROLE_TEXT_FAINT);
-	if (what == ADD_IMPORT) {
-		lv_obj_t *c = kit_icon(r, &icons_r24, ICON_CARET_RIGHT, ROLE_TEXT_FAINT);
-		lv_obj_align(c, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
-	}
+/* The active setting's curve under the switch: a tap on it edits it. */
+static void make_now(lv_obj_t *card) {
+	lv_obj_t *b = s.now = lv_obj_create(card);
+	lv_obj_remove_style_all(b);
+	lv_obj_set_size(b, CARD_W, NOW_H);
+	lv_obj_set_style_radius(b, KIT_R_BUTTON, 0);
+	style_press_only(b, ROLE_PRESSED);
+	lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(b, on_now, LV_EVENT_CLICKED, NULL);
+	s.curve = eqcurve_create(b, CARD_W, NOW_H);
+}
+
+/* A row with a switch, which takes the tap for it; its second line in *line. */
+static lv_obj_t *make_switch(lv_obj_t *card, const char *name, lv_event_cb_t cb, lv_obj_t **sw, lv_obj_t **line) {
+	lv_obj_t *r = kit_setting_row(card, name, true);
+	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
+	*line = two_lines(r, KIT_MARGIN, CARD_W - 2 * KIT_MARGIN - SWITCH_W - 10);
+	*sw = kit_switch(r);
+	lv_obj_remove_flag(*sw, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_align(*sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+	return r;
 }
 
 /* Everything under the large title is made again from the list. */
@@ -171,33 +228,21 @@ static void rebuild(void) {
 	for (size_t i = 0; i < s.count; i++) s.id[i] = s.items[i].id;
 
 	lv_obj_t *card = kit_card_group(s.col);
-	lv_obj_t *r = kit_setting_row(card, tr("Equalizer"), false);
-	lv_obj_add_event_cb(r, on_switch_row, LV_EVENT_CLICKED, NULL);
-	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - 10);
-	s.sw = kit_switch(r);
-	lv_obj_remove_flag(s.sw, LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
-	lv_obj_align(s.sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+	lv_obj_t *r = make_switch(card, "", on_switch_row, &s.sw, &s.now_kind);
+	s.name = lv_obj_get_child(r, 0);
 	if (s.count == 0) {
 		lv_obj_add_state(s.sw, LV_STATE_DISABLED);
-		style_text(lv_obj_get_child(r, 0), NULL, ROLE_TEXT_FAINT);
+		style_text(s.name, NULL, ROLE_TEXT_FAINT);
 		lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE);
 	}
-	r = kit_setting_row(card, tr("Auto preamp"), true);
-	lv_obj_add_event_cb(r, on_auto_row, LV_EVENT_CLICKED, NULL);
-	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - 10);
-	s.auto_sw = kit_switch(r);
-	lv_obj_remove_flag(s.auto_sw, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_align(s.auto_sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+	make_now(card);
 	if (s.count) {
 		card = section(s.col, tr("My settings"));
-		for (size_t i = 0; i < s.count; i++) make_setting(card, i, &s.items[i], i + 1 == s.count);
+		for (size_t i = 0; i < s.count; i++) make_setting(card, i, i + 1 == s.count);
 	}
-	bool full = s.count >= UI_EQ_MAX;
-	spacer(s.col, s.count ? GROUP_GAP : 0);
-	card = section(s.col, tr("Add"));
-	make_add(card, ADD_GRAPHIC, tr("New graphic"), full, false);
-	make_add(card, ADD_PARAMETRIC, tr("New parametric"), full, false);
-	make_add(card, ADD_IMPORT, tr("Import from card\xe2\x80\xa6"), full, true);
+	spacer(s.col, GROUP_GAP);
+	card = kit_card_group(s.col);
+	make_switch(card, tr("Auto preamp"), on_auto_row, &s.auto_sw, &s.headroom);
 	refresh_marks();
 }
 
@@ -217,6 +262,8 @@ void eq_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Equalizer"), true);
+	nav_header_set_right(header, KIT_BAR_TARGET);
+	kit_icon_button(header, ICON_PLUS, 480 - KIT_BAR_TARGET, 0, on_add, NULL);
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

@@ -592,10 +592,11 @@ msgstr ""
 msgid "Active days"
 msgstr ""
 
-msgid "Add"
+msgid "Add a podcast"
 msgstr ""
 
-msgid "Add a podcast"
+#. TR: the title of the menu that makes a new equalizer setting
+msgid "Add a setting"
 msgstr ""
 
 msgid "Add sounds to the Ambient folder on the card"
@@ -1038,6 +1039,9 @@ msgstr ""
 
 #, c-format
 msgid "Checking r1.upt… 0 %%"
+msgstr ""
+
+msgid "Choose a setting below"
 msgstr ""
 
 msgid "Choose another name"
@@ -1491,6 +1495,13 @@ msgstr ""
 msgid "Duplicate"
 msgstr ""
 
+msgid "EQ off"
+msgstr ""
+
+#. TR: the equalizer is on: the button that turns it off and on to compare
+msgid "EQ on"
+msgstr ""
+
 msgid "Edit"
 msgstr ""
 
@@ -1616,7 +1627,7 @@ msgid ""
 "appear in Audiobooks. You can change these anytime in Settings."
 msgstr ""
 
-#. TR: the title of a parametric EQ filter's page; %d is its number, 1 to 10
+#. TR: one of a parametric EQ's ten filters; %d is its number, 1 to 10
 #, c-format
 msgid "Filter %d"
 msgstr ""
@@ -1825,6 +1836,10 @@ msgstr ""
 #. TR: shown in the top bar while an OPML file is imported: "Importing 3 of 14…".
 #, c-format
 msgid "Importing %1$d of %2$d…"
+msgstr ""
+
+#, c-format
+msgid "In use · %s"
 msgstr ""
 
 msgid "Independent"
@@ -2460,6 +2475,10 @@ msgstr ""
 msgid "Not in the library"
 msgstr ""
 
+#. TR: the equalizer setting shown is not the one chosen: the same button, which chooses it
+msgid "Not in use"
+msgstr ""
+
 msgid "Not open yet"
 msgstr ""
 
@@ -2763,6 +2782,9 @@ msgstr ""
 msgid "Preparing your library"
 msgstr ""
 
+msgid "Prevents clipping"
+msgstr ""
+
 msgid "Preview"
 msgstr ""
 
@@ -2779,11 +2801,6 @@ msgid "Purple"
 msgstr ""
 
 msgid "Q"
-msgstr ""
-
-#. TR: the filter's Q factor (quality), e.g. "Q 0.70"; %s is the number
-#, c-format
-msgid "Q %s"
 msgstr ""
 
 msgid "Quality"
@@ -3388,6 +3405,9 @@ msgid "TRACKS"
 msgstr ""
 
 msgid "Take the card back?"
+msgstr ""
+
+msgid "Tap + to add a setting"
 msgstr ""
 
 msgid "Tap left to go back"

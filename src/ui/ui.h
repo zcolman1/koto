@@ -469,7 +469,7 @@ typedef struct {
 	int (*eq_create)(bool graphic);                           /* the new id, made active and on; -1 (toasted) */
 	void (*eq_edit)(int id, const dsp_eq_settings_t *eq);     /* sent at once if active, saved 1 s later */
 	bool (*eq_rename)(int id, const char *name);              /* false: empty or taken (the caller toasts) */
-	int (*eq_duplicate)(int id);                              /* the copy's id, made active; -1 (toasted) */
+	int (*eq_duplicate)(int id);                              /* the copy's id, active if id is heard; -1 (toasted) */
 	void (*eq_delete)(int id);                                /* the active one: the EQ off, none active */
 	int (*eq_import)(const char *path, char *why, size_t n);  /* id (active, on) or -1 with the reason in why */
 	void (*eq_set)(bool on, int active);                      /* active -1 keeps the current one */

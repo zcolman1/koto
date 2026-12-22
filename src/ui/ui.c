@@ -1407,9 +1407,11 @@ void ui_bt_changed(void) {
 }
 
 /* The EQ changed outside the Equalizer page (the panel's tile): whichever of the Equalizer page and
- * the Sound page is the current one is shown again, so its switch, ticks and row read the new state. */
+ * the Sound page is the current one is shown again, so its switch, ticks and row read the new state; the editor reads
+ * its switch again. */
 void ui_eq_changed(void) {
 	screen_id_t id = nav_current_id();
+	if (id == SCR_EQ_EDIT) eqedit_state_changed();
 	if (id != SCR_EQ && id != SCR_SOUND) return;
 	const nav_screen_t *s = nav_current();
 	if (s && s->show) s->show(0, s->scroll_y ? s->scroll_y() : 0);

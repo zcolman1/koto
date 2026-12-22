@@ -18,6 +18,7 @@
 #include "src/ui/azstrip.h"
 #include "src/ui/cplogic.h"
 #include "src/ui/eqcurve.h"
+#include "src/ui/eqtape.h"
 #include "src/ui/bookprog.h"
 #include "src/ui/fmt.h"
 #include "src/ui/groups.h"
@@ -342,6 +343,60 @@ static void test_fmt_counts(void) {
 	CHECK(strcmp(b, "1,204 tracks \xc2\xb7 1 h 42 min") == 0);
 	hub_library_line(b, sizeof b, 1396, 5104);
 	CHECK(strcmp(b, "1,396 albums \xc2\xb7 5,104 tracks") == 0);
+}
+
+/* The equalizer's scales: every step is a place of its own on the tape, wide enough to stop at, and the way from one
+ * end to the other and back is by the same steps. */
+static void test_eqtape_scales(void) {
+	static const eqtape_scale_t all[] = {EQTAPE_HALF_DB, EQTAPE_GAIN, EQTAPE_HZ, EQTAPE_Q};
+	for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
+		eqtape_scale_t s = all[i];
+		int lo = eqtape_lo(s), hi = eqtape_hi(s), steps = 0;
+		CHECK(eqtape_x(s, lo) == 0 && eqtape_at(s, 0) == lo && eqtape_at(s, eqtape_x(s, hi)) == hi);
+		CHECK(eqtape_at(s, -500) == lo && eqtape_at(s, eqtape_x(s, hi) + 500) == hi);
+		CHECK(eqtape_move(s, lo, -1) == lo && eqtape_move(s, hi, 1) == hi);
+		for (int v = lo, next; v < hi; v = next, steps++) {
+			next = eqtape_move(s, v, 1);
+			CHECK(next > v && eqtape_move(s, next, -1) == v);
+			CHECK(eqtape_at(s, eqtape_x(s, next)) == next && eqtape_x(s, next) > eqtape_x(s, v));
+		}
+		CHECK(eqtape_move(s, lo, steps) == hi && eqtape_move(s, hi, -steps) == lo);
+		for (int32_t x = 1, last = lo; x <= eqtape_x(s, hi); x++) {
+			CHECK(eqtape_at(s, x) >= last);
+			last = eqtape_at(s, x);
+		}
+	}
+	CHECK(eqtape_x(EQTAPE_GAIN, 0) - eqtape_x(EQTAPE_GAIN, -10) == EQTAPE_DB);
+	CHECK(eqtape_x(EQTAPE_HZ, 2000) - eqtape_x(EQTAPE_HZ, 1000) == EQTAPE_OCTAVE);
+}
+
+/* From a typed or imported value the first step is to a round one; graphic bands stay on half dB. */
+static void test_eqtape_off_step(void) {
+	CHECK(eqtape_move(EQTAPE_HZ, 3370, 1) == 3400 && eqtape_move(EQTAPE_HZ, 3370, -1) == 3350);
+	CHECK(eqtape_move(EQTAPE_HZ, 1000, 1) == 1020 && eqtape_move(EQTAPE_HZ, 1000, -1) == 990);
+	CHECK(eqtape_move(EQTAPE_Q, 141, 1) == 142 && eqtape_move(EQTAPE_Q, 141, -1) == 140);
+	CHECK(eqtape_move(EQTAPE_GAIN, -39, 1) == -38 && eqtape_move(EQTAPE_GAIN, -1, 2) == 1);
+	CHECK(eqtape_move(EQTAPE_HALF_DB, -5, 1) == 0 && eqtape_move(EQTAPE_HALF_DB, 0, -3) == -15);
+}
+
+static void test_eq_fmt_short(void) {
+	static const struct {
+		int hz;
+		const char *text;
+	} hz[] = {{31, "31"}, {999, "999"}, {1000, "1k"}, {3370, "3.37k"}, {3374, "3.37k"}, {9994, "9.99k"}, {9996, "10k"}, {12345, "12.3k"}, {20000, "20k"}};
+	char b[24];
+	for (size_t i = 0; i < sizeof hz / sizeof hz[0]; i++) {
+		eq_fmt_hz_short(hz[i].hz, b, sizeof b);
+		CHECK(strcmp(b, hz[i].text) == 0);
+	}
+	eq_fmt_gain_short(-39, b, sizeof b);
+	CHECK(strcmp(b, "\xe2\x88\x92" "3.9") == 0);
+	eq_fmt_gain_short(0, b, sizeof b);
+	CHECK(strcmp(b, "0") == 0);
+	eq_fmt_gain(55, b, sizeof b);
+	CHECK(strcmp(b, "+5.5 dB") == 0);
+	eq_fmt_hz(12345, b, sizeof b);
+	CHECK(strcmp(b, "12.345 kHz") == 0);
 }
 
 static void test_fmt_shown_name(void) {
@@ -2188,5 +2243,8 @@ void run_ui_pure_tests(void) {
 	RUN(test_hilite_find);
 	RUN(test_hilite_markup);
 	RUN(test_fmt_counts);
+	RUN(test_eqtape_scales);
+	RUN(test_eqtape_off_step);
+	RUN(test_eq_fmt_short);
 	RUN(test_fmt_shown_name);
 }

@@ -1,16 +1,15 @@
 #ifndef R1_UI_SCR_EQEDIT_H
 #define R1_UI_SCR_EQEDIT_H
 
-/* The equalizer's editors (spec 3), opened from the Equalizer page (SCR_EQ). Builds and registers:
- *   - SCR_EQ_EDIT, arg a setting's id: the graphic editor (ten bands, a slider sheet each, "Reset to
- *     flat") or the parametric one (ten filter rows, dim when off, each opening the filter page), as
- *     eq_list gives its kind; the response curve on top; the title the name; the bar's ⋯ opens Rename
- *     (the keyboard over the page), Duplicate (the copy's editor) and Delete (a confirm, then back);
- *   - SCR_EQ_FILTER, arg EQEDIT_FILTER_ARG(id, slot): "Filter <n>" with On, Type, Frequency, Gain and
- *     Q under the setting's curve.
- * Every change goes to eq_edit at once (sent if active, saved 1 s later) and redraws the curve. */
-#define EQEDIT_FILTER_ARG(id, slot) ((id) * 16 + (slot))
-
+/* The equalizer's editor (SCR_EQ_EDIT, arg a setting's id), opened from the Equalizer page: one page, which never
+ * scrolls, for both kinds. From the top: the response curve with the headroom and the EQ's switch; the ten bands (a
+ * graphic one's, or a parametric one's filters by frequency) as two rows of cells, a tap on one picks it; and the
+ * control of the band picked: its value between a minus and a plus over a scale to drag (eqtape.h), and over them, for a
+ * filter, the four things it has (type, frequency, gain, Q), a tap on one picks what the control moves. A tap on the
+ * value types it on a number pad. The bar's three dots: Rename, Duplicate, Reset to flat (graphic) and Delete.
+ * Every change shows at once, is heard within EQ_SEND_MS and saved 1 s later. */
 void eqedit_create(void);
+/* The EQ was turned on or off, or another setting made active, from outside the page. */
+void eqedit_state_changed(void);
 
 #endif

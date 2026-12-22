@@ -1671,7 +1671,11 @@ static int act_eq_create(bool graphic) {
 static int act_eq_duplicate(int id) {
 	bool full = eqstore_count() >= UI_EQ_MAX;
 	if (!eqstore_get(id)) return -1;
-	return eq_added(eqstore_duplicate(id), full);
+	ui_eq_state_t st;
+	sound_eq_state(&st);
+	int copy = eqstore_duplicate(id);
+	/* Heard in its place, as the same sound; of one not in use, neither is. */
+	return copy >= 0 && !(st.on && st.active == id) ? copy : eq_added(copy, full);
 }
 
 static void act_eq_delete(int id) {
