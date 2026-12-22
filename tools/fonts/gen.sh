@@ -3,8 +3,8 @@
 # (ICON_* macros) and the font licences in third_party/fonts/.
 #   - Inter text fonts (SIL OFL 1.1) from @fontsource/inter, the Latin and
 #     Latin Extended subsets;
-#   - the lock screen's clock fonts (digits only): Inter Light / Regular / Bold,
-#     JetBrains Mono and DM Serif Display (OFL), from @fontsource;
+#   - the lock screen's clock fonts (digits only): Inter Bold, DM Serif Display,
+#     Fredoka and Barlow Condensed (OFL), from @fontsource;
 #   - Phosphor icon fonts (MIT) from @phosphor-icons/web, the glyphs listed in
 #     tools/fonts/icons.txt (one font per line, format in that file), and the icons
 #     Phosphor lacks from tools/fonts/own_icons.py.
@@ -24,14 +24,16 @@ cd "$root"
 LV_FONT_CONV=1.5.3
 FONTSOURCE_INTER=5.3.0
 PHOSPHOR_WEB=2.1.2
-FONTSOURCE_JETBRAINS_MONO=5.3.0
 FONTSOURCE_DM_SERIF_DISPLAY=5.3.0
+FONTSOURCE_FREDOKA=5.3.1
+FONTSOURCE_BARLOW_CONDENSED=5.3.1
 
 gen=build/fontgen
 out=src/ui/fonts
 inter=$gen/node_modules/@fontsource/inter
-jbmono=$gen/node_modules/@fontsource/jetbrains-mono
 dmserif=$gen/node_modules/@fontsource/dm-serif-display
+fredoka=$gen/node_modules/@fontsource/fredoka
+barlow=$gen/node_modules/@fontsource/barlow-condensed
 phosphor=$gen/node_modules/@phosphor-icons/web
 conv=$gen/node_modules/.bin/lv_font_conv
 
@@ -57,13 +59,10 @@ inter_medium_18 500 18
 inter_medium_17 500 17
 "
 
-# The lock clock's glyphs: 0-9 : A M P and a thin space (U+2009). The 12 h "PM" is set
-# in a caption font; these are for the digits, and the letters are kept for a clock style
-# that draws them itself.
-# JetBrains Mono and DM Serif Display have no U+2009: their fonts leave it out.
-LOCK_RANGES=0x30-0x3A,0x41,0x4D,0x50
-LOCK_THIN=0x2009
-LOCK_SIZES="88"
+# The lock clock's glyphs: 0-9 and the colon ("AM" and "PM" are set in a caption font), and
+# the digits alone for the big clock, whose hours stand over its minutes.
+LOCK_RANGES=0x30-0x3A
+LOCK_BIG_RANGES=0x30-0x39
 
 die() {
 	echo "gen.sh: $*" >&2
@@ -73,7 +72,8 @@ die() {
 # 1. The pinned tools.
 npm install --prefix "$gen" --ignore-scripts --no-audit --no-fund \
 	"lv_font_conv@$LV_FONT_CONV" "@fontsource/inter@$FONTSOURCE_INTER" \
-	"@fontsource/jetbrains-mono@$FONTSOURCE_JETBRAINS_MONO" "@fontsource/dm-serif-display@$FONTSOURCE_DM_SERIF_DISPLAY" \
+	"@fontsource/dm-serif-display@$FONTSOURCE_DM_SERIF_DISPLAY" "@fontsource/fredoka@$FONTSOURCE_FREDOKA" \
+	"@fontsource/barlow-condensed@$FONTSOURCE_BARLOW_CONDENSED" \
 	"@phosphor-icons/web@$PHOSPHOR_WEB"
 
 # 2. Phosphor names to code points: "$gen/cp-<weight>.txt", lines of "name HEX".
@@ -157,14 +157,12 @@ icons() {
 	"$conv" "${COMMON[@]}" --size "$size" --lv-font-name "$name" -o "$tmp/$name.c" "${args[@]}"
 }
 
-# lock <style> <woff file> [thin]: the clock digits at each LOCK_SIZES size; "thin" adds U+2009.
+# lock <face> <woff file> <size> <big size>: the clock's line, and the big clock's digits, whose
+# bitmaps are compressed (LV_USE_FONT_COMPRESSED): they are a quarter of the size that way.
 lock() {
-	local size ranges=$LOCK_RANGES
-	[ "${3-}" != thin ] || ranges=$ranges,$LOCK_THIN
-	for size in $LOCK_SIZES; do
-		"$conv" "${COMMON[@]}" --size "$size" --lv-font-name "lock_$1_$size" -o "$tmp/lock_$1_$size.c" \
-			--font "$2" -r "$ranges"
-	done
+	"$conv" "${COMMON[@]}" --size "$3" --lv-font-name "lock_$1" -o "$tmp/lock_$1.c" --font "$2" -r "$LOCK_RANGES"
+	"$conv" --bpp 4 --format lvgl --lv-include lvgl.h --size "$4" --lv-font-name "lock_$1_big" \
+		-o "$tmp/lock_$1_big.c" --font "$2" -r "$LOCK_BIG_RANGES"
 }
 
 macros=()
@@ -184,15 +182,17 @@ while read -r -a line; do
 	icons "${line[@]}"
 done <"$here/icons.txt"
 
-lock light "$inter/files/inter-latin-300-normal.woff" thin
-lock regular "$inter/files/inter-latin-400-normal.woff" thin
-lock bold "$inter/files/inter-latin-700-normal.woff" thin
+# The sizes give every face digits of about one height: 100 px in the line (the tall face's 105), 206 in the big clock.
+lock bold "$inter/files/inter-latin-700-normal.woff" 136 280
+lock serif "$dmserif/files/dm-serif-display-latin-400-normal.woff" 150 308
+lock rounded "$fredoka/files/fredoka-latin-600-normal.woff" 138 284
+lock tall "$barlow/files/barlow-condensed-latin-600-normal.woff" 148 290
+# The library count while it is first scanned: Inter Regular digits and a thin space, 88 px.
+"$conv" "${COMMON[@]}" --size 88 --lv-font-name count_regular_88 -o "$tmp/count_regular_88.c" \
+	--font "$inter/files/inter-latin-400-normal.woff" -r 0x30-0x39,0x2009
 # The recap's hours: Inter Bold digits only, 200 px.
 "$conv" "${COMMON[@]}" --size 200 --lv-font-name recap_bold_200 -o "$tmp/recap_bold_200.c" \
 	--font "$inter/files/inter-latin-700-normal.woff" -r 0x30-0x39
-
-lock mono "$jbmono/files/jetbrains-mono-latin-400-normal.woff"
-lock serif "$dmserif/files/dm-serif-display-latin-400-normal.woff"
 
 # 4. icons.h: one ICON_<NAME> per distinct icon, sorted by name. Regular and
 # fill and bold share code points, so one macro serves all three.
@@ -222,8 +222,9 @@ cp "$tmp"/*.c "$tmp/icons.h" "$out/"
 # 5. The licences travel with the fonts into the release image.
 mkdir -p third_party/fonts
 cp "$inter/LICENSE" third_party/fonts/Inter-OFL.txt
-cp "$jbmono/LICENSE" third_party/fonts/JetBrainsMono-OFL.txt
 cp "$dmserif/LICENSE" third_party/fonts/DMSerifDisplay-OFL.txt
+cp "$fredoka/LICENSE" third_party/fonts/Fredoka-OFL.txt
+cp "$barlow/LICENSE" third_party/fonts/BarlowCondensed-OFL.txt
 cp "$phosphor/LICENSE" third_party/fonts/Phosphor-LICENSE.txt
 
 echo "gen.sh: $(ls "$out"/*.c | wc -l) fonts and $(echo "$sorted" | wc -l) icons in $out"

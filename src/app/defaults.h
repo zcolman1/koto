@@ -20,7 +20,6 @@ static const char *const install_defaults[] = {
 	"ui.pages=blur",
 	"ui.pages_reach=page",
 	"lock.on=0",
-	"lock.clock_style=bold",
 	"albums.azstrip_autohide=1",
 	"cpanel.tiles_order=dark,bt,wifi,sleep,eq,night,shuffle,repeat",
 	"cpanel.full=1",

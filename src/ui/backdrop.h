@@ -10,6 +10,11 @@
  * False also means pixels from an earlier true are no longer valid (another cover is being built into the
  * buffer, or it was freed): show the plain backdrop. */
 bool backdrop_get(const char *cover_key, const uint16_t **px, void (*ready)(void));
+/* The frame of key for the look and ceiling as they are now, at once: the finished one when there is one, else a draft of
+ * it (*made), in 2 x 2 blocks over whatever the buffer held, for a look changing under a finger. It shows until
+ * backdrop_get, asked for the same key, has built the whole frame over it (ready says so). False: no memory, or the
+ * cover's thumbnail is not in yet (backdrop_get then). */
+bool backdrop_draft(const char *cover_key, const uint16_t **px, bool *made);
 void backdrop_release(void); /* frees the buffer (no cover, library unload) */
 /* For ui.c's thumbs ready callback: a build waiting for its 160 px thumbnail tries the cache again. */
 void backdrop_art_ready(void);
@@ -60,17 +65,21 @@ void backdrop_page_top(const uint16_t *src, int size, uint16_t *dst, int h, int 
 	double min_lum, double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune);
 /* What backdrop_get builds: the cover's blur, duotone or mesh (kind, tune), keep_pct percent of it and the rest black;
  * or, with rows, no cover: top held to frame row y0, then fading to bottom at row y1 (a gradient; a flat colour when
- * they are the same). Either is then held under the ceiling and upscaled with the dither. */
+ * they are the same); or, with mirror, the cover's reflection: the cover fills the frame's width from the top (drawn over
+ * the frame, not in it) and under it, from row BACKDROP_MIRROR_Y, is itself upside down, softened and darkened, its greys
+ * tinted toward top (the cover's colour, 0 for none). Each is then held under the ceiling and upscaled with the dither. */
+enum { BACKDROP_MIRROR_Y = 480 };
 typedef struct {
 	backdrop_kind_t kind;
 	backdrop_tune_t tune;
 	int keep_pct;
-	bool rows;
+	bool rows, mirror;
 	uint32_t top, bottom; /* 0xRRGGBB */
 	int y0, y1;
+	int blur; /* mirror's: 0 (its shapes clear) .. 100 (soft colour alone) */
 } backdrop_look_t;
 /* The lock's blurred cover as it always was. */
-#define BACKDROP_LOOK_NORMAL {BACKDROP_BLUR, BACKDROP_TUNE_NORMAL, 45, false, 0, 0, 0, 0}
+#define BACKDROP_LOOK_NORMAL {BACKDROP_BLUR, BACKDROP_TUNE_NORMAL, 45, false, false, 0, 0, 0, 0, 0}
 bool backdrop_look_equal(const backdrop_look_t *a, const backdrop_look_t *b);
 /* A change voids the frame (as the ceiling's does): backdrop_get answers false until it is built again. */
 void backdrop_set_look(const backdrop_look_t *look);

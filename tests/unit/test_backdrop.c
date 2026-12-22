@@ -1008,6 +1008,104 @@ static void test_backdrop_looks(void) {
 	backdrop_copy_fn = saved;
 }
 
+/* A look changing under a slider (Customise): each change's draft shows at once, near the frame that then comes out whole
+ * over it, which is a fresh build's. With no thumbnail yet there is none. */
+static void test_backdrop_look_draft(void) {
+	static uint16_t fresh[FW * FH];
+	if (!lv_is_initialized()) lv_init();
+	bool (*saved)(const char *, int, uint16_t *) = backdrop_copy_fn;
+	backdrop_copy_fn = stub_copy;
+	backdrop_look_t normal = BACKDROP_LOOK_NORMAL, more = BACKDROP_LOOK_NORMAL;
+	more.keep_pct = 80;
+	const uint16_t *px = NULL;
+	bool made = true;
+	a_cached = false;
+	CHECK(!backdrop_draft("", &px, &made) && !made);
+	CHECK(!backdrop_draft("a", &px, &made) && !made);
+	a_cached = true;
+	backdrop_set_look(&more);
+	backdrop_get("a", &px, NULL);
+	build_all();
+	CHECK(backdrop_get("a", &px, NULL));
+	memcpy(fresh, px, sizeof fresh);
+	CHECK(backdrop_draft("a", &px, &made) && !made); /* whole already */
+
+	backdrop_set_look(&normal);
+	CHECK(backdrop_draft("a", &px, &made) && made);
+	backdrop_set_look(&more);
+	CHECK(backdrop_draft("a", &px, &made) && made);
+	int worst = 0;
+	for (int i = 0; px && i < FW * FH; i++) worst = LV_MAX(worst, abs(ch_r(px[i]) - ch_r(fresh[i])));
+	CHECK(worst <= 1);
+	readies = 0;
+	CHECK(backdrop_get("a", &px, on_ready)); /* the draft, still shown */
+	build_all();
+	CHECK(readies == 1);
+	CHECK(backdrop_get("a", &px, on_ready) && px && memcmp(px, fresh, sizeof fresh) == 0);
+	backdrop_release();
+	backdrop_set_look(&normal);
+	backdrop_copy_fn = saved;
+}
+
+/* A cover red over blue, and a white one. */
+static bool mirror_copy(const char *key, int size, uint16_t *px) {
+	fill(px, size * size, strcmp(key, "white") == 0 ? 0xFFFF : rgb565(200, 40, 40));
+	if (strcmp(key, "bands") == 0) fill(px + size * size * 3 / 4, size * size / 4, rgb565(40, 40, 200));
+	return true;
+}
+
+/* Full cover's reflection: the cover upside down from its foot, under the ceiling, and a white cover's in the tint. */
+static void test_backdrop_mirror(void) {
+	static uint16_t frame[FW * FH];
+	if (!lv_is_initialized()) lv_init();
+	bool (*saved)(const char *, int, uint16_t *) = backdrop_copy_fn;
+	backdrop_copy_fn = mirror_copy;
+	backdrop_look_t m = BACKDROP_LOOK_NORMAL, normal = BACKDROP_LOOK_NORMAL;
+	m.mirror = true;
+	m.top = 0x8040C0;
+	m.blur = 40;
+	CHECK(!backdrop_look_equal(&m, &normal) && backdrop_look_equal(&m, &m));
+	backdrop_set_look(&m);
+	backdrop_set_ceiling(0.03);
+	const uint16_t *px = NULL;
+	for (int white = 0; white < 2; white++) {
+		backdrop_get(white ? "white" : "bands", &px, NULL);
+		build_all();
+		CHECK(backdrop_get(white ? "white" : "bands", &px, NULL) && px);
+		if (!px) break;
+		memcpy(frame, px, sizeof frame);
+		int over = 0;
+		for (int i = BACKDROP_MIRROR_Y * FW; i < FW * FH; i++) over += lum565(frame[i]) > 0.03 * 1.3; /* a dither level */
+		CHECK(over == 0);
+		uint16_t near = frame[(BACKDROP_MIRROR_Y + 20) * FW + 240], far = frame[(BACKDROP_MIRROR_Y + 250) * FW + 240];
+		if (white) CHECK(ch_b(near) > ch_g(near) / 2 + 2); /* violet */
+		else CHECK(ch_b(near) > 2 * ch_r(near) && ch_r(far) > 2 * ch_b(far)); /* its blue foot, then the red over it */
+	}
+	/* The strength: the more, the more rows the blue takes to become the red (120 rows under the foot). */
+	int was = 0;
+	for (int blur = 0; blur <= 100; blur += 25) {
+		backdrop_look_t s = m;
+		s.blur = blur;
+		CHECK(blur == 40 || !backdrop_look_equal(&s, &m));
+		backdrop_set_look(&s);
+		backdrop_get("bands", &px, NULL);
+		build_all();
+		CHECK(backdrop_get("bands", &px, NULL) && px);
+		if (!px) break;
+		int both = 0;
+		for (int y = BACKDROP_MIRROR_Y; y < FH; y++) {
+			uint16_t c = px[y * FW + 240];
+			both += ch_b(c) < 3 * ch_r(c) && ch_r(c) < 3 * ch_b(c);
+		}
+		CHECK(both > was);
+		was = both;
+	}
+	backdrop_release();
+	backdrop_set_look(&normal);
+	backdrop_set_ceiling(1);
+	backdrop_copy_fn = saved;
+}
+
 /* Rows y0..y1 of a page: each channel's mean level. */
 static void page_means(const uint16_t *px, int y0, int y1, double m[3]) {
 	double sum[3] = {0, 0, 0};
@@ -1558,6 +1656,8 @@ static void test_backdrop_page_top(void) {
 
 void run_backdrop_tests(void) {
 	RUN(test_backdrop_looks);
+	RUN(test_backdrop_look_draft);
+	RUN(test_backdrop_mirror);
 	RUN(test_backdrop_warmth_keeps_frame);
 	RUN(test_backdrop_strip_readable);
 	RUN(test_backdrop_page_readable);

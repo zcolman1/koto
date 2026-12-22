@@ -53,6 +53,7 @@
 #endif
 
 #define LV_FONT_MONTSERRAT_14 1
+#define LV_USE_FONT_COMPRESSED 1 /* the lock's big digits (lock_*_big) */
 
 /* The full-screen Control Panel slides a picture of itself (src/ui/cpanel.c, freeze). */
 #define LV_USE_SNAPSHOT 1

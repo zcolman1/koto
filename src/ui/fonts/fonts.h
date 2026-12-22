@@ -17,13 +17,17 @@ extern const lv_font_t inter_bold_40, inter_semibold_28, inter_semibold_26, inte
 extern const lv_font_t icons_r20, icons_r24, icons_r28, icons_r32, icons_r44, icons_r56, icons_r64,
 	icons_f20, icons_f24, icons_f32, icons_f36, icons_f44, icons_b22, icons_b26;
 
-/* The lock screen's clock: digits only (0-9 : A M P, and U+2009 in the Inter ones), 88 px, in the five styles of
- * lock_font_t. Inter Light / Regular / Bold, JetBrains Mono, DM Serif Display. */
-extern const lv_font_t lock_light_88, lock_regular_88, lock_bold_88, lock_mono_88, lock_serif_88;
+/* The lock screen's clock, in the four faces of lock_font_t (Inter Bold, DM Serif Display, Fredoka, Barlow Condensed):
+ * the digits and ':' about 100 px high, and the digits alone about 206 px high for the big clock. Each line is as high
+ * as its digits. */
+extern const lv_font_t lock_bold, lock_serif, lock_rounded, lock_tall;
+extern const lv_font_t lock_bold_big, lock_serif_big, lock_rounded_big, lock_tall_big;
+/* The library count while it is first scanned: Inter Regular, digits 0-9 and U+2009, 88 px. */
+extern const lv_font_t count_regular_88;
 /* The recap's hours: Inter Bold, digits 0-9 only, 200 px. */
 extern const lv_font_t recap_bold_200;
-/* The clock font for a style: never NULL. An unknown style gives Regular. */
-const lv_font_t *lock_font(lock_font_t f);
+/* The clock font for a face, big for the big clock's: never NULL. An unknown face gives Bold. */
+const lv_font_t *lock_font(lock_font_t f, bool big);
 
 /* Inter Regular 24 (ASCII) plus Phosphor glyphs placed on the code points of
  * LVGL's keyboard symbol code points (OK, CLOSE, LEFT, RIGHT, KEYBOARD,

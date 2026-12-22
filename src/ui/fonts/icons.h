@@ -22,6 +22,7 @@
 #define ICON_CARET_DOWN "\xEE\x84\xB6" /* U+E136 */
 #define ICON_CARET_LEFT "\xEE\x84\xB8" /* U+E138 */
 #define ICON_CARET_RIGHT "\xEE\x84\xBA" /* U+E13A */
+#define ICON_CARET_UP "\xEE\x84\xBC" /* U+E13C */
 #define ICON_CELL_SIGNAL_HIGH "\xEE\x85\x84" /* U+E144 */
 #define ICON_CELL_SIGNAL_LOW "\xEE\x85\x86" /* U+E146 */
 #define ICON_CELL_SIGNAL_MEDIUM "\xEE\x85\x88" /* U+E148 */

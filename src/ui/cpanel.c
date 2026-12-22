@@ -1179,7 +1179,7 @@ static void date_shown(void) {
 	if (c.year > 0) {
 		struct tm tm = {.tm_year = c.year - 1900, .tm_mon = c.month - 1, .tm_mday = c.day, .tm_hour = 12};
 		mktime(&tm); /* fills tm_wday (0 = Sunday) */
-		lock_date_text(LOCK_DATE_SHORT, c.year, c.month, c.day, tm.tm_wday, text, sizeof text);
+		lock_date_text(LOCK_DATE_SHORT, c.month, c.day, tm.tm_wday, text, sizeof text);
 	}
 	lv_label_set_text(cp.date, text);
 }

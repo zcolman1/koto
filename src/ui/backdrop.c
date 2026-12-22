@@ -1513,10 +1513,98 @@ static void rows_planes(int oh) {
 	}
 }
 
+/* The reflection: the cover's part of the small image is square, so the rows under it are its own, from the foot up. */
+enum {
+	MIRROR_ROW = SW,		 /* the first under the cover */
+	MIRROR_SAT = 125,
+	MIRROR_KEEP = 2540,		 /* of 4096: 62 percent of the cover's light, less where the ceiling is lower */
+	MIRROR_UNDER = 77,		 /* percent of the ceiling it is brought to; over that only its brightest parts go */
+	MIRROR_FADE = 1843,		 /* of 4096: how much darker the last row is */
+	GREY_TINT = 3277, GREY_CHROMA_FULL = 200 /* a grey goes 80 percent of the way to the tint (of 4096); a colour of this chroma (of 1024), none */
+};
+_Static_assert(MIRROR_ROW * (FH / SH) == BACKDROP_MIRROR_Y, "the cover's foot is a row of the small image");
+
+/* A box of three along a line, the ends repeated: f of 256 of the way to it. */
+static void box3_line(uint16_t *p, int n, int stride, uint32_t f) {
+	uint32_t prev = p[0], cur = p[0];
+	for (int i = 0; i < n; i++) {
+		uint32_t next = i + 1 < n ? p[(i + 1) * stride] : cur;
+		p[i * stride] = (uint16_t)((cur * (256 - f) + (prev + cur + next + 1) / 3 * f + 128) >> 8);
+		prev = cur, cur = next;
+	}
+}
+
+/* c (x64) toward the tint t (x64, tl its luma) at c's own lightness, the more the greyer c is: a white cover's reflection,
+ * darkened until the text reads on it, is else a grey page. Where the tint cannot be as light and keep its hue, c comes
+ * down to the lightest it can be. */
+static void tint_grey(uint32_t c[3], const uint32_t t[3], uint32_t tl) {
+	static const uint32_t top[3] = {31 * 64, 63 * 64, 31 * 64};
+	uint32_t r = c[0] * 1024 / top[0], g = c[1] * 1024 / top[1], b = c[2] * 1024 / top[2];
+	uint32_t mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+	if (mx - mn >= GREY_CHROMA_FULL || !tl) return;
+	uint32_t f = GREY_TINT * (GREY_CHROMA_FULL - (mx - mn)) / GREY_CHROMA_FULL;
+	const uint32_t l = (c[0] * 154u + c[1] * 150u + c[2] * 58u) >> 8;
+	uint32_t to = l;
+	for (int k = 0; k < 3; k++)
+		if (t[k] && tl * top[k] / t[k] < to) to = tl * top[k] / t[k];
+	for (int k = 0; k < 3 && l; k++) c[k] = (c[k] * to / l * (4096 - f) + t[k] * to / tl * f) >> 12;
+}
+
+/* The darkening is one factor a cell, itself blurred: each cell held to the ceiling alone would leave a bright cover's
+ * reflection one flat tone, with nothing of its shapes. */
+static void mirror_small(const uint16_t *src, int size, backdrop_small_t *dst) {
+	static uint16_t dark[SW * SH];
+	fit_rows(plane, src, size, size, MIRROR_ROW, 0, MIRROR_ROW);
+	for (int k = 0; k < 3; k++) {
+		for (int y = MIRROR_ROW; y < SH; y++)
+			memcpy(plane[k] + y * SW, plane[k] + (2 * MIRROR_ROW - 1 - y) * SW, SW * sizeof plane[k][0]);
+		/* A box pass of three cells adds the same to the blur's square each time, so the passes (of 256, the last in part) go
+		 * by the strength's square, and the blur's width by the strength: 3 at 40 (about 15 px: no lettering is left). */
+		for (int left = look.blur * look.blur * 48 / 100; left > 0; left -= 256) {
+			uint32_t f = left < 256 ? (uint32_t)left : 256;
+			for (int y = 0; y < SH; y++) box3_line(plane[k] + y * SW, SW, 1, f);
+			for (int x = 0; x < SW; x++) box3_line(plane[k] + x, SH, SW, f);
+		}
+	}
+	saturate_planes(plane, SH, MIRROR_SAT);
+
+	const uint32_t tint[3] = {(look.top >> 16 & 0xff) * 31 * 64 / 255, (look.top >> 8 & 0xff) * 63 * 64 / 255, (look.top & 0xff) * 31 * 64 / 255};
+	const uint32_t tint_l = (tint[0] * 154u + tint[1] * 150u + tint[2] * 58u) >> 8;
+	const uint32_t hi = lum_limit(ceiling), under = hi / 100 * MIRROR_UNDER;
+	for (int i = 0; i < SW * SH; i++) {
+		uint32_t c[3] = {plane[0][i], plane[1][i], plane[2][i]};
+		tint_grey(c, tint, tint_l);
+		for (int k = 0; k < 3; k++) plane[k][i] = (uint16_t)c[k];
+		dark[i] = MIRROR_KEEP;
+		if (lum_scaled(c, MIRROR_KEEP) > under) dark[i] = (uint16_t)lum_search(lum_scaled, c, under, MIRROR_KEEP / 2);
+	}
+	for (int pass = 0; pass < 2; pass++) {
+		for (int y = 0; y < SH; y++) box_line(dark + y * SW, SW, 1);
+		for (int x = 0; x < SW; x++) box_line(dark + x, SH, SW);
+	}
+	for (int y = MIRROR_ROW; y < SH; y++) {
+		uint32_t t = (uint32_t)(y - MIRROR_ROW) * 1024 / (SH - 1 - MIRROR_ROW);
+		uint32_t fade = 4096 - (MIRROR_FADE * ((t * t >> 10) * (3 * 1024 - 2 * t) >> 10) >> 10);
+		for (int i = y * SW; i < (y + 1) * SW; i++) {
+			uint32_t c[3], m = dark[i] * fade >> 12;
+			for (int k = 0; k < 3; k++) c[k] = plane[k][i] * m >> 12;
+			hold_lum(c, 0, hi);
+			for (int k = 0; k < 3; k++) dst->c[k][i] = (uint16_t)c[k];
+		}
+	}
+	/* Behind the cover: its foot's row again, which the first row under it is part of. */
+	for (int k = 0; k < 3; k++)
+		for (int y = 0; y < MIRROR_ROW; y++) memcpy(dst->c[k] + y * SW, dst->c[k] + MIRROR_ROW * SW, SW * sizeof dst->c[k][0]);
+}
+
 /* The small image of the look from a size x size cover (none needed with rows): its colours, keep_pct of them (in
  * 4096ths: 45 is the 1843 the lock always used), held under the ceiling. */
 static void look_small(const uint16_t *src, int size, backdrop_small_t *dst) {
 	uint32_t keep = 4096;
+	if (look.mirror) {
+		mirror_small(src, size, dst);
+		return;
+	}
 	if (look.rows) {
 		rows_planes(SH);
 	} else {
@@ -1706,25 +1794,28 @@ static void build_tick(lv_timer_t *t) {
 	backdrop_build_step();
 }
 
-/* The source in: the small blurred image is made at once (a few ms on the R1), then the upscale goes in chunks. */
-static void try_source(void) {
+/* The source in: the small blurred image is made at once (a few ms on the R1). False: the thumbnail is queued. */
+static bool source(void) {
 	if (look.rows) {
 		look_small(NULL, 0, &bd.small); /* no cover in it */
 	} else {
-		if (!backdrop_copy_fn || !backdrop_copy_fn(bd.key, SRC, bd.buf)) return; /* queued: backdrop_art_ready retries */
+		if (!backdrop_copy_fn || !backdrop_copy_fn(bd.key, SRC, bd.buf)) return false; /* backdrop_art_ready retries */
 		look_small(bd.buf, SRC, &bd.small);
 	}
 	bd.have_src = true;
 	bd.warmth = nighttint_warmth();
 	bd.row = 0;
+	return true;
+}
+
+/* Then the upscale goes in chunks. */
+static void try_source(void) {
+	if (!source()) return;
 	if (!bd.timer) bd.timer = lv_timer_create(build_tick, BUILD_TICK_MS, NULL);
 }
 
-bool backdrop_get(const char *cover_key, const uint16_t **px, void (*ready)(void)) {
-	if (!cover_key || !*cover_key || strlen(cover_key) >= sizeof bd.key) {
-		backdrop_release();
-		return false;
-	}
+/* The buffer, for key's cover: another's pixels are void from here. False: no memory. */
+static bool take(const char *cover_key) {
 	if (!bd.buf) {
 		bd.buf = malloc((size_t)FW * FH * sizeof *bd.buf);
 		if (!bd.buf) {
@@ -1735,12 +1826,37 @@ bool backdrop_get(const char *cover_key, const uint16_t **px, void (*ready)(void
 		}
 		bd.key[0] = '\0';
 	}
-	if (strcmp(cover_key, bd.key) != 0) { /* another cover: the buffer's pixels are void from here */
+	if (strcmp(cover_key, bd.key) != 0) {
 		stop_timer();
 		snprintf(bd.key, sizeof bd.key, "%s", cover_key);
 		bd.have_src = bd.done = bd.whole = false;
 		bd.row = 0;
 	}
+	return true;
+}
+
+bool backdrop_draft(const char *cover_key, const uint16_t **px, bool *made) {
+	*made = false;
+	if (!cover_key || !*cover_key || strlen(cover_key) >= sizeof bd.key || !take(cover_key)) return false;
+	if (!bd.whole) {
+		stop_timer();
+		bd.have_src = false;
+		if (!source()) return false;
+		uint32_t scale[3];
+		nighttint_scales(scale);
+		upscale_draft(bd.small.c, SH, bd.buf, FH, scale);
+		bd.whole = *made = true;
+	}
+	*px = bd.buf;
+	return true;
+}
+
+bool backdrop_get(const char *cover_key, const uint16_t **px, void (*ready)(void)) {
+	if (!cover_key || !*cover_key || strlen(cover_key) >= sizeof bd.key) {
+		backdrop_release();
+		return false;
+	}
+	if (!take(cover_key)) return false;
 	if (bd.have_src && bd.warmth != nighttint_warmth()) {
 		/* Another night tint: upscaled again from the small blur, over the frame, which shows until ready says the
 		 * new one is in (one in the making starts again). */
@@ -1751,7 +1867,10 @@ bool backdrop_get(const char *cover_key, const uint16_t **px, void (*ready)(void
 	}
 	if (bd.done || bd.whole) {
 		*px = bd.buf;
-		if (!bd.done) bd.ready = ready;
+		if (!bd.done) {
+			bd.ready = ready;
+			if (!bd.timer) bd.timer = lv_timer_create(build_tick, BUILD_TICK_MS, NULL); /* a draft: the whole frame over it */
+		}
 		return true;
 	}
 	bd.ready = ready;
@@ -1768,7 +1887,8 @@ void backdrop_set_ceiling(double max_lum) {
 }
 
 bool backdrop_look_equal(const backdrop_look_t *a, const backdrop_look_t *b) {
-	if (a->rows != b->rows) return false;
+	if (a->rows != b->rows || a->mirror != b->mirror) return false;
+	if (a->mirror) return a->top == b->top && a->blur == b->blur;
 	if (a->rows) return a->top == b->top && a->bottom == b->bottom && a->y0 == b->y0 && a->y1 == b->y1;
 	const backdrop_tune_t *s = &a->tune, *t = &b->tune;
 	return a->kind == b->kind && a->keep_pct == b->keep_pct && s->passes == t->passes && s->sat_pct == t->sat_pct &&

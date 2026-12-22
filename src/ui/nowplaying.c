@@ -34,6 +34,7 @@
 #include "src/ui/scr_sp_lists.h"
 #include "src/ui/pxscale.h"
 #include "src/ui/scr_chapters.h"
+#include "src/ui/scr_lockset.h"
 #include "src/ui/scr_npset.h"
 #include "src/ui/scr_queue.h"
 #include "src/ui/sheet.h"
@@ -2508,7 +2509,10 @@ void nowplaying_update(const ui_np_t *n) {
 	snprintf(np.badge, sizeof np.badge, "%s", n->badge ? n->badge : "");
 	bool first = !np.loaded;
 	np.loaded = true;
-	if (first) npset_page_changed(); /* its Customise row */
+	if (first) { /* their Customise rows */
+		npset_page_changed();
+		lockset_page_changed();
+	}
 	np.ended = false;
 	np.dirty = true; /* the format and duration may have come with this call */
 	bool shown = layer_shown(); /* (a pull-up's layer is bound at its start, and opens only at the release) */

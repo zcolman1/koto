@@ -209,7 +209,7 @@ static void render_overtones(float t, float wake, float settle, float ratio, boo
 
 /* Equal advances keep the leading digits still as the last ones change. */
 static bool count_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint32_t ch, uint32_t next) {
-	if (!lock_regular_88.get_glyph_dsc(font, glyph, ch, next)) return false;
+	if (!count_regular_88.get_glyph_dsc(font, glyph, ch, next)) return false;
 	if (ch >= '0' && ch <= '9') {
 		glyph->ofs_x += (54 - (int)glyph->adv_w) / 2;
 		glyph->adv_w = 54;
@@ -217,7 +217,7 @@ static bool count_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint3
 	return true;
 }
 
-/* The clock's Inter digits include a thin space for grouping. */
+/* The count font has a thin space for grouping. */
 static void fmt_count(size_t n, char *out, size_t cap) {
 	if (n >= 10000000) snprintf(out, cap, "%zu", n);
 	else if (n >= 1000000) snprintf(out, cap, "%zu %03zu %03zu", n / 1000000, (n / 1000) % 1000, n % 1000);
@@ -460,7 +460,7 @@ void loading_create(void) {
 	lv_obj_set_pos(s.silk_img, (480 - SILK_W) / 2, 168);
 	lv_obj_remove_flag(s.silk_img, LV_OBJ_FLAG_CLICKABLE);
 
-	s.digits = lock_regular_88;
+	s.digits = count_regular_88;
 	s.digits.get_glyph_dsc = count_glyph;
 	s.digits.fallback = type_display; /* percent sign */
 	s.count_lbl = center_label(root, &s.digits, ROLE_TEXT, 413);
