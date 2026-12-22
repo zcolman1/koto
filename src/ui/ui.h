@@ -178,6 +178,22 @@ typedef struct {
 	char signin_msg[128];
 } ui_lastfm_t;
 
+/* koto's own updates (update_state; update.h). */
+typedef enum {
+	UI_UPDATE_NONE,        /* none known: up to date, or never looked */
+	UI_UPDATE_CHECKING,    /* the person asked, the answer is on its way */
+	UI_UPDATE_FOUND,       /* version can be downloaded (have: what an earlier download left) */
+	UI_UPDATE_DOWNLOADING,
+	UI_UPDATE_READY,       /* on the card, to be installed */
+} ui_update_phase_t;
+typedef struct {
+	bool available;    /* there is a card to keep it on */
+	bool auto_check;   /* update.auto: looks by itself, on by default */
+	ui_update_phase_t phase;
+	char version[24];  /* the update's; "" none */
+	uint64_t size, have; /* bytes */
+} ui_update_t;
+
 /* The USB DAC mode (step 5d), as dac_state reports it. on: the mode is up (starting: on its way).
  * host: the UDC reads configured, or the node has a host. playing: a stream plays (or is refused: see refused) at rate;
  * refused with rate 0 is a format the DAC cannot play (DSD, not 32-bit). error: "Couldn't start
@@ -459,6 +475,13 @@ typedef struct {
 	bool (*set_adb)(bool on);               /* on after the confirm sheet; false: not changed (a toast shows) */
 	void (*update_from_sd)(void);           /* after the confirm sheet */
 	void (*boot_stock)(void);               /* after the confirm sheet */
+	/* koto's own updates (update.h). ui_update_changed tells the UI to read the state again. */
+	void (*update_state)(ui_update_t *out);
+	void (*update_check)(void);
+	void (*update_set_auto)(bool on);       /* saves update.auto */
+	void (*update_download)(void);          /* after the sheet that says how large it is */
+	void (*update_cancel)(void);            /* the download; what came of it stays */
+	void (*update_install)(void);           /* after the confirm sheet: checks it, then restarts into recovery */
 	/* The Sound page (step 6b-ii). sound_set clamps, saves (1 s later) and applies what changed. */
 	void (*sound_get)(ui_sound_t *out);
 	void (*sound_set)(const ui_sound_t *in);
@@ -777,6 +800,7 @@ void ui_wifi_join_result(int result);
 void ui_status_wifi(int state);
 /* Last.fm's state changed: its screens read lastfm_state again. */
 void ui_lastfm_changed(void);
+void ui_update_changed(void);
 /* The Spotify account or a list changed: the Spotify screens read sp_state and sp_list again. */
 void ui_spotify_changed(void);
 /* The radio's station, search, saved stations or a logo changed: its screens read radio_state and the lists again. */

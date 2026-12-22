@@ -80,11 +80,19 @@ impl Limits {
 }
 
 pub async fn run(net: &Net, url: &str, path: &Path, lim: Limits, w: &mut dyn Write) -> Result<Done, Error> {
+    run_checked(net, url, path, lim, &|_| Ok(()), w).await
+}
+
+/// What the whole part must pass before it gets its name.
+type Check<'a> = &'a dyn Fn(&Path) -> Result<(), Error>;
+
+/// As `run`, with `check` asked about the whole part before it gets its name: its error ends the job, the part removed.
+pub async fn run_checked(net: &Net, url: &str, path: &Path, lim: Limits, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
     super::check_url(url)?;
     let mut part = OsString::from(path);
     part.push(".part");
     let part = PathBuf::from(part);
-    let job = download(net, url, path, &part, lim.max, w);
+    let job = download(net, url, path, &part, lim.max, check, w);
     let r = match lim.deadline {
         Some(d) => tokio::time::timeout(d, job).await.unwrap_or(Err(Error::Deadline(d.as_secs()))),
         None => job.await,
@@ -96,7 +104,7 @@ pub async fn run(net: &Net, url: &str, path: &Path, lim: Limits, w: &mut dyn Wri
     r
 }
 
-async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, w: &mut dyn Write) -> Result<Done, Error> {
+async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
     let over = |n: u64| max > 0 && n > max;
     let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     if over(have) {
@@ -162,6 +170,10 @@ async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, w: &
         return Err(Error::Network(format!("{have} of {total} bytes")));
     }
     file.sync_all()?;
+    if let Err(e) = check(part) {
+        let _ = std::fs::remove_file(part);
+        return Err(e);
+    }
     std::fs::rename(part, path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
     Ok(Done::Size(have))
 }

@@ -30,7 +30,7 @@
 
 static const char *const kind_names[] = {[PODNET_SEARCH] = "search", [PODNET_FEED] = "feed", [PODNET_OPML] = "opml",
 	[PODNET_GET] = "get", [PODNET_LF_SIGNIN] = "lastfm-signin", [PODNET_LF_SEND] = "lastfm-send",
-	[PODNET_RADIO_SEARCH] = "radio-search"};
+	[PODNET_RADIO_SEARCH] = "radio-search", [PODNET_UP_CHECK] = "update-check", [PODNET_UP_GET] = "update-get"};
 
 static struct {
 	loop_t *loop;
@@ -272,7 +272,8 @@ static void r1net_setup(void *arg) {
 static bool spawn(podnet_job_t *j) {
 	const char *bin = getenv("R1_NET_BIN");
 	if (!bin || !*bin) bin = DEFAULT_BIN;
-	bool name_only = j->kind == PODNET_LF_SIGNIN || j->kind == PODNET_LF_SEND; /* what they need comes on stdin */
+	/* What Last.fm's need comes on stdin; an update's check needs nothing. */
+	bool name_only = j->kind == PODNET_LF_SIGNIN || j->kind == PODNET_LF_SEND || j->kind == PODNET_UP_CHECK;
 	char lim[3][24];
 	snprintf(lim[0], sizeof lim[0], "%llu", (unsigned long long)j->max_bytes);
 	snprintf(lim[1], sizeof lim[1], "%u", j->deadline_s);
@@ -280,6 +281,12 @@ static bool spawn(podnet_job_t *j) {
 	bool get = j->kind == PODNET_GET;
 	const char *argv[8] = {"r1net", kind_names[j->kind], name_only ? NULL : j->arg, get ? j->path : NULL,
 		get ? lim[0] : NULL, lim[1], lim[2], NULL};
+	if (j->kind == PODNET_UP_GET) {
+		argv[3] = lim[0];
+		argv[4] = j->sha256;
+		argv[5] = j->path;
+		argv[6] = NULL;
+	}
 	int out[2], in[2] = {-1, -1};
 	if (pipe(out) < 0) {
 		printf("podcasts: no pipe for r1net: %s\n", strerror(errno));
@@ -430,7 +437,7 @@ void podnet_add(podnet_job_t *j) {
 	enqueue(j, false);
 	if (pn.cur && !pn.cur->cancelled && !pn.cur->stopped && j->order < pn.cur->order) {
 		printf("podcasts: a %s comes first: the %s stops until it is done\n", kind_names[j->kind],
-			pn.cur->order == PODNET_LAST ? "download" : "cover");
+			pn.cur->order == PODNET_LAST ? "download" : pn.cur->kind == PODNET_UP_GET ? "update" : "cover");
 		kill_cur(true);
 	}
 	next();

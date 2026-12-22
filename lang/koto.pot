@@ -228,6 +228,11 @@ msgid_plural "%s albums"
 msgstr[0] ""
 msgstr[1] ""
 
+#. TR: %s is a version, "0.10.0"
+#, c-format
+msgid "%s available"
+msgstr ""
+
 #. TR: %s is the sending device's name, or "The sender" when it gave none.
 #. TR: %s is the sending device's name: "Pixel 8 cancelled".
 #, c-format
@@ -305,6 +310,11 @@ msgid "%s play"
 msgid_plural "%s plays"
 msgstr[0] ""
 msgstr[1] ""
+
+#. TR: %s is a version, "0.10.0": downloaded, it can be installed
+#, c-format
+msgid "%s ready"
+msgstr ""
 
 #. TR: %s is the service's name, here and below: Spotify or TIDAL.
 #, c-format
@@ -534,6 +544,11 @@ msgid "70 %"
 msgstr ""
 
 msgid "80 %"
+msgstr ""
+
+#. TR: %1$s is a size ("46 MB"), %2$s this koto's version ("0.9.0")
+#, c-format
+msgid "A %1$s download, saved to the card. You have koto %2$s."
 msgstr ""
 
 msgid "A change stops the sound for a moment, and is kept for this device."
@@ -967,6 +982,9 @@ msgstr ""
 msgid "Cannot check r1.upt"
 msgstr ""
 
+msgid "Cannot check the update"
+msgstr ""
+
 msgid "Cannot restart into the stock player"
 msgstr ""
 
@@ -1028,6 +1046,9 @@ msgstr ""
 msgid "Charge while DAC"
 msgstr ""
 
+msgid "Check automatically"
+msgstr ""
+
 #. TR: shown in the top bar while shows are checked for new episodes: "Checking 3 of 12…".
 #, c-format
 msgid "Checking %1$d of %2$d…"
@@ -1039,6 +1060,13 @@ msgstr ""
 
 #, c-format
 msgid "Checking r1.upt… 0 %%"
+msgstr ""
+
+#, c-format
+msgid "Checking the update… %d %%"
+msgstr ""
+
+msgid "Checking…"
 msgstr ""
 
 msgid "Choose a setting below"
@@ -1090,6 +1118,9 @@ msgid "Clock position"
 msgstr ""
 
 msgid "Clock style"
+msgstr ""
+
+msgid "Close"
 msgstr ""
 
 msgid "Codec"
@@ -1228,6 +1259,9 @@ msgid "Couldn't add to Tracks"
 msgstr ""
 
 msgid "Couldn't add to the playlist"
+msgstr ""
+
+msgid "Couldn't check for updates"
 msgstr ""
 
 msgid "Couldn't connect"
@@ -1486,7 +1520,15 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
+msgid "Download"
+msgstr ""
+
 msgid "Download failed"
+msgstr ""
+
+#. TR: an update's download, in a row's value
+#, c-format
+msgid "Downloading %d %%"
 msgstr ""
 
 msgid "Duotone"
@@ -1861,6 +1903,9 @@ msgid "Indicator lights"
 msgstr ""
 
 msgid "Insert a card"
+msgstr ""
+
+msgid "Install"
 msgstr ""
 
 msgid "Intensity"
@@ -2419,6 +2464,9 @@ msgid "No tracks of this playlist are on the card"
 msgstr ""
 
 msgid "No tracks yet. Long-press a track or album to add it."
+msgstr ""
+
+msgid "No update found"
 msgstr ""
 
 msgid "None"
@@ -3162,6 +3210,9 @@ msgstr ""
 msgid "Set the clock first"
 msgstr ""
 
+msgid "Set the date and time first"
+msgstr ""
+
 msgid "Settings"
 msgstr ""
 
@@ -3330,6 +3381,9 @@ msgstr ""
 msgid "Stereo"
 msgstr ""
 
+msgid "Stop the download"
+msgstr ""
+
 msgid "Storage"
 msgstr ""
 
@@ -3445,6 +3499,9 @@ msgstr ""
 msgid "The device's own name"
 msgstr ""
 
+msgid "The download stopped. Download again to go on."
+msgstr ""
+
 #. TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each).
 #, c-format
 msgid "The first %1$s of %2$s"
@@ -3469,6 +3526,24 @@ msgid "The queue is full"
 msgstr ""
 
 msgid "The sender"
+msgstr ""
+
+msgid "The update can't be read from the card."
+msgstr ""
+
+msgid "The update can't be saved to the card"
+msgstr ""
+
+msgid "The update can't be trusted: its signature is wrong"
+msgstr ""
+
+msgid "The update is not one this R1 can install."
+msgstr ""
+
+msgid "The update was damaged on the way. Download it again."
+msgstr ""
+
+msgid "The update wasn't installed"
 msgstr ""
 
 msgid "The volume keys change music and ambient together."
@@ -3663,6 +3738,9 @@ msgstr ""
 msgid "Update"
 msgstr ""
 
+msgid "Update available"
+msgstr ""
+
 msgid "Update failed: bootmode.sh did not run"
 msgstr ""
 
@@ -3677,6 +3755,9 @@ msgid "Update failed: the card could not be released"
 msgstr ""
 
 msgid "Update from SD card"
+msgstr ""
+
+msgid "Updates"
 msgstr ""
 
 msgid "Upsampling"
@@ -3800,6 +3881,9 @@ msgid "Year"
 msgstr ""
 
 msgid "Yellow"
+msgstr ""
+
+msgid "You can go on listening. What has come is kept if you stop."
 msgstr ""
 
 msgid "You listened for"
@@ -3928,6 +4012,19 @@ msgid "hour"
 msgid_plural "hours"
 msgstr[0] ""
 msgstr[1] ""
+
+#. TR: %s is a version, "0.10.0"; "Settings > System" as those two are translated
+#, c-format
+msgid "koto %s is downloaded: install it in Settings > System"
+msgstr ""
+
+msgid "koto is up to date"
+msgstr ""
+
+#. TR: %s is a version, "0.10.0"
+#, c-format
+msgid "koto updated to %s"
+msgstr ""
 
 msgid "koto's own data"
 msgstr ""

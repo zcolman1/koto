@@ -223,6 +223,9 @@
  *   lastfm-signout             lastfm_sign_out
  *   lastfm-auto <on|off>       lastfm_set_auto
  *   lastfm-clear               lastfm_clear
+ *   updatestate                "updatestate: phase=<none|checking|found|downloading|ready> version=<v> have=<n> size=<n> auto=<0|1>"
+ *   updatewait <phase> <ms>    runs the loop until the update's phase is that, for at most ms; then
+ *                              "updatewait: <phase> <ok|timeout>"
  *   lastfmstate                "lastfm: signed_in=<0|1> stale=<0|1> sending=<0|1> signing_in=<0|1> auto=<0|1> user=<u> waiting=<n>
  *                              rejected=<n> last_sent=<t> problem=<text> signin_msg=<text>" (lastfm_state)
  *   lastfmwait <what> <ms>     runs the loop until it holds, for at most ms: idle (no send or sign-in runs), sending
@@ -267,6 +270,7 @@
 #include "src/app/podcasts.h"
 #include "src/app/radio.h"
 #include "src/app/system.h"
+#include "src/app/update.h"
 #include "src/app/usbdac.h"
 #include "src/app/wifi.h"
 #include "src/device/display.h"
@@ -300,7 +304,7 @@
 #define STEP_MS 5
 
 typedef enum { ACT_NONE, ACT_TAP, ACT_TAPS, ACT_DRAG, ACT_HOLD, ACT_WAIT, ACT_AWAIT, ACT_LSWAIT, ACT_PODWAIT,
-	ACT_PODHAVE, ACT_LFWAIT, ACT_RADIOWAIT, ACT_FILEWAIT } act_t;
+	ACT_PODHAVE, ACT_LFWAIT, ACT_RADIOWAIT, ACT_FILEWAIT, ACT_UPDWAIT } act_t;
 
 static struct {
 	lv_display_t *disp;
@@ -1119,6 +1123,33 @@ static bool pod_line(const char *l) {
 	return true;
 }
 
+/* ---- koto's updates (update.h) ---- */
+
+static const char *const upd_phases[] = {[UI_UPDATE_NONE] = "none", [UI_UPDATE_CHECKING] = "checking",
+	[UI_UPDATE_FOUND] = "found", [UI_UPDATE_DOWNLOADING] = "downloading", [UI_UPDATE_READY] = "ready"};
+
+/* An `update...` line; false when it is none of them. */
+static bool update_line(const char *l) {
+	char phase[16];
+	ui_update_t u;
+	update_state(&u);
+	if (strcmp(l, "updatestate") == 0) {
+		printf("updatestate: phase=%s version=%s have=%llu size=%llu auto=%d\n", upd_phases[u.phase], u.version,
+			(unsigned long long)u.have, (unsigned long long)u.size, u.auto_check);
+		return true;
+	}
+	if (sscanf(l, "updatewait %15s %d", phase, &v.ms) != 2 || v.ms < 0) return false;
+	for (int i = 0; i <= UI_UPDATE_READY; i++)
+		if (strcmp(phase, upd_phases[i]) == 0) {
+			v.x0 = i;
+			v.act = ACT_UPDWAIT;
+			v.t0 = lv_tick_get();
+			v.dur = (uint32_t)v.ms;
+			return true;
+		}
+	return false;
+}
+
 /* ---- Last.fm (lastfm.h) ---- */
 
 enum { LF_IDLE = -1, LF_SENDING = -2 }; /* lastfmwait's x0; from 0, that many plays wait */
@@ -1262,6 +1293,15 @@ static void step(lv_timer_t *t) {
 		bool met = pod_have(v.x0, (uint64_t)v.y0);
 		if (!met && lv_tick_elaps(v.t0) < v.dur) return;
 		printf("podhave: %d %s\n", v.x0, met ? "ok" : "timeout");
+		fflush(stdout);
+		v.dur = 0;
+	}
+	if (v.act == ACT_UPDWAIT) {
+		ui_update_t u;
+		update_state(&u);
+		bool met = (int)u.phase == v.x0;
+		if (!met && lv_tick_elaps(v.t0) < v.dur) return;
+		printf("updatewait: %s %s\n", upd_phases[v.x0], met ? "ok" : "timeout");
 		fflush(stdout);
 		v.dur = 0;
 	}
@@ -1643,6 +1683,8 @@ static void step(lv_timer_t *t) {
 			/* the podcasts' */
 		} else if (strncmp(l, "radio", 5) == 0 && radio_line(l)) {
 			/* the radio's */
+		} else if (strncmp(l, "update", 6) == 0 && update_line(l)) {
+			/* koto's updates' */
 		} else if (strncmp(l, "lastfm", 6) == 0 && lastfm_line(l)) {
 			/* Last.fm's */
 		} else if (strcmp(l, "boot-stock") == 0) {

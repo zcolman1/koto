@@ -331,7 +331,7 @@ static bool number(json_t *j, int64_t *v) {
 
 /* What a line's keys said, as it is read. */
 typedef struct {
-	bool done, show, ep, progress, feed, error, session, scrobble, station;
+	bool done, show, ep, progress, feed, error, session, scrobble, station, update;
 } seen_t;
 
 static bool value(json_t *j, int depth);
@@ -360,6 +360,9 @@ static void store_text(json_t *j, const char *parent, const char *key, pod_line_
 	} else if (strcmp(parent, "session") == 0) {
 		if (strcmp(key, "name") == 0) TO(lf_name);
 		else if (strcmp(key, "key") == 0) TO(lf_key);
+	} else if (strcmp(parent, "update") == 0) {
+		if (strcmp(key, "version") == 0) TO(up_version);
+		else if (strcmp(key, "sha256") == 0) TO(up_sha256);
 	} else if (strcmp(parent, "station") == 0) {
 		if (strcmp(key, "uuid") == 0) TO(st_uuid);
 		else if (strcmp(key, "name") == 0) TO(title);
@@ -388,6 +391,8 @@ static void store_number(int64_t v, const char *parent, const char *key, pod_lin
 	} else if (strcmp(parent, "scrobble") == 0) {
 		if (strcmp(key, "id") == 0) o->lf_id = v;
 		else if (strcmp(key, "ignored") == 0) o->lf_ignored = v > INT_MAX ? INT_MAX : v < INT_MIN ? INT_MIN : (int)v;
+	} else if (strcmp(parent, "update") == 0) {
+		if (strcmp(key, "size") == 0) o->size = u;
 	} else if (strcmp(parent, "station") == 0) {
 		if (strcmp(key, "bitrate") == 0) o->st_bitrate = v < 0 ? 0 : v > INT_MAX ? INT_MAX : (int)v;
 	}
@@ -411,6 +416,7 @@ static bool object(json_t *j, int depth, const char *parent, pod_line_t *o, seen
 			: strcmp(key, "progress") == 0 ? &s->progress
 			: strcmp(key, "session") == 0 ? &s->session
 			: strcmp(key, "scrobble") == 0 ? &s->scrobble
+			: strcmp(key, "update") == 0 ? &s->update
 			: strcmp(key, "station") == 0 ? &s->station : NULL;
 		if (under) {
 			if (!object(j, depth + 1, key, o, s)) return false;
@@ -480,6 +486,7 @@ bool pod_line_parse(const char *line, size_t len, pod_line_t *out) {
 	else if (s.feed) out->kind = POD_LINE_RESULT;
 	else if (s.session) out->kind = POD_LINE_LF_SESSION;
 	else if (s.scrobble) out->kind = POD_LINE_LF_SCROBBLE;
+	else if (s.update) out->kind = POD_LINE_UPDATE;
 	else if (s.station && out->st_uuid[0]) out->kind = POD_LINE_STATION;
 	if (out->kind != POD_LINE_JUNK) return true;
 junk:

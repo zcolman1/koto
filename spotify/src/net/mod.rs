@@ -8,6 +8,7 @@ pub mod out;
 pub mod radio;
 pub mod search;
 pub mod tlsdates;
+pub mod update;
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
@@ -68,6 +69,8 @@ pub enum Error {
     LastFm { code: u32, message: String },
     /// No API key and secret in this build (or the environment).
     NoKey,
+    /// An update that is not signed with koto's key, or an image that is not the signed one.
+    Signature(String),
 }
 
 impl Error {
@@ -86,12 +89,13 @@ impl Error {
             Error::Usage(_) => "usage".into(),
             Error::LastFm { .. } => "lastfm".into(),
             Error::NoKey => "no_key".into(),
+            Error::Signature(_) => "signature".into(),
         }
     }
 
     pub fn detail(&self) -> String {
         match self {
-            Error::Network(d) | Error::Clock(d) | Error::BadFeed(d) | Error::Scheme(d) | Error::Format(d) | Error::Io(d) | Error::Usage(d) => d.clone(),
+            Error::Network(d) | Error::Clock(d) | Error::BadFeed(d) | Error::Scheme(d) | Error::Format(d) | Error::Io(d) | Error::Usage(d) | Error::Signature(d) => d.clone(),
             Error::Http(s) => {
                 StatusCode::from_u16(*s).ok().and_then(|s| s.canonical_reason()).unwrap_or("").to_string()
             }
@@ -193,6 +197,8 @@ pub struct Net {
     pub tls: Arc<rustls::ClientConfig>,
     pub stall: Duration,
     pub deadline: Duration,
+    /// get refuses an http address, a redirect to one included (the updates).
+    pub https_only: bool,
     /// The User-Agent get and post send.
     pub agent: &'static str,
 }
@@ -216,6 +222,7 @@ impl Net {
             tls: Arc::new(tls),
             stall: STALL,
             deadline: DEADLINE,
+            https_only: false,
             agent: USER_AGENT,
         }
     }
@@ -226,6 +233,9 @@ impl Net {
         let mut url = check_url(url)?;
         let mut redirects = 0;
         loop {
+            if self.https_only && url.scheme() != "https" {
+                return Err(Error::Scheme(format!("{url}: not https")));
+            }
             let mut req = Request::get(url.as_str()).header("user-agent", self.agent);
             if let Some(n) = from {
                 req = req.header("range", format!("bytes={n}-"));

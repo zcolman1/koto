@@ -25,6 +25,7 @@
 #include "src/app/radio.h"
 #include "src/app/spcovers.h"
 #include "src/app/spotify.h"
+#include "src/app/update.h"
 #include "src/app/wifi.h"
 #include "src/core/fsutil.h"
 #include "src/core/lang.h"
@@ -1320,6 +1321,7 @@ static void drop_network_work(void) {
 	for (size_t i = 0; i < n; i++) podnet_cancel(v[i]);
 	lastfm_drop_network();
 	radio_drop_network();
+	update_drop_network();
 	changed();
 }
 

@@ -106,6 +106,7 @@ void run_fileop_tests(void);
 void run_filemove_tests(void);
 void run_podlogic_tests(void);
 void run_lastfmlogic_tests(void);
+void run_updlogic_tests(void);
 void run_radiologic_tests(void);
 void run_radiostream_tests(void);
 void run_amblogic_tests(void);
@@ -214,6 +215,7 @@ static const struct {
 	{"filemove", run_filemove_tests},
 	{"podlogic", run_podlogic_tests},
 	{"lastfmlogic", run_lastfmlogic_tests},
+	{"updlogic", run_updlogic_tests},
 	{"radiologic", run_radiologic_tests},
 	{"amblogic", run_amblogic_tests},
 	{"recapsnd", run_recapsnd_tests},

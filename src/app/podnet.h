@@ -1,10 +1,10 @@
-/* r1net's jobs for the podcasts and Last.fm: a queue run one job at a time, each job one r1net process whose stdout
+/* r1net's jobs for the podcasts, Last.fm and koto's updates: a queue run one job at a time, each job one r1net process whose stdout
  * lines are read on the main loop (podlogic's pod_line_parse) and handed to the job's owner. Everything here runs on
  * the UI thread. Env: R1_NET_BIN, the helper (default /usr/bin/r1net; build/host/r1net in host builds). Every line
  * logged starts "podcasts: ".
  *
  * The order: jobs of PODNET_FIRST (a search, a feed, an OPML file, Last.fm's) in the order added, then PODNET_COVER's
- * (covers), then PODNET_LAST's (downloads). A job added while one of a later order runs stops it (a .part stays) and
+ * (covers, an update's download), then PODNET_LAST's (downloads). A job added while one of a later order runs stops it (a .part stays) and
  * it runs again, first of its order, once the others are done: r1net resumes the .part. A gate the owner gives (Wi-Fi) is
  * asked before each job starts; while it says no, nothing starts until podnet_kick.
  *
@@ -26,7 +26,8 @@
 
 #define PODNET_STDIN_MAX 65536 /* bytes of a job's stdin text: what r1net reads, and what a pipe holds */
 
-typedef enum { PODNET_SEARCH, PODNET_FEED, PODNET_OPML, PODNET_GET, PODNET_LF_SIGNIN, PODNET_LF_SEND, PODNET_RADIO_SEARCH } podnet_kind_t;
+typedef enum { PODNET_SEARCH, PODNET_FEED, PODNET_OPML, PODNET_GET, PODNET_LF_SIGNIN, PODNET_LF_SEND, PODNET_RADIO_SEARCH,
+	PODNET_UP_CHECK, PODNET_UP_GET } podnet_kind_t;
 typedef enum { PODNET_FIRST, PODNET_COVER, PODNET_LAST } podnet_order_t;
 typedef enum {
 	PODNET_DONE,      /* its done line came and r1net exited 0 */
@@ -38,13 +39,15 @@ typedef enum {
 typedef struct podnet_job {
 	podnet_kind_t kind;
 	podnet_order_t order;
-	char arg[2048];  /* search: the words; feed and get: the URL; opml: the file's path; Last.fm's: unused */
+	char arg[2048];  /* search: the words; feed and get: the URL; opml: the file's path; Last.fm's: unused;
+	                  * update-get: the version */
 	char path[1100]; /* get: where the file goes (r1net writes <path>.part, then renames it) */
 	/* get's limits (0: none, or r1net's default stall): the file's largest size (r1net fails "too-big" past it and
 	 * removes the part), the whole job's time ("deadline", the part removed) and the time without data ("stalled",
 	 * the part kept). The gate may set them as the job starts. */
 	uint64_t max_bytes;
 	unsigned deadline_s, stall_s;
+	char sha256[65]; /* update-get: the image's; its size is max_bytes */
 	int64_t tag;     /* the owner's (an episode's id, a show's) */
 	void *ud;        /* the owner's */
 	char *stdin_text; /* malloc'd, podnet's once added (NULL: stdin is /dev/null): written as the job starts, then wiped

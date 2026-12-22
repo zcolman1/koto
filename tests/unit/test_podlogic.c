@@ -213,6 +213,11 @@ static void test_pod_line_parse(void) {
 	CHECK(!parse("{\"name\":\"x\",\"key\":\"k\"}", &l));
 	CHECK(!parse("{\"session\":\"x\"}", &l));
 	CHECK(!parse("{\"scrobble\":3}", &l));
+	/* update-check's */
+	CHECK(parse("{\"update\":{\"version\":\"0.10.0\",\"size\":48068608,\"sha256\":\"ab12\"}}", &l));
+	CHECK(l.kind == POD_LINE_UPDATE && strcmp(l.up_version, "0.10.0") == 0 && l.size == 48068608);
+	CHECK(strcmp(l.up_sha256, "ab12") == 0);
+	CHECK(!parse("{\"update\":\"0.10.0\"}", &l));
 	/* radio-search's: a station; the name is the title, the favicon the artwork */
 	CHECK(parse("{\"station\":{\"uuid\":\"u-1\",\"name\":\"Caf\\u00e9 FM\",\"url\":\"http://x/s\",\"codec\":\"MP3\","
 				"\"bitrate\":128,\"country\":\"Netherlands\",\"favicon\":\"http://x/f.png\","

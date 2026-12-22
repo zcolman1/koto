@@ -21,6 +21,7 @@
 #include "src/app/podcasts.h"
 #include "src/app/podnet.h"
 #include "src/app/spotify.h"
+#include "src/app/update.h"
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
 #include "src/device/wifistack.h"
@@ -132,6 +133,7 @@ static void changed(void) {
 	lsend_wifi_changed(w.on && s.conn == WIFI_CONN_CONNECTED, s.ip); /* LocalSend's too, and its address */
 	lastfm_wifi_changed(w.on && s.conn == WIFI_CONN_CONNECTED); /* plays waiting go when it connects */
 	radio_wifi_changed(w.on && s.conn == WIFI_CONN_CONNECTED); /* a station's connection gone: a drop */
+	update_wifi_changed(w.on && s.conn == WIFI_CONN_CONNECTED); /* a moment to look for an update */
 }
 
 /* ---- the page's scans ----------------------------------------------------------- */
@@ -351,10 +353,10 @@ static bool network_path(const char *path) {
 
 /* Something has the network in use: a Spotify session (its helper runs while Spotify is used, and stops after 5 min
  * of no use with no Spotify track playing), a LocalSend transfer (with the screen off its helper runs only for one),
- * a station, or the podcasts' work. Or it may want it without the screen: the queue's track (or the next) is
+ * a station, the podcasts' work, or an update's download. Or it may want it without the screen: the queue's track (or the next) is
  * Spotify's or a station, which the play key resumes in the dark. */
 static bool network_in_use(void) {
-	return spotify_helper_running() || lsend_helper_running() || radio_running() || pod_busy(NULL, NULL) != POD_IDLE ||
+	return spotify_helper_running() || lsend_helper_running() || radio_running() || pod_busy(NULL, NULL) != POD_IDLE || update_busy() ||
 		   network_path(player_loaded_path()) || network_path(player_next_path());
 }
 

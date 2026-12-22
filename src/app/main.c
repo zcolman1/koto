@@ -51,6 +51,7 @@
 #include "src/app/spstream.h"
 #include "src/app/state.h"
 #include "src/app/system.h"
+#include "src/app/update.h"
 #include "src/app/usbdac.h"
 #include "src/app/wifi.h"
 #include "src/core/fsutil.h"
@@ -443,6 +444,7 @@ int main(int argc, char **argv) {
 		pod_start(loop, ud, pdir);
 		lastfm_start(ud, lib);
 		radio_start(loop, ud, pdir); /* logos beside the podcasts' covers */
+		update_start(library_root(lib)); /* the last install's end; what the last check found */
 	}
 	if (!duties_start(loop)) printf("koto: the device duties run without their timer\n");
 	system_start(loop); /* the card page, the USB cable now */
@@ -468,6 +470,7 @@ int main(int argc, char **argv) {
 	bt_shutdown(); /* the stack off (it can take seconds), a re-exec too: the next run starts clean */
 	alive_beat();
 	lastfm_shutdown(); /* a send's r1net goes with the podcasts' next: its plays stay */
+	update_shutdown(); /* its download goes with the podcasts' next: its .part stays */
 	radio_shutdown(); /* radio-play stopped, Wi-Fi off if the radio turned it on */
 	pod_shutdown(); /* r1net stopped (a download's .part stays), Wi-Fi off if the podcasts turned it on */
 	lsend_shutdown(); /* the LocalSend helper stopped */

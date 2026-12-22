@@ -10,6 +10,7 @@
 #                    (shipped in the image), the stock libdbus-1.so.3 from R1_STOCK_UPT
 #                    (default ../r1-2.0.upt), and the stock libfdk-aac.so.2 apart, in
 #                    build/fdk-stock, for A/B checks
+#   make release     at a tag v<x.y.z>: build/release/{r1.upt,update.txt}, signed, to attach to the GitHub release
 #   make fixtures    generate test audio into build/fixtures
 # R1_COLOR_DEPTH (16 or 32) must match the device framebuffer.
 # Builds use every core (-j below); pass -j1 to see a failing compile's output alone.
@@ -134,11 +135,11 @@ NO_WARN := -Wall -Wextra
 SQLITE_HOST_QUIET := -Wno-discarded-qualifiers
 EVRATE_SRCS := src/tools/evrate.c src/tools/evrate_count.c src/probe/ratemeter.c
 PROBE_SRCS := src/probe/main.c src/probe/fbinfo.c src/probe/ratemeter.c src/device/display.c src/device/panelcal.c src/device/prof.c src/core/uigate.c src/device/touchpanel.c src/ui/nighttint.c
-APP_SRCS := src/app/main.c src/app/alive.c src/app/player.c src/app/folder.c src/app/state.c src/app/playpoint.c src/app/playcount.c src/app/listen.c src/app/bookmark.c src/app/book.c src/app/chapters.c src/app/sleeptimer.c src/app/sleep.c src/app/bookspeed.c src/app/sound.c src/app/eqstore.c src/app/eqimport.c src/app/standby.c src/app/btpolicy.c src/app/bt.c src/app/wifi.c src/app/clicks.c src/app/keyrepeat.c src/app/clock.c src/app/duties.c src/app/system.c src/app/sysrules.c src/app/dacpump.c src/app/usbdac.c src/app/btdacvol.c src/app/btdac.c src/app/spstream.c src/app/spotify.c src/app/spcovers.c src/app/sprules.c src/app/lsend.c src/app/lsrules.c src/app/fileop.c src/app/filemove.c src/app/podnet.c src/app/podcasts.c src/app/podlogic.c src/app/lastfm.c src/app/lastfmlogic.c src/app/radiologic.c src/app/radiostream.c src/app/radio.c src/app/amblogic.c src/app/recapsnd.c src/app/recapsound.c src/app/ambient.c src/device/display.c src/device/prof.c $(DEVICE_SRCS) $(ALSA_SRCS) $(CORE_SRCS) $(ENGINE_SRCS) $(DECODER_SRCS) $(LIBRARY_SRCS) $(UI_SRCS) src/app/night.c
+APP_SRCS := src/app/main.c src/app/alive.c src/app/player.c src/app/folder.c src/app/state.c src/app/playpoint.c src/app/playcount.c src/app/listen.c src/app/bookmark.c src/app/book.c src/app/chapters.c src/app/sleeptimer.c src/app/sleep.c src/app/bookspeed.c src/app/sound.c src/app/eqstore.c src/app/eqimport.c src/app/standby.c src/app/btpolicy.c src/app/bt.c src/app/wifi.c src/app/clicks.c src/app/keyrepeat.c src/app/clock.c src/app/duties.c src/app/system.c src/app/sysrules.c src/app/dacpump.c src/app/usbdac.c src/app/btdacvol.c src/app/btdac.c src/app/spstream.c src/app/spotify.c src/app/spcovers.c src/app/sprules.c src/app/lsend.c src/app/lsrules.c src/app/fileop.c src/app/filemove.c src/app/podnet.c src/app/podcasts.c src/app/podlogic.c src/app/lastfm.c src/app/lastfmlogic.c src/app/update.c src/app/updlogic.c src/app/radiologic.c src/app/radiostream.c src/app/radio.c src/app/amblogic.c src/app/recapsnd.c src/app/recapsound.c src/app/ambient.c src/device/display.c src/device/prof.c $(DEVICE_SRCS) $(ALSA_SRCS) $(CORE_SRCS) $(ENGINE_SRCS) $(DECODER_SRCS) $(LIBRARY_SRCS) $(UI_SRCS) src/app/night.c
 TEST_SRCS := tests/unit/test_main.c tests/unit/test_ratemeter.c tests/unit/test_lang.c \
 	tests/unit/test_msgq.c tests/unit/test_loop.c tests/unit/test_pcm.c tests/unit/test_resample.c tests/unit/test_decoders.c tests/unit/test_mp4.c tests/unit/test_aac.c tests/unit/test_alac.c tests/unit/test_dsd.c tests/unit/test_ogg.c tests/unit/test_playqueue.c tests/unit/test_xfade.c tests/unit/test_ambient.c tests/unit/test_engine.c tests/unit/test_output_bt.c tests/unit/test_output_alsa.c \
 	tests/unit/test_volume.c tests/unit/test_keys.c tests/unit/test_touchpanel.c tests/unit/test_folder.c tests/unit/test_evrate.c tests/unit/test_state.c tests/unit/test_playpoint.c tests/unit/test_playcount.c tests/unit/test_listen.c tests/unit/test_utf8.c tests/unit/test_tags.c tests/unit/test_text.c tests/unit/test_library.c tests/unit/test_scan.c tests/unit/test_ui_pure.c tests/unit/test_kbdlogic.c tests/unit/test_vlist.c tests/unit/test_thumb.c tests/unit/test_thumb_png.c $(STB_SRC) tests/unit/test_prefs.c tests/unit/test_swipe.c tests/unit/test_nav.c tests/unit/test_userdata.c tests/unit/test_bookmark.c tests/unit/test_dirlist.c tests/unit/test_fname.c tests/unit/test_folderpath.c tests/unit/test_m3u.c tests/unit/test_lrc.c tests/unit/test_plfile.c tests/unit/test_search.c tests/unit/test_dsp.c tests/unit/test_dsp_fixed.c tests/unit/test_standby.c tests/unit/test_btpolicy.c tests/unit/test_wpactrl.c tests/unit/test_btdbus.c tests/unit/test_btstack.c tests/unit/test_wifistack.c tests/unit/test_clicks.c tests/unit/test_keyrepeat.c tests/unit/test_device.c tests/unit/test_clock.c tests/unit/test_zones.c tests/unit/test_fsutil.c tests/unit/test_logcap.c tests/unit/test_uptcheck.c tests/unit/test_display.c tests/unit/test_storage.c tests/unit/test_hidkeys.c tests/unit/test_sysrules.c tests/unit/test_palette.c tests/unit/test_style.c tests/unit/test_book.c tests/unit/test_sound.c src/app/sound.c tests/unit/test_eqstore.c src/app/eqstore.c src/app/eqimport.c src/device/volume_alsa.c src/app/chapters.c src/app/sleeptimer.c src/app/bookspeed.c src/app/sysrules.c src/app/clock.c src/app/folder.c src/app/state.c src/app/playpoint.c src/app/playcount.c src/app/listen.c src/app/bookmark.c src/app/standby.c src/app/btpolicy.c src/app/clicks.c src/app/keyrepeat.c src/tools/evrate_count.c tests/unit/test_dacpump.c src/app/dacpump.c tests/unit/test_btdacvol.c src/app/btdacvol.c tests/unit/test_otgnak.c tests/unit/test_btsink.c tests/unit/test_locklogic.c tests/unit/test_recaplogic.c tests/unit/test_recapplay.c tests/unit/test_cptiles.c tests/unit/test_nighttint.c tests/unit/test_backdrop.c tests/unit/test_flowdraw.c tests/unit/test_libshuffle.c \
-	tests/unit/test_spproto.c tests/unit/test_spstream.c src/app/spstream.c tests/unit/test_spotify.c src/app/sprules.c tests/unit/test_lsend.c src/app/lsrules.c tests/unit/test_night.c src/app/night.c tests/unit/test_fileop.c src/app/fileop.c tests/unit/test_filemove.c src/app/filemove.c tests/unit/test_podlogic.c tests/unit/test_lastfmlogic.c tests/unit/test_radiologic.c src/app/podlogic.c src/app/lastfmlogic.c src/app/radiologic.c tests/unit/pod_stub.c \
+	tests/unit/test_spproto.c tests/unit/test_spstream.c src/app/spstream.c tests/unit/test_spotify.c src/app/sprules.c tests/unit/test_lsend.c src/app/lsrules.c tests/unit/test_night.c src/app/night.c tests/unit/test_fileop.c src/app/fileop.c tests/unit/test_filemove.c src/app/filemove.c tests/unit/test_podlogic.c tests/unit/test_lastfmlogic.c tests/unit/test_radiologic.c src/app/podlogic.c src/app/lastfmlogic.c src/app/radiologic.c tests/unit/test_updlogic.c src/app/updlogic.c tests/unit/pod_stub.c \
 	tests/unit/test_radiostream.c src/app/radiostream.c tests/unit/test_amblogic.c src/app/amblogic.c tests/unit/test_recapsnd.c src/app/recapsnd.c \
 	src/probe/ratemeter.c src/engine/output_capture.c src/engine/output_alsa.c src/engine/output_bt.c src/device/btsink.c $(DEVICE_SRCS) $(CORE_SRCS) $(ENGINE_SRCS) $(DECODER_SRCS)  \
 	$(LIBRARY_SRCS) $(UI_SRCS)
@@ -167,7 +168,7 @@ TEST_LVGL_OBJS := $(LVGL_SRCS:%.c=build/test/%.o)
 
 # The names koto's helper binary runs under (below).
 HELPERS := r1spot r1tidal r1send r1net
-.PHONY: pot host target test check check-abi check-sonic32 clean prune-cargo sysroot fixtures image
+.PHONY: pot host target test check check-abi check-sonic32 clean prune-cargo sysroot fixtures image release
 host: build/host/r1probe build/host/koto build/host/evrate $(HELPERS:%=build/host/%)
 target: build/target/r1probe build/target/koto build/target/evrate $(HELPERS:%=build/target/%) check-abi
 test: build/test/unit_tests fixtures
@@ -493,7 +494,7 @@ STOCK_BT_INIT := usr/libexec/koto/stock-bt-init
 STOCK_DROP := usr/bin/iperf3 usr/lib/libiperf.so.0 usr/lib/libiperf.so.0.0.0 usr/bin/bsa_server usr/bin/bt_enable_bsa.sh
 # An image carries its version in About: one built from uncommitted changes ("-dirty") is refused before anything
 # builds, unless ALLOW_DIRTY=1 (a trial image).
-ifneq ($(filter image,$(MAKECMDGOALS)),)
+ifneq ($(filter image release,$(MAKECMDGOALS)),)
 ifneq ($(filter %-dirty,$(R1_VERSION)),)
 ifneq ($(ALLOW_DIRTY),1)
 $(error image: the tree has uncommitted changes ($(R1_VERSION)); commit them, or make image ALLOW_DIRTY=1 for a trial image)
@@ -520,6 +521,17 @@ endif
 		--stage-binary $(TOUCH_KO):module_driver/cst8xx_touch.ko \
 		--stage-binary $(BLUEALSA_BIN):usr/bin/bluealsa \
 		--stage-binary third_party/fdk-aac/NOTICE:usr/share/koto/licenses/fdk-aac.txt
+
+# A release's two files, build/release/{r1.upt,update.txt}: the image, and what koto's own update reads, signed
+# (tools/release.py; the key is not in the repository). Only at a tag v<x.y.z>: that version is what an R1 compares.
+ifneq ($(filter release,$(MAKECMDGOALS)),)
+ifneq ($(shell printf '%s' '$(R1_VERSION)' | grep -cxE '[0-9]+\.[0-9]+\.[0-9]+'),1)
+$(error release: HEAD is $(R1_VERSION), not a release: tag it first (git tag -a v<x.y.z>))
+endif
+endif
+release: image
+	python3 tools/release.py sign --image build/koto.upt --version $(R1_VERSION) --out build/release
+	@echo "release: to publish: git push origin v$(R1_VERSION) && gh release create v$(R1_VERSION) build/release/r1.upt build/release/update.txt"
 
 # Drop accumulated per-worktree path-crate hashes and incremental caches while keeping compiled crates.io deps.
 prune-cargo:

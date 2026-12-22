@@ -803,7 +803,7 @@ void system_get(ui_system_t *out) {
 	out->panel_cal_available = display_panel_cal_available();
 	out->adb = usbg_adb_enabled();
 	find_update(out);
-	out->version = R1_VERSION;
+	out->version = system_version();
 	out->built = R1_BUILD_DATE;
 }
 
@@ -938,6 +938,8 @@ static struct {
 	char detail[200], device[32];
 	lv_timer_t *timer;
 	int shown; /* the percentage toasted */
+	bool (*place)(void); /* system_install's; NULL: Update from SD card */
+	void (*refused)(void);
 } chk;
 
 static void *check_run(void *arg) {
@@ -958,11 +960,18 @@ static void check_stop(void) {
 	printf("update: the check of %s stopped\n", chk.path);
 }
 
+static void check_progress(int pct) {
+	chk.shown = pct;
+	if (chk.place) ui_toast(tr("Checking the update\u2026 %d %%"), pct);
+	else if (pct) ui_toast(tr("Checking r1.upt\u2026 %d %%"), pct);
+	else ui_toast(tr("Checking r1.upt\u2026 0 %%"));
+}
+
 static void check_tick(lv_timer_t *t) {
 	(void)t;
 	if (!atomic_load(&chk.done)) {
 		int pct = (int)(atomic_load(&chk.watch.permille) / 10);
-		if (pct != chk.shown) ui_toast(tr("Checking r1.upt\u2026 %d %%"), chk.shown = pct);
+		if (pct != chk.shown) check_progress(pct);
 		return;
 	}
 	pthread_join(chk.thread, NULL);
@@ -972,11 +981,22 @@ static void check_tick(lv_timer_t *t) {
 	ui_toast_hide();
 	if (chk.result == UPT_OK) {
 		printf("update: %s checked (an image for the %s)\n", chk.path, chk.device);
+		if (chk.place && !chk.place()) {
+			ui_toast(tr("The update can't be saved to the card"));
+			return;
+		}
 		restart(PEND_UPDATE, "update");
 		return;
 	}
 	printf("update: %s refused: %s\n", chk.path, chk.detail);
 	char body[640];
+	if (chk.place) { /* unreadable: the card's trouble, the image may be good */
+		if (chk.result != UPT_UNREADABLE) chk.refused();
+		snprintf(body, sizeof body, "%s %s", chk.result == UPT_UNREADABLE ? tr("The update can't be read from the card.")
+			: tr("The update is not one this R1 can install."), tr("Nothing was installed."));
+		ui_notice(tr("Can't update"), body);
+		return;
+	}
 	bool stock_way = false; /* a HiBy image of a shape this check doesn't know may still be good: stock's update can take it */
 	switch (chk.result) {
 	case UPT_UNREADABLE: snprintf(body, sizeof body, "%s", tr("r1.upt can't be read from the card.")); break;
@@ -1004,33 +1024,59 @@ static void check_tick(lv_timer_t *t) {
 	ui_notice(tr("Can't update"), body);
 }
 
-void system_update_from_sd(void) {
+/* Whether an install may start now: none does, and the battery will last it (else a toast). */
+static bool check_may_start(void) {
 	int pct;
 	bool external;
-	if (chk.running || sys.quitting) return; /* the toast says it is being checked */
+	if (chk.running || sys.quitting) return false; /* the toast says it is being checked */
 	duties_battery_now(&pct, &external);
 	if (!external && pct < UPDATE_MIN_PCT) { /* unknown (-1) counts as not enough */
 		ui_toast(tr("Charge to 30 %% first"));
-		return;
+		return false;
 	}
-	struct stat st;
-	if (!update_file(chk.path, sizeof chk.path, &st)) {
-		ui_toast(tr("No r1.upt on the card"));
-		return;
-	}
+	return true;
+}
+
+/* Checks the image at chk.path. */
+static void check_start(bool (*place)(void), void (*refused)(void)) {
+	chk.place = place;
+	chk.refused = refused;
 	atomic_store(&chk.watch.permille, 0);
 	atomic_store(&chk.watch.cancel, false);
 	atomic_store(&chk.done, false);
 	chk.detail[0] = chk.device[0] = '\0';
 	if (pthread_create(&chk.thread, NULL, check_run, NULL) != 0) {
-		ui_toast(tr("Cannot check r1.upt"));
+		ui_toast(place ? tr("Cannot check the update") : tr("Cannot check r1.upt"));
 		return;
 	}
 	chk.running = true;
-	chk.shown = 0;
 	chk.timer = lv_timer_create(check_tick, CHECK_TICK_MS, NULL);
-	printf("update: checking %s (%lld bytes)\n", chk.path, (long long)st.st_size);
-	ui_toast(tr("Checking r1.upt\u2026 0 %%"));
+	printf("update: checking %s\n", chk.path);
+	check_progress(0);
+}
+
+void system_update_from_sd(void) {
+	struct stat st;
+	if (!check_may_start()) return;
+	if (!update_file(chk.path, sizeof chk.path, &st)) {
+		ui_toast(tr("No r1.upt on the card"));
+		return;
+	}
+	check_start(NULL, NULL);
+}
+
+void system_install(const char *path, bool (*place)(void), void (*refused)(void)) {
+	if (!check_may_start()) return;
+	snprintf(chk.path, sizeof chk.path, "%s", path);
+	check_start(place, refused);
+}
+
+const char *system_version(void) {
+#if !defined(R1_TARGET)
+	const char *v = getenv("R1_FAKE_VERSION");
+	if (v && *v) return v;
+#endif
+	return R1_VERSION;
 }
 
 void system_boot_stock(void) {

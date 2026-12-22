@@ -170,6 +170,36 @@ such as Hydos can omit that file if `ota_v0/ota_compatibility.in` contains exact
 identifiers are present they must agree. An unreadable config still fails the check. The marker
 identifies the model family and does not verify the hardware revision or publisher.
 
+## Releases and updates over Wi-Fi
+
+koto updates itself from this repository's GitHub releases (`src/app/update.c`,
+`spotify/src/net/update.rs`). A release needs two files, under exactly these names:
+
+- `r1.upt`, the image.
+- `update.txt`, its version, size and SHA-256, with an Ed25519 signature. koto reads
+  `releases/latest/download/update.txt`, checks the signature against the public key it was built
+  with, then downloads `releases/download/v<version>/r1.upt` and checks its hash.
+
+To make a release:
+
+```bash
+git tag -a v0.10.0 -m "koto 0.10.0"
+make release     # make image, then build/release/{r1.upt,update.txt}
+git push origin v0.10.0
+gh release create v0.10.0 build/release/r1.upt build/release/update.txt
+```
+
+Create the release with both files at once. A release marked as a pre-release is not offered, as
+GitHub's "latest" leaves it out; the version must be `x.y.z`.
+
+The private key is `~/.config/koto/update-key.pem` (or `$KOTO_UPDATE_KEY`), made once by
+`tools/release.py keygen`. **Keep a copy, and never commit it.** An installed koto takes only updates
+signed with the key it was built with: if the key is lost, everyone has to update from the SD card
+once. If it leaks, make a new key, put its public half in `update.rs`, and sign one last release with
+the old key. A fork needs its own key and its own `BASE` address in `update.rs`.
+
+`tests/host/check_update.py` runs the whole path against a local server.
+
 ## Running on the device
 
 The device needs a koto image with ADB switched on (Settings > System > ADB; it is off by default). Then:

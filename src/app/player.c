@@ -43,6 +43,7 @@
 #include "src/app/spotify.h"
 #include "src/app/state.h"
 #include "src/app/system.h"
+#include "src/app/update.h"
 #include "src/app/usbdac.h"
 #include "src/app/wifi.h"
 #include "src/core/fsutil.h"
@@ -3245,6 +3246,12 @@ static const ui_actions_t ui_actions_impl = {
 	.night_set_warmth = night_set_warmth,
 	.night_set_schedule = night_schedule_action,
 	.boot_stock = system_boot_stock,
+	.update_state = update_state,
+	.update_check = update_check,
+	.update_set_auto = update_set_auto,
+	.update_download = update_download,
+	.update_cancel = update_cancel,
+	.update_install = update_install,
 	.rescan = act_rescan,
 	.set_strip_articles = act_set_strip_articles,
 	.set_music_dir = act_set_music_dir,

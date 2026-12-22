@@ -1481,6 +1481,10 @@ void ui_lastfm_changed(void) {
 	lastfm_signin_changed();
 }
 
+void ui_update_changed(void) {
+	settings_update_changed();
+}
+
 /* The Spotify screens read their state again here: only the one shown (the others read on show). */
 void ui_spotify_changed(void) {
 	streaming_changed();

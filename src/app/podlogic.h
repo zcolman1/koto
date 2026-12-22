@@ -62,6 +62,7 @@ typedef enum {
 	POD_LINE_ERROR,    /* the last line of a job that failed: error (the code), detail */
 	POD_LINE_LF_SESSION,  /* lastfm-signin: lf_name, lf_key */
 	POD_LINE_LF_SCROBBLE, /* lastfm-send: lf_id, lf_ignored */
+	POD_LINE_UPDATE,      /* update-check: up_version, size, up_sha256 */
 	POD_LINE_STATION,     /* radio-search: title (the name), url, artwork (the favicon), st_* (the uuid is required) */
 } pod_line_kind_t;
 
@@ -77,6 +78,7 @@ typedef struct {
 	int lf_ignored;
 	char st_uuid[40], st_codec[16], st_country[64], st_homepage[1024];
 	int st_bitrate;
+	char up_version[32], up_sha256[80];
 } pod_line_t;
 
 /* Parses one line (len bytes, no newline needed) into *out, which is cleared first. Texts are valid UTF-8, cut on a

@@ -12,6 +12,9 @@ void settings_create(void);
 /* ui_bt_changed: the Bluetooth row's value ("Off", "On", the device's name). */
 void settings_bt_changed(void);
 void settings_lastfm_changed(void);
+/* ui_update_changed: the Updates row, the System row's value, and the sheet of an update just found or
+ * downloaded, if System is the page on show. */
+void settings_update_changed(void);
 /* Night mode changed: Display's Night mode row reads night_get again. */
 void settings_night_changed(void);
 /* ui_wifi_changed: the Wi-Fi row's value ("Off", "On", the network connected to). */

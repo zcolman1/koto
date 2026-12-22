@@ -46,6 +46,17 @@ You can delete `r1.upt` from the card afterwards.
 
 ## Update
 
+**Over Wi-Fi:** open **Settings > System > Updates**. If there is a newer koto, tap **Download**, then
+**Install**. You can go on listening while it downloads (about 50 MB, kept on the SD card), and a
+download that is cut short goes on where it stopped. koto installs only updates signed by this project.
+An `r1.upt` of your own on the card is put back afterwards.
+
+koto also looks for an update once a day when Wi-Fi connects, by asking GitHub for the latest release.
+It only shows in Settings, and nothing is downloaded until you ask. Turn it off with **Check
+automatically**.
+
+**From the SD card** (koto 0.9.0 has only this way):
+
 1. Copy the new `r1.upt` to the top level of the SD card.
 2. Open **Settings > System > Update from SD card** and tap **Update**. koto verifies the whole
    file before restarting into recovery.

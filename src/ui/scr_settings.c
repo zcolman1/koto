@@ -69,13 +69,13 @@ typedef enum {
 	/* Library */
 	ROW_MUSIC_DIR, ROW_BOOKS_DIR, ROW_RESCAN, ROW_ARTICLES, ROW_LISTENING, ROW_CLEAR_HISTORY,
 	/* System */
-	ROW_DATETIME, ROW_USB, ROW_ADB, ROW_UPDATE, ROW_STOCK, ROW_ABOUT,
+	ROW_DATETIME, ROW_USB, ROW_ADB, ROW_OTA, ROW_OTA_AUTO, ROW_UPDATE, ROW_STOCK, ROW_ABOUT,
 	ROW_COUNT
 } row_id_t;
 
 /* The rows with a switch in place of a value and a caret. */
 static bool is_switch(row_id_t id) {
-	return id == ROW_ADB || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY;
+	return id == ROW_ADB || id == ROW_OTA_AUTO || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY;
 }
 
 /* The articles row's name if it fits beside the switch, else the stacked name and its second line. */
@@ -117,6 +117,8 @@ static struct {
 	char timeout_text[16];       /* the Screen timeout value when it is not one of the six */
 	char after_text[16];         /* the Sleep after value when it is not one of the six */
 	char update_size[24];        /* "3.5 MB", for the confirm sheet */
+	ui_update_phase_t ota;       /* koto's own update, as last shown */
+	bool ota_sheet;              /* and its sheet is open */
 } s;
 
 /* Reads system state once into s.sys (used by Display, Controls, Power and System). */
@@ -312,9 +314,12 @@ static void refresh_storage(void) {
 	}
 }
 
+static void refresh_update(void);
+
 static void refresh_system(void) {
 	read_sys();
 	refresh_storage();
+	refresh_update();
 	lv_label_set_text(s.value[ROW_USB], tr(usb_names[s.sys.usb]));
 	lv_obj_set_state(s.sw[ROW_ADB], LV_STATE_CHECKED, s.sys.adb);
 	if (s.sys.update_ready) {
@@ -325,6 +330,35 @@ static void refresh_system(void) {
 	/* The caret says the row opens a sheet: it does only when there is a file. */
 	if (s.sys.update_ready) lv_obj_remove_flag(s.caret[ROW_UPDATE], LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(s.caret[ROW_UPDATE], LV_OBJ_FLAG_HIDDEN);
+}
+
+static void read_update(ui_update_t *u) {
+	const ui_actions_t *a = ui_actions();
+	memset(u, 0, sizeof *u);
+	if (a && a->update_state) a->update_state(u);
+}
+
+/* System's Updates row and its switch, and the System row's value on the first page. */
+static void refresh_update(void) {
+	ui_update_t u;
+	read_update(&u);
+	char text[64] = "";
+	switch (u.phase) {
+	case UI_UPDATE_NONE: break;
+	case UI_UPDATE_CHECKING: snprintf(text, sizeof text, "%s", tr("Checking\u2026")); break;
+	/* TR: %s is a version, "0.10.0" */
+	case UI_UPDATE_FOUND: snprintf(text, sizeof text, tr("%s available"), u.version); break;
+	case UI_UPDATE_DOWNLOADING:
+		/* TR: an update's download, in a row's value */
+		snprintf(text, sizeof text, tr("Downloading %d %%"), u.size ? (int)(u.have * 100 / u.size) : 0);
+		break;
+	/* TR: %s is a version, "0.10.0": downloaded, it can be installed */
+	case UI_UPDATE_READY: snprintf(text, sizeof text, tr("%s ready"), u.version); break;
+	}
+	s.ota = u.phase;
+	kit_label_set(s.value[ROW_OTA], text);
+	lv_obj_set_state(s.sw[ROW_OTA_AUTO], LV_STATE_CHECKED, u.auto_check);
+	lv_label_set_text(s.value[ROW_CAT_SYSTEM], u.version[0] ? tr("Update available") : "");
 }
 
 /* The Bluetooth row's value: "Off", "On", or the device connected for audio. */
@@ -369,6 +403,7 @@ static void refresh_main(void) {
 	refresh_wifi();
 	refresh_bt();
 	refresh_lastfm();
+	refresh_update();
 	appearance_shown();
 	refresh_library();
 }
@@ -461,6 +496,63 @@ static void update_chosen(void *ud, int choice) {
 	(void)ud;
 	const ui_actions_t *a = ui_actions();
 	if (choice == 0 && a && a->update_from_sd) a->update_from_sd();
+}
+
+static void ota_chosen(void *ud, int choice) {
+	const ui_actions_t *a = ui_actions();
+	s.ota_sheet = false;
+	if (choice != 0 || !a) return;
+	switch ((ui_update_phase_t)(intptr_t)ud) { /* what the sheet was about: it may have moved on under it */
+	case UI_UPDATE_FOUND: a->update_download(); break;
+	case UI_UPDATE_DOWNLOADING: a->update_cancel(); break;
+	case UI_UPDATE_READY: a->update_install(); break;
+	default: break;
+	}
+}
+
+/* The sheet of an update found, coming or here. */
+static void open_ota(const ui_update_t *u) {
+	char title[48], size[32], body[256];
+	snprintf(title, sizeof title, "koto %s", u->version);
+	cp_size_text(u->size, size, sizeof size);
+	const char *options[] = {NULL, tr("Cancel")};
+	switch (u->phase) {
+	case UI_UPDATE_FOUND:
+		options[0] = tr("Download");
+		/* TR: %1$s is a size ("46 MB"), %2$s this koto's version ("0.9.0") */
+		snprintf(body, sizeof body, tr("A %1$s download, saved to the card. You have koto %2$s."), size, s.version);
+		break;
+	case UI_UPDATE_DOWNLOADING:
+		options[0] = tr("Stop the download");
+		options[1] = tr("Close");
+		snprintf(body, sizeof body, "%s", tr("You can go on listening. What has come is kept if you stop."));
+		break;
+	case UI_UPDATE_READY:
+		options[0] = tr("Install");
+		snprintf(body, sizeof body, "%s", tr("The R1 restarts into recovery and installs it."));
+		break;
+	default: return;
+	}
+	sheet_set_body(body);
+	sheet_open(title, options, 2, ota_chosen, (void *)(intptr_t)u->phase);
+	s.ota_sheet = true; /* after: a sheet it takes the place of was closed first */
+}
+
+void settings_update_changed(void) {
+	if (!s.value[ROW_OTA]) return;
+	ui_update_phase_t was = s.ota;
+	refresh_update();
+	bool found = was == UI_UPDATE_CHECKING && (s.ota == UI_UPDATE_FOUND || s.ota == UI_UPDATE_READY);
+	bool here = was == UI_UPDATE_DOWNLOADING && s.ota == UI_UPDATE_READY;
+	if (!found && !here) return;
+	ui_update_t u;
+	read_update(&u);
+	if (nav_current_id() == SCR_SET_SYSTEM && (s.ota_sheet || !sheet_is_open())) {
+		open_ota(&u);
+	} else if (here) {
+		/* TR: %s is a version, "0.10.0"; "Settings > System" as those two are translated */
+		ui_toast(tr("koto %s is downloaded: install it in Settings > System"), u.version);
+	}
 }
 
 static void adb_set(bool on) {
@@ -689,6 +781,16 @@ static void on_row(lv_event_t *e) {
 		break;
 	case ROW_DATETIME:
 		nav_go(SCR_DATETIME, 0);
+		break;
+	case ROW_OTA: {
+		ui_update_t u;
+		read_update(&u);
+		if (u.phase == UI_UPDATE_NONE && a && a->update_check) a->update_check();
+		else open_ota(&u);
+		break;
+	}
+	case ROW_OTA_AUTO:
+		if (a && a->update_set_auto) a->update_set_auto(!lv_obj_has_state(s.sw[ROW_OTA_AUTO], LV_STATE_CHECKED));
 		break;
 	case ROW_UPDATE: {
 		if (!s.sys.update_ready) {
@@ -1001,7 +1103,7 @@ void settings_create(void) {
 	gap(col);
 	g = kit_card_group(col);
 	make_icon_row(g, ROW_CAT_POWER, ICON_BATTERY_HIGH, tr("Power"), false, false);
-	make_icon_row(g, ROW_CAT_SYSTEM, ICON_GEAR_SIX, tr("System"), false, true);
+	make_icon_row(g, ROW_CAT_SYSTEM, ICON_GEAR_SIX, tr("System"), true, true);
 	nav_register(SCR_SETTINGS, &s.scr[PG_MAIN]);
 
 	/* Display */
@@ -1093,6 +1195,8 @@ void settings_create(void) {
 	make_storage_card(g);
 	gap(col);
 	g = group(col, tr("Software"));
+	make_row(g, ROW_OTA, tr("Updates"), false, true, true, false);
+	make_row(g, ROW_OTA_AUTO, tr("Check automatically"), false, false, false, false);
 	make_row(g, ROW_UPDATE, tr("Update from SD card"), false, false, true, false);
 	make_row(g, ROW_STOCK, tr("Restart into stock player"), false, false, true, false);
 	make_row(g, ROW_ABOUT, tr("About"), false, false, true, true);
