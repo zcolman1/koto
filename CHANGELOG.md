@@ -1,5 +1,84 @@
 # Changes
 
+## 0.9.1 (beta, unreleased)
+
+**Updating from 0.9.0?** Copy `r1.upt` to the top level of the SD card and choose
+**Settings > System > Update from SD card**. Once you're on 0.9.1, you can get future
+releases over Wi-Fi.
+
+[See the changes side by side](docs/screenshots/0.9.1/README.md)
+
+### Lock screen
+- Choose **Cover** for a clock above the artwork, **Full cover** for edge-to-edge artwork
+  with a blurred reflection, or **Big clock** for stacked hours and minutes. Tracks without
+  artwork use Big clock.
+- Open **Settings > Controls > Lock screen** and switch it on. With a track loaded, tap
+  **Customise** to preview the layout, clock, colour and date as you change them. Adjust
+  the blur on Full cover or choose a background for the other layouts. Tap Done to save
+  or Cancel to restore the previous look.
+- Choose **Bold**, **Serif**, **Rounded** or **Tall**. Saved Light, Regular and Mono clocks
+  switch to Bold. The date can be full, short or hidden. Numeric dates switch to full.
+- Tap the screen and the arrow at the bottom bounces to show which way to swipe to unlock.
+
+### Now Playing and the queue
+- In **Settings > Display > Now Playing > Customise**, see the background and reflection
+  change as you adjust them. Tap Done to keep the changes or Cancel to go back.
+- Lyrics fill the space from the header to the seek bar and fade into the background.
+  The song and artist move to the top while you read.
+- The queue shows covers and opens at the next song. Scroll up for earlier tracks or swipe
+  left on a track to remove it. The current song stays in the header.
+- Open the queue's **…** menu to save local tracks as a playlist or clear everything
+  except the song playing. Saved playlists leave out streamed songs.
+- Swiping across the title or artist no longer skips a track.
+
+### Spotify and TIDAL
+- Tap the heart in Now Playing to like or unlike a song. Hold it to add the song to a
+  playlist or make a new one. Hold a song in a playlist you can edit to remove it.
+  If you signed in to TIDAL before this update, you may need to sign in again to make changes.
+- Hold the song title in Now Playing to go to its album or artist. Follow artists, find
+  them under Artists and browse their popular songs and releases.
+- Choose **Play next** or **Add to queue** for a song, album, playlist or mix. Now Playing
+  and Up next show which service each song comes from.
+- On Spotify, tap **+** on an album to save it. Hold a song in a list or its title in
+  Now Playing and choose **Go to song radio** to hear similar tracks.
+- Online shows saved account names and waits until you open a service to connect.
+
+### Library and playlists
+- Favourites, Spotify's Liked Songs and TIDAL's Tracks show up to nine covers from the
+  songs you liked most recently.
+- Playlists get a backdrop made from the artwork, a total playing time and a **…** menu.
+  Choose their look separately under **Settings > Display > Playlists**. Large playlists
+  open faster while koto checks the tracks in the background.
+- Spotify and TIDAL albums use your **Album pages** settings. Compilations no longer
+  credit the whole album to the first song's artist.
+- Search finds playlists by name and remembers recent searches. Tap one to repeat it or
+  tap Clear to forget them.
+- Missing covers load before the album grid reappears. Empty lists hide the A–Z strip.
+
+### Equalizer
+- See the active curve and a preview beside each saved setting. Tap **+** to create or
+  import one. Opening a setting to edit it leaves the sound as it was.
+- Pick a band, then slide the scale, use **−** and **+**, or tap the value to type it.
+  The scale pauses at 0 dB. Switch the EQ off and on in the editor to compare.
+
+### Podcasts and settings
+- A show's **Resume** button picks up the last unfinished episode you listened to,
+  even when a newer one is out. With none in progress, **Play latest** downloads the newest
+  episode if needed and plays it. Episode rows show progress and time left.
+- The subscription is now a tick at the top of a show's page; tap it to unsubscribe.
+- An episode opened for under 30 seconds no longer takes over Resume or the Continue card.
+- Books, podcasts and the sleep timer show time remaining in the same format.
+- Search for a city in **Time zone** and see its UTC offset. Settings pages keep your
+  scroll position when you return.
+- Menus and sheets stand out more clearly, especially in light mode. The controls at the
+  top of an album poster adapt to the artwork behind each one.
+
+### Updates over Wi-Fi
+- **Settings > System > Updates** downloads signed releases to the SD card. You can keep
+  listening during the download and resume it if interrupted. Tap Install when you're ready.
+- koto checks for a new release once a day when Wi-Fi connects. It only shows a notice
+  in Settings until you choose Download. Turn off **Check automatically** to check by hand.
+
 ## 0.9.0 (beta)
 
 Release date: 2026-12-20.
