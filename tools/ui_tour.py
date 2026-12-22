@@ -278,7 +278,7 @@ def tour(rig):
     album = rig.tap(albums, "City at Night")
     take("05-album.png", album)
 
-    playing = rig.tap(album, "Rooftops") + ["wait 800"]
+    playing = rig.tap(album, "Neon Rain") + ["wait 800"]
     take("06-album-playing.png", playing)
     # the run quit as the app does, saving its queue: the later pages start from it
     shutil.copy(rig.state / "state", rig.queue)
@@ -322,8 +322,9 @@ def tour(rig):
     take("18-settings.png", settings, True)
     settings_scrolled = [*settings, "drag 240 600 240 300 400", "wait 600"]
     take("19-settings-scrolled.png", settings_scrolled, True)
-    # Date & time is below the fold since the Connections group has its two rows
-    take("20-date-time.png", rig.tap(settings_scrolled, "Date & time", True), True)
+    # Date & time is in System, below the fold
+    system = rig.tap(settings_scrolled, "System", True)
+    take("20-date-time.png", rig.tap(system, "Date & time", True), True)
 
     # Settings › Wi-Fi with the fake's networks, joined to the saved one (the row is the first "Wi-Fi"
     # label on Settings: the bar's title there is "Settings")
@@ -343,7 +344,7 @@ def tour(rig):
     take("22-now-playing.png", np)
     # the format text opens Info (the fixture is a 192 kbps MP3; it sits under the seek bar, or in a
     # badge at the top right); the UP NEXT bar opens the Queue (before it, the queue glyph did)
-    take("23-info.png", rig.tap(np, "MP3 192k", what="the format text"))
+    take("23-info.png", rig.tap(np, lambda r: r[4] in ("MP3 192k", "192k"), what="the format text"))
     queue = rig.find_first(np, ["UP NEXT", glyph("queue")], what="the UP NEXT bar or the queue button")
     take("24-queue.png", [*np, f"tap {queue[0]} {queue[1]}", "wait 600"])
 
