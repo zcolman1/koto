@@ -6,7 +6,7 @@ TIDAL, podcasts and internet radio.
 It installs as a normal SD card firmware update. HiBy's own player stays on the R1: koto falls back
 to it automatically if something goes wrong, and you can switch back to stock firmware at any time.
 
-> **Status:** 0.9.0 public beta.
+> **Status:** 0.9.1 public beta.
 
 [Known issues](KNOWN-ISSUES.md) · [Changelog](CHANGELOG.md) · [Building from source](docs/DEVELOPING.md)
 
