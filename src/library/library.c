@@ -305,6 +305,7 @@ enum {
 	Q_SEARCH_ALBUMS,
 	Q_SEARCH_ALBUMS_PREFIX1,
 	Q_SEARCH_ALBUMS_PREFIX2,
+	Q_SEARCH_PLAYLISTS,
 	Q_SEARCH_TRACKS,
 	Q_SEARCH_TRACKS_PREFIX1,
 	Q_SEARCH_TRACKS_PREFIX2,
@@ -560,6 +561,8 @@ static const char *const ui_sql[Q_COUNT] = {
 										   " UNION SELECT id, title_key, artist_key FROM albums INDEXED BY albums_title_key"
 										   " WHERE tracks > 0 AND title_key >= ?3 AND title_key < ?4"
 										   " ORDER BY title_key, artist_key, id LIMIT ?5)) ORDER BY title_key, artist_key, id",
+	[Q_SEARCH_PLAYLISTS] = "SELECT id, path, name, covers FROM playlists WHERE " SEARCH_HOLDS("name_key")
+						   " ORDER BY NOT " SEARCH_STARTS("name_key") ", name_key, path LIMIT ?5",
 	/* Fallback for punctuation/edge keys where prefix bounds cannot be formed. */
 	[Q_SEARCH_TRACKS] = TRACK_COLS " LEFT JOIN artists ar ON ar.id = t.artist_id WHERE +t.is_book = 0 AND ("
 								   SEARCH_HOLDS("t.title_key") " OR t.artist_id IN (SELECT id FROM artists WHERE "
@@ -2839,6 +2842,10 @@ static void search_album(const library_t *l, sqlite3_stmt *s, void *row) {
 	read_album(s, row);
 }
 
+static void search_playlist(const library_t *l, sqlite3_stmt *s, void *row) {
+	read_playlist(l, s, row);
+}
+
 static void search_track(const library_t *l, sqlite3_stmt *s, void *row) {
 	read_track(l, s, row);
 }
@@ -3007,6 +3014,8 @@ bool library_search(library_t *l, const char *q, lib_search_t *out) {
 	search_patterns(sorted, pat[2], pat[3]);
 	bool ok = search_artists_fast(l, folded, sorted, pat, out->artists, sizeof out->artists / sizeof out->artists[0], &out->n_artists) &&
 			  search_albums_fast(l, folded, sorted, pat, out->albums, sizeof out->albums / sizeof out->albums[0], &out->n_albums) &&
+			  search_run(l, Q_SEARCH_PLAYLISTS, pat, out->playlists, sizeof out->playlists[0], sizeof out->playlists / sizeof out->playlists[0],
+						 &out->n_playlists, search_playlist) &&
 			  search_tracks_fast(l, folded, sorted, pat, out->tracks, sizeof out->tracks / sizeof out->tracks[0], &out->n_tracks);
 	if (!ok)
 		memset(out, 0, sizeof *out);

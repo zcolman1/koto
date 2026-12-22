@@ -26,6 +26,9 @@ struct vlist {
 	int32_t row_h, header_h, view_h, right_inset, bottom_pad;
 	int32_t bottom_extra; /* bottom_pad is this past VLIST_BOTTOM_PAD ... */
 	bool bottom_own;      /* ... unless the page set it (vlist_set_bottom_pad) */
+	vshorts_t shorts;     /* the shorter rows now; delta stays once set (vlist_set_short_h), at most shorts_max of them */
+	size_t shorts_max;
+	lv_obj_t *(*make_row)(void *ud, lv_obj_t *parent);
 	void (*bind_row)(void *ud, lv_obj_t *row, size_t index);
 	void *ud;
 	/* The fast-scroll bar (vlist_set_fastscroll), made the first time it shows. */
@@ -92,8 +95,13 @@ static void on_scroller_delete(lv_event_t *e) {
 	v->fs_pending = false;
 }
 
+/* Row i's y in the scroller; for i the count, where the rows end. */
+static int64_t row_y(const vlist_t *v, size_t i) {
+	return v->header_h + vshorts_y(&v->shorts, v->row_h, i);
+}
+
 static int32_t content_h(const vlist_t *v) {
-	int64_t h = (int64_t)v->header_h + (int64_t)v->n * v->row_h + v->bottom_pad;
+	int64_t h = row_y(v, v->n) + v->bottom_pad;
 	return h > INT32_MAX ? INT32_MAX : (int32_t)h;
 }
 
@@ -133,6 +141,8 @@ static void refresh(vlist_t *v, bool force) {
 		clear_rebind_pending(v);
 	}
 	int32_t scroll_y = lv_obj_get_scroll_y(v->scroller);
+	/* With short rows the window starts at the row in view, as if each above it were row_h tall. */
+	if (v->shorts.n) scroll_y = v->header_h + (int32_t)vshorts_row(&v->shorts, v->row_h, scroll_y - v->header_h) * v->row_h;
 	vwindow_t w = vwindow_of(scroll_y, v->view_h, v->header_h, v->row_h, v->n, v->pool);
 	for (size_t s = 0; s < v->pool; s++) {
 		/* the row now in slot s is index first + ((s - first) mod pool) */
@@ -149,7 +159,11 @@ static void refresh(vlist_t *v, bool force) {
 			continue;
 		if (v->bound[s] == UNBOUND)
 			lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
-		lv_obj_set_y(row, v->header_h + (int32_t)i * v->row_h);
+		lv_obj_set_y(row, (int32_t)row_y(v, i));
+		if (v->shorts_max) {
+			int32_t h = v->row_h - (vshorts_has(&v->shorts, i) ? v->shorts.delta : 0);
+			if (lv_obj_get_style_height(row, 0) != h) lv_obj_set_height(row, h);
+		}
 		lv_obj_set_user_data(row, (void *)(uintptr_t)i);
 		v->bound[s] = i;
 		v->bind_row(v->ud, row, i);
@@ -194,6 +208,15 @@ static void on_scroller_size(lv_event_t *e) {
 
 static void fs_on_refr_start(lv_event_t *e);
 
+static void add_row(vlist_t *v, size_t s) {
+	lv_obj_t *row = v->make_row(v->ud, v->scroller);
+	lv_obj_set_pos(row, 0, 0);
+	lv_obj_set_size(row, lv_pct(100), v->row_h);
+	lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+	v->rows[s] = row;
+	v->bound[s] = UNBOUND;
+}
+
 vlist_t *vlist_create(lv_obj_t *parent, int32_t row_h, int32_t header_h, lv_obj_t *(*make_row)(void *ud, lv_obj_t *parent),
 		void (*bind_row)(void *ud, lv_obj_t *row, size_t index), void *ud) {
 	vlist_t *v = calloc(1, sizeof *v);
@@ -202,6 +225,7 @@ vlist_t *vlist_create(lv_obj_t *parent, int32_t row_h, int32_t header_h, lv_obj_
 	v->row_h = row_h;
 	v->header_h = header_h;
 	v->bottom_pad = VLIST_BOTTOM_PAD;
+	v->make_row = make_row;
 	v->bind_row = bind_row;
 	v->ud = ud;
 
@@ -241,14 +265,7 @@ vlist_t *vlist_create(lv_obj_t *parent, int32_t row_h, int32_t header_h, lv_obj_
 		lv_obj_set_size(v->header, lv_pct(100), header_h);
 	}
 
-	for (size_t s = 0; s < v->pool; s++) {
-		lv_obj_t *row = make_row(ud, v->scroller);
-		lv_obj_set_pos(row, 0, 0);
-		lv_obj_set_size(row, lv_pct(100), row_h);
-		lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
-		v->rows[s] = row;
-		v->bound[s] = UNBOUND;
-	}
+	for (size_t s = 0; s < v->pool; s++) add_row(v, s);
 	lv_obj_add_event_cb(v->scroller, on_scroll, LV_EVENT_SCROLL, v);
 	lv_obj_add_event_cb(v->scroller, on_scroller_size, LV_EVENT_SIZE_CHANGED, v);
 	lv_obj_add_event_cb(v->scroller, on_scroller_delete, LV_EVENT_DELETE, v);
@@ -272,7 +289,7 @@ lv_obj_t *vlist_header(vlist_t *v) {
 }
 
 static void resize_spacer(vlist_t *v) {
-	lv_obj_set_height(v->spacer, v->header_h + (int32_t)v->n * v->row_h + v->bottom_pad);
+	lv_obj_set_height(v->spacer, (int32_t)row_y(v, v->n) + v->bottom_pad);
 	lv_obj_update_layout(v->scroller);
 }
 
@@ -282,7 +299,7 @@ void vlist_set_header_h(vlist_t *v, int32_t header_h) {
 	lv_obj_set_height(v->header, header_h);
 	resize_spacer(v);
 	for (size_t i = 0; i < v->pool; i++)
-		if (v->bound[i] != UNBOUND) lv_obj_set_y(v->rows[i], header_h + (int32_t)v->bound[i] * v->row_h);
+		if (v->bound[i] != UNBOUND) lv_obj_set_y(v->rows[i], (int32_t)row_y(v, v->bound[i]));
 	refresh(v, false);
 	fs_update_thumb(v);
 }
@@ -375,7 +392,7 @@ static void fs_show_widget(vlist_t *v) {
  * caller rebinds them). */
 static bool fs_update(vlist_t *v) {
 	if (!v->fs_on || !v->scroller) return false;
-	v->fs_long = fs_shown(v->fs_long, v->view_h, (int64_t)v->n * v->row_h);
+	v->fs_long = fs_shown(v->fs_long, v->view_h, row_y(v, v->n) - v->header_h);
 	bool shown = v->fs_long && !v->fs_disallowed;
 	if (shown && !v->fs && !fs_make(v)) shown = false;
 	if (shown == v->fs_visible) {
@@ -389,11 +406,32 @@ static bool fs_update(vlist_t *v) {
 	return apply_width(v);
 }
 
-void vlist_set_count(vlist_t *v, size_t n) {
+void vlist_set_count_short(vlist_t *v, size_t n, const size_t *at, size_t k) {
 	v->n = n;
+	v->shorts.n = k < v->shorts_max ? k : v->shorts_max;
+	for (size_t i = 0; i < v->shorts.n; i++) v->shorts.at[i] = at[i];
 	resize_spacer(v);
 	fs_update(v);
 	refresh(v, true);
+}
+
+void vlist_set_count(vlist_t *v, size_t n) {
+	vlist_set_count_short(v, n, NULL, 0);
+}
+
+bool vlist_set_short_h(vlist_t *v, int32_t short_h, size_t max) {
+	if (max > VSHORTS_MAX) max = VSHORTS_MAX;
+	int32_t delta = v->row_h - short_h;
+	size_t pool = v->pool + ((size_t)delta * max + (size_t)v->row_h - 1) / (size_t)v->row_h; /* all of them in view */
+	lv_obj_t **rows = realloc(v->rows, pool * sizeof *rows);
+	if (rows) v->rows = rows;
+	size_t *bound = realloc(v->bound, pool * sizeof *bound);
+	if (bound) v->bound = bound;
+	if (!rows || !bound) return false;
+	while (v->pool < pool) add_row(v, v->pool++);
+	v->shorts.delta = delta;
+	v->shorts_max = max;
+	return true;
 }
 
 static void set_bottom(vlist_t *v, int32_t pad) {
@@ -467,8 +505,8 @@ void vlist_scroll_to(vlist_t *v, int32_t y) {
 }
 
 void vlist_scroll_to_index(vlist_t *v, size_t index) {
-	int64_t max = (int64_t)v->header_h + (int64_t)v->n * v->row_h + v->bottom_pad - v->view_h;
-	int64_t y = index == 0 ? 0 : (int64_t)v->header_h + (int64_t)index * v->row_h;
+	int64_t max = row_y(v, v->n) + v->bottom_pad - v->view_h;
+	int64_t y = index == 0 ? 0 : row_y(v, index);
 	if (max < 0) max = 0;
 	vlist_scroll_to(v, (int32_t)(y > max ? max : y));
 }
@@ -490,8 +528,7 @@ void vlist_destroy(vlist_t *v) {
 
 /* The row at the top of the view. */
 static size_t top_index(const vlist_t *v) {
-	int32_t y = lv_obj_get_scroll_y(v->scroller) - v->header_h;
-	size_t i = y > 0 ? (size_t)(y / v->row_h) : 0;
+	size_t i = vshorts_row(&v->shorts, v->row_h, lv_obj_get_scroll_y(v->scroller) - v->header_h);
 	return i < v->n ? i : v->n - 1;
 }
 

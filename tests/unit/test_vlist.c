@@ -20,6 +20,7 @@
 #include "src/ui/thumbs.h"
 #include "src/ui/touch.h"
 #include "src/ui/vlist.h"
+#include "src/ui/vwindow.h"
 #include "test.h"
 
 static uint8_t draw_buf[480 * 40 * 2];
@@ -165,6 +166,71 @@ static void test_vlist_scroll_to_index(void) {
 	vlist_set_count(v, 3);
 	vlist_scroll_to_index(v, 2);
 	CHECK(vlist_scroll_y(v) == 0);
+	vlist_destroy(v);
+	lv_obj_delete(parent);
+}
+
+/* Every row's top and the row at every y, against the rows added up one by one. */
+static void test_vshorts(void) {
+	static const vshorts_t sets[] = {{.n = 0}, {{0}, 1, 36}, {{0, 2, 9, 10}, 4, 36}, {{3, 19}, 2, 75}};
+	for (size_t t = 0; t < sizeof sets / sizeof sets[0]; t++) {
+		const vshorts_t *s = &sets[t];
+		int32_t y = 0;
+		for (size_t i = 0; i < 20; i++) {
+			int32_t h = 76 - (vshorts_has(s, i) ? s->delta : 0);
+			CHECK(vshorts_y(s, 76, i) == y);
+			CHECK(vshorts_row(s, 76, y) == i && vshorts_row(s, 76, y + h - 1) == i);
+			y += h;
+		}
+		CHECK(vshorts_y(s, 76, 20) == y && vshorts_row(s, 76, y) == 20);
+		CHECK(vshorts_row(s, 76, -5) == 0);
+	}
+}
+
+/* Short rows (section headings): each row where the ones above it end, the view covered at every scroll position, no
+ * row made after vlist_set_short_h. */
+static void test_vlist_short_rows(void) {
+	ui_init();
+	lv_obj_t *parent = lv_obj_create(lv_screen_active());
+	lv_obj_remove_style_all(parent);
+	lv_obj_set_size(parent, 480, 678);
+	fx_t f = {0};
+	vlist_t *v = vlist_create(parent, 76, 64, make_row, bind_row, &f);
+	CHECK(vlist_set_short_h(v, 40, 4));
+	int made = f.made;
+	vlist_set_header_h(v, 0);
+	const size_t heads[] = {0, 2, 4, 6}; /* all in one view */
+	vlist_set_count_short(v, 40, heads, 4);
+	const vshorts_t sh = {{0, 2, 4, 6}, 4, 36};
+	int32_t rows_h = 40 * 76 - 4 * 36, max = rows_h + VLIST_BOTTOM_PAD - 678;
+	for (int32_t y = 0; y <= max + 50; y += 13) {
+		vlist_scroll_to(v, y);
+		int32_t at = vlist_scroll_y(v), top = INT32_MAX, end = 0, sum = 0;
+		CHECK(at == (y < max ? y : max));
+		lv_obj_update_layout(parent);
+		for (int i = 0; i < f.made; i++) {
+			if (lv_obj_has_flag(f.rows[i], LV_OBJ_FLAG_HIDDEN)) continue;
+			size_t ix = vlist_index_of(f.rows[i]);
+			int32_t ry = lv_obj_get_y(f.rows[i]), h = lv_obj_get_height(f.rows[i]);
+			CHECK(ry == vshorts_y(&sh, 76, ix) && h == (vshorts_has(&sh, ix) ? 40 : 76));
+			top = ry < top ? ry : top;
+			end = ry + h > end ? ry + h : end;
+			sum += h;
+		}
+		CHECK(top <= at && end - top == sum); /* no gap, no row twice */
+		CHECK(end >= (at + 678 < rows_h ? at + 678 : rows_h));
+	}
+	vlist_scroll_to_index(v, 5);
+	CHECK(vlist_scroll_y(v) == 5 * 76 - 3 * 36);
+	/* A plain count again: every row its full height. */
+	vlist_set_count(v, 40);
+	vlist_scroll_to(v, 0);
+	lv_obj_update_layout(parent);
+	for (int i = 0; i < f.made; i++) {
+		if (lv_obj_has_flag(f.rows[i], LV_OBJ_FLAG_HIDDEN)) continue;
+		CHECK(lv_obj_get_y(f.rows[i]) == (int32_t)vlist_index_of(f.rows[i]) * 76 && lv_obj_get_height(f.rows[i]) == 76);
+	}
+	CHECK(f.made == made);
 	vlist_destroy(v);
 	lv_obj_delete(parent);
 }
@@ -931,6 +997,8 @@ void run_vlist_tests(void) {
 	RUN(test_vlist_binds_window_after_scroll);
 	RUN(test_vlist_header);
 	RUN(test_vlist_scroll_to_index);
+	RUN(test_vshorts);
+	RUN(test_vlist_short_rows);
 	RUN(test_vlist_bottom_pad);
 	RUN(test_vlist_bottom_follows_mini_place);
 	RUN(test_vlist_bottom_pad_zero);

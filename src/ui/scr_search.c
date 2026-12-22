@@ -6,18 +6,22 @@
 #include <time.h>
 
 #include "src/core/lang.h"
+#include "src/core/prefs.h"
 #include "src/ui/fmt.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/hilite.h"
 #include "src/ui/keyboard.h"
 #include "src/ui/kit.h"
+#include "src/ui/mosaic.h"
 #include "src/ui/nav.h"
 #include "src/ui/nighttint.h"
 #include "src/ui/origin.h"
+#include "src/ui/recents.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_album.h"
 #include "src/ui/scr_artist.h"
+#include "src/ui/scr_playlists.h"
 #include "src/ui/searchjob.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
@@ -27,7 +31,11 @@
 #define RESULT_POLL_MS 20 /* how often a search under way is looked at; no timer runs without one */
 #define ROOT_H (800 - KIT_STATUS_H)
 #define BODY_H (ROOT_H - KIT_TOPBAR_H)
-#define ROW_H KIT_ROW_TEXT_H /* the results' rows */
+#define ROW_H KIT_ROW_TEXT_H /* the results' rows, and the recent searches' */
+#define HEAD_H 40 /* a group's heading */
+#define RECENT_HEAD_H KIT_TOUCH_MIN /* the recent searches' heading, as Clear is in it */
+#define RECENT_TEXT_X (KIT_MARGIN + 28 + 16) /* after its icon */
+#define RECENT_PREF "search.recent" /* recents_line's */
 /* The field: a target as tall as the top bar from the back target's edge to x 464, with a 48 px box
  * centred in it. */
 #define FIELD_X KIT_BAR_TARGET
@@ -37,11 +45,13 @@
 #define FIELD_GAP 12 /* from the magnifier to the text */
 #define CLEAR_SIZE 48 /* the clear button's target, at the box's right end */
 #define ART 64
+#define CHIP 48 /* kit_icon_chip */
 
-enum { G_ARTISTS, G_ALBUMS, G_TRACKS, GROUPS };
-/* The group names as kit_section_label writes them (its capitals), for a header row's label. */
-static const char *const group_names[GROUPS] = {TR_MARK("ARTISTS"), TR_MARK("ALBUMS"), TR_MARK("TRACKS")};
-enum { C_ART, C_TITLE, C_SUB, C_RIGHT, C_LINE, C_SECTION }; /* a row's children */
+enum { G_ARTISTS, G_ALBUMS, G_PLAYLISTS, G_TRACKS, GROUPS };
+/* The group names as kit_section_label writes them (its capitals), for a heading row's label. */
+static const char *const group_names[GROUPS] = {TR_MARK("ARTISTS"), TR_MARK("ALBUMS"), TR_MARK("PLAYLISTS"), TR_MARK("TRACKS")};
+/* A row's children; C_CHIP is the icon of a playlist with no covers, C_CLOCK a recent search's. */
+enum { C_ART, C_TITLE, C_SUB, C_RIGHT, C_LINE, C_SECTION, C_CHIP, C_MOSAIC, C_CLOCK, C_COUNT };
 
 static struct {
 	nav_screen_t scr;
@@ -58,11 +68,20 @@ static struct {
 	int64_t asked_at;
 	bool scroll_top; /* the result on its way goes to the top of the list */
 	bool ask_again; /* the library changed while a search ran */
+	bool stale; /* the results may be old: the next show searches again */
+	bool save_due; /* Done was pressed before the results came: the query is saved if they find anything */
+	recents_t recents;
+	bool recent; /* the list shows them, not the results */
 	bool fresh; /* the next show starts afresh */
 } s;
 
 void search_reset(void) {
 	s.fresh = true;
+}
+
+static void show_obj(lv_obj_t *o, bool on) {
+	if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+	else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 static int64_t now_ms(void) {
@@ -72,10 +91,15 @@ static int64_t now_ms(void) {
 }
 
 static size_t group_count(int g) {
-	return g == G_ARTISTS ? s.res.n_artists : g == G_ALBUMS ? s.res.n_albums : s.res.n_tracks;
+	switch (g) {
+	case G_ARTISTS: return s.res.n_artists;
+	case G_ALBUMS: return s.res.n_albums;
+	case G_PLAYLISTS: return s.res.n_playlists;
+	default: return s.res.n_tracks;
+	}
 }
 
-/* The list: each group that found something, as a header row and then its rows. */
+/* The results: each group that found something, as a heading row and then its rows. */
 static size_t row_count(void) {
 	size_t n = 0;
 	for (int g = 0; g < GROUPS; g++)
@@ -83,7 +107,7 @@ static size_t row_count(void) {
 	return n;
 }
 
-/* Row i's group and item in it (SIZE_MAX: the group's header row); false past the end. */
+/* Row i's group and item in it (SIZE_MAX: the group's heading); false past the end. */
 static bool row_at(size_t i, int *group, size_t *item) {
 	for (int g = 0; g < GROUPS; g++) {
 		size_t n = group_count(g);
@@ -121,12 +145,41 @@ static void sync_empty(bool searching) {
 	else lv_obj_add_flag(s.empty, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* The list for what is there: the results or, with no search made or under way, the recent searches. */
+static void sync_list(void) {
+	s.recent = s.recents.n && !has_text(s.searched) && !s.asked[0];
+	show_obj(vlist_header(s.list), s.recent);
+	vlist_set_header_h(s.list, s.recent ? RECENT_HEAD_H : 0);
+	if (s.recent) {
+		vlist_set_count(s.list, s.recents.n);
+		return;
+	}
+	size_t heads[GROUPS], k = 0, at = 0;
+	for (int g = 0; g < GROUPS; g++) {
+		if (!group_count(g)) continue;
+		heads[k++] = at;
+		at += 1 + group_count(g);
+	}
+	vlist_set_count_short(s.list, at, heads, k);
+}
+
+/* The query the results are for goes first in the recent searches: the person used them. */
+static void save_query(void) {
+	if (!row_count() || !recents_add(&s.recents, s.searched)) return;
+	char line[RECENTS_LINE_CAP];
+	recents_line(&s.recents, line, sizeof line);
+	prefs_set(RECENT_PREF, line);
+}
+
 /* s.res holds what text found: shows it. */
 static void show_results(const char *text) {
 	snprintf(s.searched, sizeof s.searched, "%s", text);
-	vlist_set_count(s.list, row_count());
+	sync_list();
 	if (s.scroll_top) vlist_scroll_to(s.list, 0);
 	s.scroll_top = false;
+	s.stale = false;
+	if (s.save_due) save_query();
+	s.save_due = false;
 	sync_empty(false);
 }
 
@@ -145,8 +198,8 @@ static void poll_job(lv_timer_t *t) {
 	bool ok = false;
 	if (!searchjob_take(s.job, &s.res, text, sizeof text, &ok)) return;
 	if (!ok) memset(&s.res, 0, sizeof s.res);
-	printf("search: \"%s\": %zu artists, %zu albums, %zu tracks, %lld ms%s\n", text, s.res.n_artists, s.res.n_albums,
-		   s.res.n_tracks, (long long)(now_ms() - s.asked_at), ok ? "" : " (failed)");
+	printf("search: \"%s\": %zu artists, %zu albums, %zu playlists, %zu tracks, %lld ms%s\n", text, s.res.n_artists,
+		   s.res.n_albums, s.res.n_playlists, s.res.n_tracks, (long long)(now_ms() - s.asked_at), ok ? "" : " (failed)");
 	lv_timer_delete(s.poll);
 	s.poll = NULL;
 	s.asked[0] = '\0';
@@ -174,6 +227,7 @@ static void run_search(bool scroll_top) {
 	s.asked_at = now_ms();
 	searchjob_request(s.job, text);
 	if (!s.poll) s.poll = lv_timer_create(poll_job, RESULT_POLL_MS, NULL);
+	if (s.recent) sync_list(); /* they go as the search starts */
 	sync_empty(true);
 }
 
@@ -193,6 +247,7 @@ static void sync_clear(void) {
 static void on_changed(lv_event_t *e) {
 	(void)e;
 	sync_clear();
+	s.save_due = false;
 	if (s.debounce) {
 		lv_timer_reset(s.debounce);
 		return;
@@ -230,6 +285,8 @@ static void kb_show(bool on) {
 static void on_kb_done(void *ud) {
 	(void)ud;
 	kb_show(false);
+	if (strcmp(lv_textarea_get_text(s.ta), s.searched) == 0) save_query();
+	else s.save_due = true; /* its results are still on their way */
 }
 
 static void on_field_click(lv_event_t *e) {
@@ -240,6 +297,46 @@ static void on_field_click(lv_event_t *e) {
 /* A slide across the keys is typing, not a back swipe. */
 static bool owns_touch(int32_t x, int32_t y) {
 	return keyboard_owns_touch(s.kb, x, y);
+}
+
+/* ---- the recent searches --------------------------------------------------- */
+
+static void on_recents_clear(lv_event_t *e) {
+	(void)e;
+	s.recents.n = 0;
+	prefs_set(RECENT_PREF, "");
+	sync_list();
+}
+
+/* A recent search again: its text in the field, searched for at once. */
+static void search_recent(size_t i) {
+	char text[sizeof s.recents.q[0]];
+	snprintf(text, sizeof text, "%s", s.recents.q[i]);
+	lv_textarea_set_text(s.ta, text);
+	kb_show(false);
+	run_search(true); /* and no debounce left from set_text */
+}
+
+/* Their heading, in the list's header: "RECENT", and Clear at its right. */
+static void make_recent_head(lv_obj_t *head) {
+	/* TR: the heading above the last searches made, on the Search page. */
+	lv_obj_t *l = kit_section_label(head, tr("Recent"), KIT_MARGIN, (RECENT_HEAD_H - lv_font_get_line_height(type_caption)) / 2);
+	lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_t *b = lv_obj_create(head);
+	lv_obj_remove_style_all(b);
+	lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(b, on_recents_clear, LV_EVENT_CLICKED, NULL);
+	kit_press_fade(b);
+	lv_obj_t *t = lv_label_create(b);
+	style_text(t, type_secondary, ROLE_ACCENT);
+	/* TR: the button that empties the list of recent searches. */
+	lv_label_set_text(t, tr("Clear"));
+	lv_obj_align(t, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+	lv_obj_update_layout(t);
+	int32_t w = lv_obj_get_width(t) + 2 * KIT_MARGIN;
+	lv_obj_set_size(b, w, RECENT_HEAD_H);
+	lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 0);
 }
 
 /* ---- rows ------------------------------------------------------------------ */
@@ -255,14 +352,22 @@ static void on_press(lv_event_t *e) {
 
 static void on_tap(lv_event_t *e) {
 	int g;
-	size_t i;
-	if (!row_at(vlist_index_of(lv_event_get_current_target(e)), &g, &i) || i == SIZE_MAX) return;
+	size_t i = vlist_index_of(lv_event_get_current_target(e));
+	if (s.recent) {
+		if (i < s.recents.n) search_recent(i);
+		return;
+	}
+	if (!row_at(i, &g, &i) || i == SIZE_MAX) return;
+	save_query();
 	if (g == G_ARTISTS) {
 		artist_set_name(s.res.artists[i].name);
 		nav_go(SCR_ARTIST, (intptr_t)s.res.artists[i].id);
 	} else if (g == G_ALBUMS) {
 		nav_hero_from(lv_obj_get_child(lv_event_get_current_target(e), C_ART));
 		nav_go(SCR_ALBUM, (intptr_t)s.res.albums[i].id);
+	} else if (g == G_PLAYLISTS) {
+		s.stale = true; /* its page can rename or delete it */
+		nav_go(SCR_PLAYLIST, (intptr_t)s.res.playlists[i].id);
 	} else {
 		/* The Tracks group is the queue, from the track tapped. */
 		const ui_actions_t *act = ui_actions();
@@ -275,12 +380,23 @@ static void on_tap(lv_event_t *e) {
 	}
 }
 
+static void playlist_deleted(void) {
+	run_search(false);
+}
+
 static void on_long(lv_obj_t *row) {
 	int g;
 	size_t i;
-	if (!row_at(vlist_index_of(row), &g, &i) || i == SIZE_MAX) return;
-	if (g == G_ALBUMS) rows_album_sheet(&s.res.albums[i], NULL);
-	else if (g == G_TRACKS) rows_track_sheet(&s.res.tracks[i], NULL);
+	if (!row_at(vlist_index_of(row), &g, &i) || i == SIZE_MAX || g == G_ARTISTS) return;
+	save_query();
+	if (g == G_ALBUMS) {
+		rows_album_sheet(&s.res.albums[i], NULL);
+	} else if (g == G_PLAYLISTS) {
+		s.stale = true; /* Rename is another page */
+		playlists_sheet(&s.res.playlists[i], playlist_deleted);
+	} else {
+		rows_track_sheet(&s.res.tracks[i], NULL);
+	}
 }
 
 static lv_obj_t *row_label(lv_obj_t *row, const lv_font_t *font, role_t role, lv_text_align_t align) {
@@ -289,9 +405,9 @@ static lv_obj_t *row_label(lv_obj_t *row, const lv_font_t *font, role_t role, lv
 	return l;
 }
 
-/* One row for every form: a group's header (a section label), an artist, an album (with its art) or
- * a track. The shared rows' look (rows.h): the art at the margin, text from ROWS_TEXT_X after it,
- * else from the margin, and a hairline from where the text starts. */
+/* One row for every form: a group's heading (a section label), an artist, an album (with its art), a playlist (with
+ * its mosaic), a track or a recent search (with a clock). The shared rows' look (rows.h): the art at the margin, text
+ * from ROWS_TEXT_X after it, else from the margin, and a hairline from where the text starts. */
 static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	(void)ud;
 	lv_obj_t *r = lv_obj_create(parent);
@@ -305,16 +421,14 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	row_label(r, type_secondary, ROLE_TEXT_DIM, LV_TEXT_ALIGN_LEFT);
 	row_label(r, type_secondary, ROLE_TEXT_DIM, LV_TEXT_ALIGN_RIGHT);
 	rows_line(r, KIT_MARGIN);
-	kit_section_label(r, "", KIT_MARGIN, (ROW_H - lv_font_get_line_height(type_caption)) / 2);
+	kit_section_label(r, "", KIT_MARGIN, HEAD_H - lv_font_get_line_height(type_caption) - 6);
+	lv_obj_set_pos(kit_icon_chip(r, ICON_PLAYLIST, false), KIT_MARGIN + (ART - CHIP) / 2, (ROW_H - CHIP) / 2);
+	lv_obj_set_pos(mosaic_create_sized(r, ART), KIT_MARGIN, (ROW_H - ART) / 2);
+	lv_obj_align(kit_icon(r, &icons_r28, ICON_CLOCK_COUNTER_CLOCKWISE, ROLE_TEXT_DIM), LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, on_press, LV_EVENT_PRESSED, NULL);
 	rows_on_long_press(r, on_long);
 	return r;
-}
-
-static void show_obj(lv_obj_t *o, bool on) {
-	if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
-	else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* Moves and sizes a label only when it is not there already. */
@@ -323,27 +437,39 @@ static void place(lv_obj_t *o, int x, int y, int w) {
 	if (lv_obj_get_width(o) != w) lv_obj_set_width(o, w);
 }
 
-/* The form's layout: art or not, the text's left edge and width, a right-hand label or not. A
- * group's header is its section label alone on surface, without a hairline. */
-static void form(lv_obj_t *row, bool header, bool art, bool right) {
+typedef enum { LEAD_NONE, LEAD_ART, LEAD_PLAYLIST, LEAD_RECENT } lead_t;
+
+/* A row's layout: what leads it, the text's left edge and width, a second line or not (without one the title is
+ * centred), a right-hand label or not. */
+static void form(lv_obj_t *row, lead_t lead, bool two, bool right) {
 	int body = lv_font_get_line_height(type_body), sec = lv_font_get_line_height(type_secondary);
 	int w = (int)lv_obj_get_width(row); /* less than 480 beside the fast-scroll bar */
-	int end = (w > 0 ? w : 480) - KIT_MARGIN, x = art ? ROWS_TEXT_X : KIT_MARGIN, y = (ROW_H - body - sec) / 2;
-	show_obj(lv_obj_get_child(row, C_ART), art);
-	show_obj(lv_obj_get_child(row, C_TITLE), !header);
-	show_obj(lv_obj_get_child(row, C_SUB), !header);
+	int end = (w > 0 ? w : 480) - KIT_MARGIN, y = (ROW_H - body - (two ? sec : 0)) / 2;
+	int x = lead == LEAD_NONE ? KIT_MARGIN : lead == LEAD_RECENT ? RECENT_TEXT_X : ROWS_TEXT_X;
+	show_obj(lv_obj_get_child(row, C_ART), lead == LEAD_ART);
+	show_obj(lv_obj_get_child(row, C_TITLE), true);
+	show_obj(lv_obj_get_child(row, C_SUB), two);
 	show_obj(lv_obj_get_child(row, C_RIGHT), right);
-	show_obj(lv_obj_get_child(row, C_LINE), !header);
-	show_obj(lv_obj_get_child(row, C_SECTION), header);
+	show_obj(lv_obj_get_child(row, C_LINE), true);
+	show_obj(lv_obj_get_child(row, C_SECTION), false);
+	show_obj(lv_obj_get_child(row, C_CLOCK), lead == LEAD_RECENT);
+	if (lead != LEAD_PLAYLIST) playlists_lead(lv_obj_get_child(row, C_MOSAIC), lv_obj_get_child(row, C_CHIP), NULL);
 	place(lv_obj_get_child(row, C_TITLE), x, y, (right ? end - ROWS_RIGHT_W - 8 : end) - x);
 	place(lv_obj_get_child(row, C_SUB), x, y + body, end - x);
 	if (right) place(lv_obj_get_child(row, C_RIGHT), end - ROWS_RIGHT_W, y + (body - sec) / 2, ROWS_RIGHT_W);
 	lv_obj_t *line = lv_obj_get_child(row, C_LINE);
-	if (lv_obj_get_style_x(line, 0) != x) lv_obj_set_x(line, x);
-	if (header) style_pressable(row, ROLE_SURFACE, ROLE_PRESSED);
-	else style_press_only(row, ROLE_SURFACE);
-	if (header) lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-	else lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+	if (lv_obj_get_style_x(line, 0) != x) {
+		lv_obj_set_x(line, x);
+		lv_obj_send_event(row, LV_EVENT_SIZE_CHANGED, NULL); /* rows_line fits its length to the row again */
+	}
+	lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+}
+
+/* A group's heading: its section label alone, on the page (HEAD_H tall). NULL: an empty row. */
+static void heading(lv_obj_t *row, const char *text) {
+	for (int c = 0; c < C_COUNT; c++) show_obj(lv_obj_get_child(row, c), c == C_SECTION && text);
+	if (text) kit_label_set(lv_obj_get_child(row, C_SECTION), text);
+	lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
 }
 
 /* The text to bind as the row's title, and the label's recolour set to suit it, before the text is
@@ -367,42 +493,51 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 	(void)ud;
 	int g;
 	size_t i;
-	char line[300], dur[24], marked[sizeof(((lib_track_t *)0)->title) + 16];
+	char line[300], dur[24], marked[sizeof(((lib_track_t *)0)->title) + 16], shown[128];
+	if (s.recent) {
+		if (index >= s.recents.n) {
+			heading(row, NULL);
+			return;
+		}
+		form(row, LEAD_RECENT, false, false);
+		lv_label_set_recolor(lv_obj_get_child(row, C_TITLE), false);
+		rows_bind(row, NULL, s.recents.q[index], ROLE_TEXT, NULL, NULL);
+		return;
+	}
 	if (!row_at(index, &g, &i)) {
-		show_obj(lv_obj_get_child(row, C_SECTION), false);
-		title_text(row, NULL, marked, sizeof marked);
-		rows_clear(row);
+		heading(row, NULL);
 		return;
 	}
 	if (i == SIZE_MAX) {
-		form(row, true, false, false);
 		/* TR: a section heading above the results, written in capitals. */
-		kit_label_set(lv_obj_get_child(row, C_SECTION), tr(group_names[g]));
-		title_text(row, NULL, marked, sizeof marked);
+		heading(row, tr(group_names[g]));
 	} else if (g == G_ARTISTS) {
 		const lib_artist_t *a = &s.res.artists[i];
-		form(row, false, false, false);
+		form(row, LEAD_NONE, true, false);
 		char na[64], nt[64];
 		fmt_albums(na, sizeof na, (size_t)a->albums);
 		fmt_tracks(nt, sizeof nt, (size_t)a->tracks);
 		snprintf(line, sizeof line, "%s \xc2\xb7 %s", na, nt);
-		char shown[128];
 		const char *name = title_text(row, a->name, marked, sizeof marked);
 		/* Unmarked (no match to highlight): the stored "Unknown artist" shows in the language. */
 		if (name == a->name) name = fmt_shown_name(a->name, shown, sizeof shown);
 		rows_bind(row, NULL, name, ROLE_TEXT, line, NULL);
 	} else if (g == G_ALBUMS) {
 		const lib_album_t *a = &s.res.albums[i];
-		char shown[128];
-		form(row, false, true, false);
+		form(row, LEAD_ART, true, false);
 		rows_art_bind(lv_obj_get_child(row, C_ART), a);
 		rows_bind(row, NULL, title_text(row, a->title, marked, sizeof marked), ROLE_TEXT,
 				  fmt_shown_name(a->artist, shown, sizeof shown), "");
+	} else if (g == G_PLAYLISTS) {
+		const lib_playlist_t *p = &s.res.playlists[i];
+		playlists_folder(p->path, line, sizeof line);
+		form(row, LEAD_PLAYLIST, line[0] != '\0', false);
+		playlists_lead(lv_obj_get_child(row, C_MOSAIC), lv_obj_get_child(row, C_CHIP), p);
+		rows_bind(row, NULL, title_text(row, p->name, marked, sizeof marked), ROLE_TEXT, line, NULL);
 	} else {
 		const lib_track_t *t = &s.res.tracks[i];
-		form(row, false, false, true);
+		form(row, LEAD_NONE, true, true);
 		fmt_duration(dur, sizeof dur, t->duration_ms);
-		char shown[128];
 		snprintf(line, sizeof line, "%s \xc2\xb7 %s", fmt_shown_name(t->artist, shown, sizeof shown), t->album);
 		rows_bind(row, NULL, title_text(row, t->title, marked, sizeof marked),
 				  strcmp(t->path, ui_playing_path()) == 0 ? ROLE_ACCENT : ROLE_TEXT, line, dur);
@@ -423,8 +558,9 @@ static void show(intptr_t arg, int32_t scroll_y) {
 		return;
 	}
 	kb_show(s.kb_up); /* hide put it down, so another page has the mini player */
-	/* Left before a debounce ran or a result came: search for what the field holds now. */
-	if (strcmp(lv_textarea_get_text(s.ta), s.searched) != 0) run_search(false);
+	/* Left before a debounce ran or a result came: search for what the field holds now. Results that may be old stay
+	 * until the new ones come. */
+	if (strcmp(lv_textarea_get_text(s.ta), s.searched) != 0 || (s.stale && has_text(s.searched))) run_search(false);
 	vlist_scroll_to(s.list, scroll_y);
 }
 
@@ -461,6 +597,7 @@ static bool visible(void) {
 
 /* A scan may add or remove what was found: search again, where the list is. */
 static void library_changed(void) {
+	if (!visible()) s.stale = true;
 	if (!visible() || !has_text(s.searched)) return;
 	/* A scan's progress comes faster than a search of a huge library: each would interrupt the one before. */
 	if (s.asked[0]) s.ask_again = true;
@@ -540,7 +677,9 @@ void search_create(void) {
 
 	/* Made full height, so the pool covers the list with the keyboard down. */
 	s.body = rows_body(root);
-	s.list = vlist_create(s.body, ROW_H, 0, make_row, bind_row, NULL);
+	s.list = vlist_create(s.body, ROW_H, RECENT_HEAD_H, make_row, bind_row, NULL);
+	vlist_set_short_h(s.list, HEAD_H, GROUPS);
+	make_recent_head(vlist_header(s.list));
 	vlist_set_fastscroll(s.list, NULL, NULL);
 	nav_header_track(header, vlist_scroller(s.list));
 	s.empty = lv_label_create(s.body);
@@ -551,5 +690,7 @@ void search_create(void) {
 
 	s.kb = keyboard_create(root, s.ta, tr("Done"), on_kb_done, NULL); /* at the bottom of the screen, y 470-800 */
 	kb_show(false);
+	recents_parse(&s.recents, prefs_get(RECENT_PREF, ""));
+	sync_list();
 	nav_register(SCR_SEARCH, &s.scr);
 }

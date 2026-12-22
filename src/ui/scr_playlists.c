@@ -73,6 +73,7 @@ static struct {
 	size_t n;
 	char file[1100], name[128];
 	int64_t id;
+	void (*changed)(void);
 } sh;
 
 static void sh_free_paths(void) {
@@ -90,7 +91,7 @@ static void delete_chosen(void *ud, int choice) {
 		return;
 	}
 	library_playlist_removed(lib, sh.id);
-	refresh();
+	if (sh.changed) sh.changed();
 }
 
 static void sheet_chosen(void *ud, int choice) {
@@ -115,20 +116,24 @@ static void sheet_chosen(void *ud, int choice) {
 	sh_free_paths();
 }
 
-static void on_long(lv_obj_t *row) {
-	const lib_playlist_t *p = rowcache_get(s.cache, vlist_index_of(row));
-	if (!p) return;
+void playlists_sheet(const lib_playlist_t *p, void (*changed)(void)) {
 	sheet_close();
 	sh_free_paths();
 	snprintf(sh.file, sizeof sh.file, "%s", p->path);
 	snprintf(sh.name, sizeof sh.name, "%s", p->name);
 	sh.id = p->id;
+	sh.changed = changed;
 	sheet_row_t rows[] = {{.kind = SHEET_ROW_ACTION, .text = tr("Play next")},
 		{.kind = SHEET_ROW_ACTION, .text = tr("Add to queue")},
 		{.kind = SHEET_ROW_ACTION, .text = tr("Rename\xe2\x80\xa6")},
 		{.kind = SHEET_ROW_ACTION, .text = tr("Delete"), .red = true},
 		{.kind = SHEET_ROW_ACTION, .text = tr("Cancel")}};
 	sheet_open_rows(p->name, rows, 5, sheet_chosen, NULL);
+}
+
+static void on_long(lv_obj_t *row) {
+	const lib_playlist_t *p = rowcache_get(s.cache, vlist_index_of(row));
+	if (p) playlists_sheet(p, refresh);
 }
 
 static void on_sort_chosen(void *ud, int choice) {
@@ -163,8 +168,7 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	return r;
 }
 
-/* The row's mosaic of p's covers, else (none has a picture, or NULL) nothing or the icon. */
-static void bind_lead(lv_obj_t *row, const lib_playlist_t *p) {
+void playlists_lead(lv_obj_t *m, lv_obj_t *chip, const lib_playlist_t *p) {
 	lib_album_t covers[LIB_PLAYLIST_COVERS] = {0};
 	bool any = false;
 	for (size_t k = 0; p && k < p->n_covers; k++) {
@@ -172,15 +176,13 @@ static void bind_lead(lv_obj_t *row, const lib_playlist_t *p) {
 		covers[k].color = p->covers[k].color;
 		any = any || covers[k].cover[0];
 	}
-	lv_obj_set_flag(lv_obj_get_child(row, CHIP_CHILD), LV_OBJ_FLAG_HIDDEN, any || !p);
-	lv_obj_t *m = lv_obj_get_child(row, MOSAIC_CHILD);
+	lv_obj_set_flag(chip, LV_OBJ_FLAG_HIDDEN, any || !p);
 	lv_obj_set_flag(m, LV_OBJ_FLAG_HIDDEN, !any);
 	if (any) mosaic_bind(m, covers, p->n_covers);
 }
 
-/* The folder of a playlist relative to the root ("" at the root). */
-static void folder_of(const char *path, char *out, size_t cap) {
-	const char *root = library_root(ui_library());
+void playlists_folder(const char *path, char *out, size_t cap) {
+	const char *root = ui_library() ? library_root(ui_library()) : ""; /* the card can go under Search's results */
 	size_t rl = strlen(root);
 	const char *rel = strncmp(path, root, rl) == 0 && path[rl] == '/' ? path + rl + 1 : path;
 	const char *slash = strrchr(rel, '/');
@@ -191,12 +193,12 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
 	char line[160];
 	const lib_playlist_t *p = rowcache_get(s.cache, i);
-	bind_lead(row, p);
+	playlists_lead(lv_obj_get_child(row, MOSAIC_CHILD), lv_obj_get_child(row, CHIP_CHILD), p);
 	if (!p) {
 		rows_clear(row);
 		return;
 	}
-	folder_of(p->path, line, sizeof line);
+	playlists_folder(p->path, line, sizeof line);
 	rows_bind(row, NULL, p->name, ROLE_TEXT, line, NULL);
 }
 

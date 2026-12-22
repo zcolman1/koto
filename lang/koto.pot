@@ -1052,6 +1052,10 @@ msgstr ""
 msgid "Choose where music and audiobooks live on your card."
 msgstr ""
 
+#. TR: the button that empties the list of recent searches.
+msgid "Clear"
+msgstr ""
+
 msgid "Clear history"
 msgstr ""
 
@@ -2619,6 +2623,9 @@ msgstr ""
 msgid "PLAYING FROM"
 msgstr ""
 
+msgid "PLAYLISTS"
+msgstr ""
+
 msgid "PLAYS"
 msgstr ""
 
@@ -2819,6 +2826,10 @@ msgstr ""
 #. TR: %s is the sending device's name: "Receiving from Pixel 8".
 #, c-format
 msgid "Receiving from %s"
+msgstr ""
+
+#. TR: the heading above the last searches made, on the Search page.
+msgid "Recent"
 msgstr ""
 
 msgid "Recent albums"

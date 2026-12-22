@@ -412,7 +412,7 @@ bool library_extinf(void *l, const char *abs, char *out, size_t cap);
  * kept), and also taken as a sort key (lib_sortkey: leading punctuation, and
  * with the articles rule a leading article, dropped, as the keys have them); a
  * key matches when it starts with or holds either, the LIKE wildcards % _ \ in them matching only
- * themselves. Artists match by name; albums by title or shown artist; tracks
+ * themselves. Artists and playlists (the card's files) match by name; albums by title or shown artist; tracks
  * by title, artist (artists' row: the album artist, else the artist) or album
  * title. Within each group: a match on the result's own name starting with
  * the query, then one holding it, then (albums and tracks) a match on the
@@ -424,6 +424,8 @@ typedef struct {
 	size_t n_artists;
 	lib_album_t albums[10];
 	size_t n_albums;
+	lib_playlist_t playlists[5];
+	size_t n_playlists;
 	lib_track_t tracks[50];
 	size_t n_tracks;
 } lib_search_t;

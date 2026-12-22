@@ -1,4 +1,5 @@
 #include "src/library/library.h"
+#include "src/ui/recents.h"
 #include "src/ui/searchjob.h"
 #include "test.h"
 
@@ -15,7 +16,7 @@
 
 /* The fixture tree scanned into a database under a fresh temporary directory,
  * then, through a writer, rows for files that are not on disk: the fillers,
- * an album holding a title with a literal "%", a title of 40 "é" and a book. */
+ * an album holding a title with a literal "%", a title of 40 "é", a book and playlists. */
 static struct {
 	char dir[64], db[128], root[PATH_MAX];
 	library_t *l;
@@ -82,6 +83,10 @@ static bool add_rows(library_t *l) {
 	ok = ok && library_writer_put(w, "Long/Long/01.flac", 1, 100, &t, 1);
 	t = tags("Zebra Tale", "Narrator Zed", "Zebra Tale"); /* a book by its path */
 	ok = ok && library_writer_put(w, "Audiobooks/Zebra/01.mp3", 1, 100, &t, 1);
+	/* Beside the fixtures' own "mix". */
+	const char *lists[] = {"Playlists/Mixtape.m3u8", "Playlists/A remix.m3u8", "\xc3\x89t\xc3\xa9 mix.m3u", "The Quokkas.m3u",
+						   "Quokka 1.m3u", "Quokka 2.m3u", "Quokka 3.m3u", "Quokka 4.m3u", "Quokka 5.m3u"};
+	for (size_t i = 0; ok && i < sizeof lists / sizeof lists[0]; i++) ok = library_writer_put_playlist(w, lists[i], 1, 100, 1);
 	ok = ok && library_writer_commit(w);
 	library_writer_close(w);
 	return ok;
@@ -122,7 +127,7 @@ static lib_search_t *search(const char *q) {
 }
 
 static bool none(const lib_search_t *r) {
-	return r->n_artists == 0 && r->n_albums == 0 && r->n_tracks == 0;
+	return r->n_artists == 0 && r->n_albums == 0 && r->n_playlists == 0 && r->n_tracks == 0;
 }
 
 static int artist_at(const lib_search_t *r, const char *name) {
@@ -252,6 +257,65 @@ static void test_library_search_books_excluded(void) {
 	CHECK(r->n_tracks == 0 && r->n_albums == 0);
 }
 
+/* As an artist's name: folded, one starting with the query before one holding it, each by key; at most 5. */
+static void test_library_search_playlists(void) {
+	lib_search_t *r = search("MIX");
+	const char *want[] = {"mix", "Mixtape", "\xc3\x89t\xc3\xa9 mix", "A remix"};
+	CHECK(r->n_playlists == 4);
+	for (size_t i = 0; i < 4 && i < r->n_playlists; i++) CHECK(strcmp(r->playlists[i].name, want[i]) == 0);
+	CHECK(r->n_playlists > 1 && strncmp(r->playlists[1].path, env.root, strlen(env.root)) == 0 &&
+		  strcmp(r->playlists[1].path + strlen(env.root), "/Playlists/Mixtape.m3u8") == 0);
+	lib_playlist_t p;
+	CHECK(r->n_playlists > 1 && library_playlist(env.l, r->playlists[1].id, &p) && strcmp(p.name, "Mixtape") == 0);
+	r = search("ete m");
+	CHECK(r->n_playlists == 1 && r->n_tracks == 0);
+	r = search("the quokkas"); /* the article goes, as an artist's does */
+	CHECK(r->n_playlists == 1 && strcmp(r->playlists[0].name, "The Quokkas") == 0);
+	r = search("quokka");
+	CHECK(r->n_playlists == 5 && strcmp(r->playlists[0].name, "Quokka 1") == 0 && strcmp(r->playlists[4].name, "Quokka 5") == 0);
+	CHECK(search("m3u")->n_playlists == 0); /* the name, not the file */
+	CHECK(search("playlists")->n_playlists == 0);
+	CHECK(search("%")->n_playlists == 0);
+}
+
+static void test_recents(void) {
+	static recents_t r, back;
+	char line[RECENTS_LINE_CAP];
+	recents_parse(&r, "");
+	CHECK(r.n == 0);
+	recents_line(&r, line, sizeof line);
+	CHECK(line[0] == '\0');
+	CHECK(!recents_add(&r, "") && !recents_add(&r, "   ") && !recents_add(&r, "a\tb") && !recents_add(&r, "\xff") && r.n == 0);
+	CHECK(recents_add(&r, "  abba ") && recents_add(&r, "\xc3\x89t\xc3\xa9") && recents_add(&r, "=a;b,c\\"));
+	CHECK(r.n == 3 && strcmp(r.q[0], "=a;b,c\\") == 0 && strcmp(r.q[2], "abba") == 0);
+	CHECK(!recents_add(&r, "=a;b,c\\ ")); /* first already */
+	CHECK(recents_add(&r, "ABBA") && r.n == 3 && strcmp(r.q[0], "ABBA") == 0 && strcmp(r.q[2], "\xc3\x89t\xc3\xa9") == 0);
+	recents_line(&r, line, sizeof line);
+	CHECK(strcmp(line, "ABBA\t=a;b,c\\\t\xc3\x89t\xc3\xa9") == 0);
+	recents_parse(&back, line);
+	CHECK(back.n == 3 && strcmp(back.q[1], "=a;b,c\\") == 0);
+	/* Full, of the longest: the oldest goes, and the line holds them all. */
+	char q[LIB_SEARCH_MAX_BYTES + 2];
+	memset(q, 'x', sizeof q);
+	q[sizeof q - 1] = '\0';
+	CHECK(!recents_add(&r, q)); /* a byte too long */
+	q[LIB_SEARCH_MAX_BYTES] = '\0';
+	for (int i = 0; i < RECENTS_MAX + 1; i++) {
+		q[0] = (char)('a' + i);
+		CHECK(recents_add(&r, q));
+	}
+	CHECK(r.n == RECENTS_MAX && r.q[0][0] == 'a' + RECENTS_MAX && r.q[RECENTS_MAX - 1][0] == 'b');
+	recents_line(&r, line, sizeof line);
+	CHECK(strlen(line) == sizeof line - 1);
+	recents_parse(&back, line);
+	CHECK(back.n == RECENTS_MAX && strcmp(back.q[RECENTS_MAX - 1], r.q[RECENTS_MAX - 1]) == 0);
+	q[0] = 'E'; /* one in the middle, in another case */
+	CHECK(recents_add(&r, q) && r.n == RECENTS_MAX && r.q[0][0] == 'E' && r.q[RECENTS_MAX - 1][0] == 'b');
+	/* A line edited by hand: what is no query is left out, and what is past the eighth. */
+	recents_parse(&back, "\t a \t\xc3\tA\tb\tc\td\te\tf\tg\th\ti");
+	CHECK(back.n == RECENTS_MAX && strcmp(back.q[0], "a") == 0 && strcmp(back.q[1], "b") == 0 && strcmp(back.q[7], "h") == 0);
+}
+
 static void test_library_search_long_input(void) {
 	char q[256] = "";
 	for (int i = 0; i < 40; i++)
@@ -335,6 +399,8 @@ void run_search_tests(void) {
 	RUN(test_library_search_articles);
 	RUN(test_library_search_wildcards);
 	RUN(test_library_search_books_excluded);
+	RUN(test_library_search_playlists);
+	RUN(test_recents);
 	RUN(test_library_search_long_input);
 	RUN(test_library_reader_searches_alone);
 	RUN(test_searchjob_newest_wins);

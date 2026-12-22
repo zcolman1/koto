@@ -27,6 +27,11 @@ void vlist_destroy(vlist_t *);
 /* Container header_h tall that scrolls with the rows; NULL when header_h is 0. */
 lv_obj_t *vlist_header(vlist_t *);
 void vlist_set_count(vlist_t *, size_t n);
+/* Right after vlist_create: up to max (8 at most) rows of the list may be short_h tall, not row_h. Makes the
+ * rows the pool then needs more, so none is made while scrolling. False (out of memory): the rows stay row_h tall. */
+bool vlist_set_short_h(vlist_t *, int32_t short_h, size_t max);
+/* vlist_set_count, with the rows at at[0..k), ascending, short_h tall. vlist_set_count leaves none short. */
+void vlist_set_count_short(vlist_t *, size_t n, const size_t *at, size_t k);
 /* The space past the last row, for a page with no mini player under it: pad, whatever VLIST_BOTTOM_PAD is. */
 void vlist_set_bottom_pad(vlist_t *, int32_t pad);
 /* VLIST_BOTTOM_PAD and extra more (0 at first), for something of the page's own under the rows. */
