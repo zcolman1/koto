@@ -320,6 +320,11 @@ static void set_border(lv_obj_t *o, role_t r) {
 	else style_apply(o, PROP_BORDER, r, 0);
 }
 
+/* What is pressed, or a pill or a track, on the sheet's own colour. */
+static role_t pressed_role(void) {
+	return val.on && val.clear ? ROLE_PRESSED : ROLE_POP_PRESSED;
+}
+
 /* A card with a hairline round it. */
 static void set_card(lv_obj_t *o, role_t fill, role_t edge) {
 	set_bg(o, fill);
@@ -376,7 +381,7 @@ static lv_obj_t *plain(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_
 static lv_obj_t *pressable_row(lv_obj_t *parent, int32_t y, lv_event_cb_t cb, void *ud) {
 	lv_obj_t *r = plain(parent, 0, y, sh.w, SHEET_ROW_H);
 	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
-	set_pressed(r, sh.pop ? ROLE_POP_PRESSED : ROLE_PRESSED);
+	set_pressed(r, pressed_role());
 	if (sh.pop) lv_obj_set_style_radius(r, KIT_R_SHEET, 0); /* the press follows the card's corners */
 	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, ud);
 	return r;
@@ -407,7 +412,7 @@ static void step_target(lv_obj_t *row, const char *glyph, int32_t x, int choice)
 	lv_obj_t *t = plain(row, x, (STEPPER_H - STEPPER_PILL_H) / 2, STEPPER_PILL_W, STEPPER_PILL_H);
 	lv_obj_set_style_radius(t, LV_RADIUS_CIRCLE, 0);
 	lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-	set_bg(t, sh.pop ? ROLE_POP_PRESSED : ROLE_PRESSED);
+	set_bg(t, pressed_role());
 	set_pressed(t, ROLE_KEY_DOWN);
 	lv_obj_add_event_cb(t, on_step, LV_EVENT_ALL, (void *)(intptr_t)choice);
 	lv_obj_center(icon(t, &icons_r28, glyph, ROLE_TEXT));
@@ -689,7 +694,7 @@ static lv_obj_t *value_num(lv_obj_t *parent) {
 		lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_pad_hor(c, CHIP_PAD, 0);
 		lv_obj_set_style_pad_column(c, CHIP_GAP, 0);
-		set_bg(c, ROLE_PRESSED);
+		set_bg(c, pressed_role());
 		set_pressed(c, ROLE_KEY_DOWN);
 		icon(c, &icons_r24, ICON_PENCIL_SIMPLE, ROLE_TEXT_DIM);
 	}
@@ -711,7 +716,7 @@ static void build_reset(lv_obj_t *p) {
 	lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_pad_hor(b, RESET_PAD, 0);
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-	set_pressed(b, ROLE_PRESSED);
+	set_pressed(b, pressed_role());
 	lv_obj_add_event_cb(b, on_reset, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *l = val.reset_l = lv_label_create(b);
 	set_text(l, type_secondary, ROLE_ACCENT);
@@ -725,7 +730,7 @@ static lv_obj_t *step_pill(lv_obj_t *row, int32_t x, int32_t w) {
 	lv_obj_t *t = plain(row, x, VAL_STEP_GAP, w, VAL_STEP_H);
 	lv_obj_set_style_radius(t, LV_RADIUS_CIRCLE, 0);
 	lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-	set_bg(t, ROLE_PRESSED);
+	set_bg(t, pressed_role());
 	set_pressed(t, ROLE_KEY_DOWN);
 	return t;
 }
@@ -778,7 +783,7 @@ static void typing(bool on) {
 		lv_textarea_set_text(val.field, "");
 		field_sync();
 		lv_obj_add_state(val.field, LV_STATE_FOCUSED);
-		lv_obj_set_height(sh.panel, sh.h + KBD_H);
+		lv_obj_set_height(sh.panel, sh.h + KBD_H + KIT_R_SHEET);
 		sh.place = SCREEN_H - KBD_H - sh.h;
 	} else {
 		lv_obj_remove_state(val.field, LV_STATE_FOCUSED);
@@ -827,7 +832,7 @@ static void build_entry(lv_obj_t *p) {
 	set_text(f, type_headline, ROLE_TEXT);
 	if (sh.dark) style_apply_dark(f, PROP_TEXT, ROLE_TEXT_FAINT, LV_PART_TEXTAREA_PLACEHOLDER);
 	else style_apply(f, PROP_TEXT, ROLE_TEXT_FAINT, LV_PART_TEXTAREA_PLACEHOLDER);
-	set_bg(f, ROLE_PRESSED);
+	set_bg(f, pressed_role());
 	lv_obj_set_style_text_align(f, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_radius(f, SLIDER_R, 0);
 	lv_obj_set_style_border_width(f, 0, 0);
@@ -865,7 +870,7 @@ static int32_t build_value(lv_obj_t *p, int32_t y) {
 	val.num[0] = value_num(val.track);
 	val.bar = plain(val.track, VAL_TRACK_X - SLIDER_X, VAL_NUM_H + (VAL_BAND_H - VAL_TRACK_H) / 2, VAL_TRACK_W, VAL_TRACK_H);
 	lv_obj_set_style_radius(val.bar, LV_RADIUS_CIRCLE, 0);
-	set_bg(val.bar, ROLE_PRESSED);
+	set_bg(val.bar, pressed_role());
 	val.fill = plain(val.bar, 0, 0, 0, VAL_TRACK_H);
 	lv_obj_set_style_radius(val.fill, LV_RADIUS_CIRCLE, 0);
 	set_bg(val.fill, ROLE_CTL_FILL);
@@ -1121,7 +1126,7 @@ static void present(const char *title, const char *text, const sheet_row_t *rows
 	} else if (sh.pop) {
 		set_card(p, ROLE_POP, ROLE_POP_LINE);
 	} else {
-		set_bg(p, ROLE_SURFACE);
+		set_bg(p, ROLE_POP);
 	}
 	lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE); /* a tap on the title is not a tap outside */
 	lv_obj_add_event_cb(p, on_panel, LV_EVENT_CLICKED, NULL);

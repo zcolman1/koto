@@ -554,7 +554,7 @@ void datetime_hidden(void) {
 lv_obj_t *datetime_time_row(lv_obj_t *parent, int minutes, bool h24) {
 	char opts[160];
 	int hour = clampi(minutes / 60, 0, 23);
-	lv_obj_t *r = row(parent, ROLE_PRESSED); /* on the sheet's surface */
+	lv_obj_t *r = row(parent, ROLE_POP_PRESSED); /* on the sheet */
 	lv_obj_t *h = roller(r, "0");
 	numbers(opts, sizeof opts, h24 ? 0 : 1, h24 ? 23 : 12, h24);
 	lv_roller_set_options(h, opts, LV_ROLLER_MODE_NORMAL);
@@ -577,7 +577,7 @@ lv_obj_t *datetime_time_row(lv_obj_t *parent, int minutes, bool h24) {
 		lv_obj_remove_event_cb(ap, on_wheel);
 		lv_obj_remove_event_cb(ap, on_wheel_changed);
 	}
-	row_done(r, ROLE_SURFACE);
+	row_done(r, ROLE_POP);
 	return r;
 }
 
