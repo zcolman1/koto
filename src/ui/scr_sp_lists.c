@@ -829,8 +829,10 @@ static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 	snprintf(path, sizeof path, "%s%s", sp_track_prefix(t->v.svc), it[i].id);
 	role_t role = !it[i].playable ? ROLE_TEXT_FAINT : strcmp(path, ui_playing_path()) == 0 ? ROLE_ACCENT : ROLE_TEXT;
 	fmt_duration(dur, sizeof dur, it[i].duration_ms);
-	if (t->album) { /* the cover and the artist are the header's: a line only for a track by someone else */
-		rows_bind(row, NULL, it[i].title, role, strcmp(it[i].sub, it[0].sub) ? it[i].sub : "", dur);
+	if (t->album) { /* the cover and the artist are the header's: a line only for a track by someone else, or all of them
+	                 * where it names no one */
+		bool same = t->artist_key[0] && strncmp(it[i].sub, t->artist_name, sizeof t->artist_name - 1) == 0;
+		rows_bind(row, NULL, it[i].title, role, same ? "" : it[i].sub, dur);
 		tl_number(row, i + 1, role);
 		return;
 	}
@@ -898,6 +900,26 @@ static void tl_bind_follow(tlist_t *t) {
 	lv_obj_set_style_bg_opa(t->follow, t->saved ? FOLLOWING_OPA : LV_OPA_TRANSP, 0);
 }
 
+/* The artist of more than half an album's tracks, as a track of theirs has it (the shortest line of them: the others may
+ * name guests too); NULL for a compilation, or when the tracks have no artist's id. */
+static const ui_sp_item_t *album_artist(const ui_sp_item_t *it, size_t n) {
+	const ui_sp_item_t *most = NULL;
+	size_t lead = 0, count = 0;
+	for (size_t i = 0; i < n; i++) { /* whoever has more than half is the one left */
+		if (!lead) most = &it[i];
+		if (strcmp(it[i].artist_id, most->artist_id) == 0) lead++;
+		else lead--;
+	}
+	if (!most || !most->artist_id[0]) return NULL;
+	const ui_sp_item_t *best = most;
+	for (size_t i = 0; i < n; i++) {
+		if (strcmp(it[i].artist_id, most->artist_id) != 0) continue;
+		count++;
+		if (it[i].sub[0] && strlen(it[i].sub) < strlen(best->sub)) best = &it[i];
+	}
+	return count > n / 2 ? best : NULL;
+}
+
 /* The header: which picture (Liked Songs' heart, else the list's own cover, else the first song's; tl_refresh_bg shows
  * it), the name, the count and the buttons. */
 static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
@@ -919,9 +941,12 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 			snprintf(t->title, sizeof t->title, "%s", it[0].title);
 			rows_header_title(t->v.header, t->title);
 		}
-	} else if (ready && !strncmp(own, "album:", 6) && it[0].artist_id[0]) {
-		snprintf(t->artist_key, sizeof t->artist_key, "%sartist:%s", t->v.svc == SVC_TIDAL ? "tidal:" : "", it[0].artist_id);
-		snprintf(t->artist_name, sizeof t->artist_name, "%.127s", it[0].sub);
+	} else if (ready && !strncmp(own, "album:", 6)) {
+		const ui_sp_item_t *by = album_artist(it, n);
+		if (by) {
+			snprintf(t->artist_key, sizeof t->artist_key, "%sartist:%s", t->v.svc == SVC_TIDAL ? "tidal:" : "", by->artist_id);
+			snprintf(t->artist_name, sizeof t->artist_name, "%.127s", by->sub);
+		}
 	}
 	if (ready) a = album_of(it);
 	if (t->cover[0] && (!t->artist || !a.cover[0])) snprintf(a.cover, sizeof a.cover, "%s", t->cover);

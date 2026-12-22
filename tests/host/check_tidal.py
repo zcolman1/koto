@@ -353,6 +353,27 @@ def check_go_album(rig):
     return "Go to album and queue the whole TIDAL album"
 
 
+def check_album_artists(rig):
+    """An album's header names the artist of most of its songs, whoever has the first, and a row only someone else; a
+    compilation's names no one, and each of its rows its own."""
+    def by(i, artist, name):
+        track = song(i)
+        track["item"]["artist"] = {"id": artist, "name": name}
+        return track
+
+    def shown(name, tracks):
+        server = Tidal()
+        server.lists["/v1/albums/9/items"] = tracks
+        out, _ = rig.play(name, [*TIDAL_PAGE, "wait 800", "splistopen tidal:album:9 Al", "wait 800", "dump"],
+                          env=server.env(), setup=save_account)
+        return [t for t in dumps(out)[0] if t in ("Ann", "Bea", "Cy") or t.startswith("Song ")]
+    guest = shown("guest_first", [by(101, 10, "Bea"), by(102, 8, "Ann"), by(103, 8, "Ann")])
+    assert guest == ["Ann", "Song 101", "Bea", "Song 102", "Song 103"], guest
+    various = shown("various", [by(101, 10, "Bea"), by(102, 8, "Ann"), by(103, 12, "Cy")])
+    assert various == ["Song 101", "Bea", "Song 102", "Ann", "Song 103", "Cy"], various
+    return "an album's artist is most of its songs'; a compilation's rows each name their own"
+
+
 def check_likes(rig):
     server = Tidal()
     kw = dict(paced=True, env=server.env(), setup=save_account)
@@ -421,7 +442,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="r1tidal-") as tmp:
         rig = Rig(Path(tmp))
         failed = 0
-        for case in [check_artist, check_artist_links, check_refresh, check_queue, check_go_album, check_now_playing_album, check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
+        for case in [check_artist, check_artist_links, check_album_artists, check_refresh, check_queue, check_go_album, check_now_playing_album, check_likes, check_playlist_edits, check_playlist_create, check_signin, check_lists_and_play, check_mixes, check_quality_and_encrypted]:
             if sys.argv[1:] and case.__name__ not in sys.argv[1:]:
                 continue
             try:
