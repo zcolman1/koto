@@ -28,7 +28,11 @@ void pagehdr_create(pagehdr_t *h, lv_obj_t *bar, vlist_t *list) {
 	memset(h, 0, sizeof *h);
 	h->bar = bar;
 	h->list = list;
-	h->box = vlist_header(list);
+	h->box = lv_obj_create(vlist_header(list));
+	lv_obj_remove_style_all(h->box);
+	lv_obj_set_pos(h->box, 0, 0);
+	lv_obj_set_size(h->box, 480, PAGEHDR_H);
+	lv_obj_remove_flag(h->box, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
 	h->art = mosaic_create_shown(h->box, PAGEHDR_ART_THUMB, PAGEHDR_ART);
 	lv_obj_set_pos(h->art, KIT_MARGIN, MOSAIC_TOP);
 	h->name = mosaic_page_label(h->box, type_title, ROLE_TEXT, MOSAIC_TOP, 2);

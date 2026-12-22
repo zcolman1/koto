@@ -148,7 +148,8 @@ class Rig:
         at once)."""
         d = self.base / name
         d.mkdir()
-        (d / "settings.ini").write_text("setup.done=1\n" + settings)
+        # Compact album pages: every song of the fixtures' albums is on screen.
+        (d / "settings.ini").write_text("setup.done=1\n" + ("" if "ui.album_layout" in settings else "ui.album_layout=compact\n") + settings)
         (d / "verify.txt").write_text("\n".join([*script, "quit"]) + "\n")
         shutil.copy(self.env["R1_LIBRARY_DB"], d / "library.db")
         if setup:
@@ -375,7 +376,7 @@ def check_queue(rig):
 
 def check_saved_albums(rig):
     """The save button flips before the fake's reply, rolls back on failure and follows a second tap during a write."""
-    save = "tap 424 374"  # the circle: the list at 122, the buttons PAGEHDR_BUTTONS_Y (220) down it, 64 tall
+    save = "tap 378 86"  # in the bar, beside the three dots
     read = ["dump", "wait 500", "dump", "splist albums", "wait 500"]
     out, _ = rig.play("saved", [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800",
                                 "dump", save, *read, "spfake list-fail save-album", save, *read,
@@ -386,6 +387,22 @@ def check_saved_albums(rig):
     assert "Album removed" in removed and "Couldn't save the album" in failed and "Album saved" in saved, out
     assert [[t for _, t, _ in rows] for _, _, rows in splists(out)] == [["Mono"], ["Mono"], ["Album Vorbis", "Mono"], ["Album Vorbis", "Mono"]], out
     return "the album button follows taps immediately, including a reversal and a failed write"
+
+
+def check_album_layouts(rig):
+    """The album page is in the layout of Settings > Display > Album pages: the save where the library's page has its
+    heart, and a playlist opened from it with its own header."""
+    plus = "plus-circle"
+    for layout, save in (("compact", "378 86"), ("centred", "424 588"), ("poster", "424 534"), ("side", "420 346")):
+        out, _ = rig.play(f"layout_{layout}", [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800",
+                                               "dump", f"tap {save}", "wait 600", "dump",
+                                               f"splistopen playlist:{P01} Road", "wait 800", "dump"],
+                          settings=f"ui.album_layout={layout}\n")
+        saved, removed, road = dumps(out)
+        assert glyph("check-circle") in saved and "Tester" in saved and "Album One" in saved, f"{layout}: {saved}\n{out}"
+        assert glyph(plus) in removed and "Album removed" in removed, f"{layout}: {removed}\n{out}"
+        assert "Road" in road and "Play" in road and "Shuffle" in road and glyph(plus) not in road, f"{layout}: {road}\n{out}"
+    return "the album page follows the album layouts, each with its save"
 
 
 def check_queue_lists(rig):
@@ -898,7 +915,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
+        cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

@@ -4,8 +4,8 @@
  * is left out at Cover colour's edge) and the list's rows are told what they lie over.
  *
  * The playlist page, the Spotify and TIDAL list pages and the podcast show page are made with it: one size, one
- * place for each part and one set of buttons, so a change to one is a change to all of them. (The album page has its
- * own layouts; the artist page has the same geometry, by hand.) */
+ * place for each part and one set of buttons, so a change to one is a change to all of them. (An album's page has its
+ * own layouts, albumhdr.h; the artist page has the same geometry, by hand.) */
 #ifndef R1_UI_PAGEHDR_H
 #define R1_UI_PAGEHDR_H
 
@@ -25,7 +25,7 @@
 typedef struct {
 	lv_obj_t *bar;  /* the page's top bar (nav_header): clear over the backdrop, its title the name's */
 	vlist_t *list;  /* the list whose header this is */
-	lv_obj_t *box;  /* vlist_header(list): the parent of everything below */
+	lv_obj_t *box;  /* in vlist_header(list): the parent of everything below */
 	lv_obj_t *art;  /* a mosaic shown at PAGEHDR_ART: a cover, four, or Favourites' heart; the page binds it */
 	lv_obj_t *name; /* type_title, up to two lines, at the top of the text column */
 	lv_obj_t *line; /* the hairline at the header's foot */

@@ -8,6 +8,7 @@
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
 #include "src/core/spproto.h"
+#include "src/ui/albumhdr.h"
 #include "src/ui/azstrip.h"
 #include "src/ui/fmt.h"
 #include "src/ui/fonts/fonts.h"
@@ -15,7 +16,6 @@
 #include "src/ui/kit.h"
 #include "src/ui/mosaic.h"
 #include "src/ui/nav.h"
-#include "src/ui/nighttint.h"
 #include "src/ui/nowplaying.h"
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
@@ -222,6 +222,24 @@ static void item_action(lv_event_t *e, sp_service_t svc, const char *list_key, c
 	} else sp_list_open(key, cover, title);
 }
 
+/* A press on an album: its page's backdrop starts building, from what the list knows of it. */
+static void press_album(const ui_sp_item_t *it) {
+	lib_album_t a = album_of(it);
+	a.color = thumbs_color(a.cover);
+	album_prepare(&a);
+}
+
+static void item_press(sp_service_t svc, const char *list_key, bool albums, size_t index) {
+	const ui_sp_item_t *it;
+	size_t n;
+	if (read_list(svc_key(svc, list_key), &it, &n) == UI_SP_READY && index < n && (albums || !strncmp(it[index].id, "album:", 6)))
+		press_album(&it[index]);
+}
+
+static void pl_press(lv_event_t *e) {
+	item_press(pl.svc, pl_list(), false, vlist_index_of(lv_event_get_current_target(e)));
+}
+
 static void pl_tap(lv_event_t *e) {
 	const char *prefix = pl_kind == PL_ARTISTS ? "artist:" : pl_kind == PL_RECENT ? "" : pl_kind == PL_MIXES ? "mix:" : "playlist:";
 	item_action(e, pl.svc, pl_list(), prefix, vlist_index_of(lv_event_get_current_target(e)));
@@ -229,6 +247,7 @@ static void pl_tap(lv_event_t *e) {
 
 static lv_obj_t *pl_make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_album(ud, parent);
+	lv_obj_add_event_cb(r, pl_press, LV_EVENT_PRESSED, NULL);
 	lv_obj_add_event_cb(r, pl_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, pl_tap, LV_EVENT_LONG_PRESSED, NULL);
 	return r;
@@ -302,9 +321,21 @@ static void al_refresh(void) {
 	set_count(&al, st == UI_SP_READY ? n : 0);
 }
 
-static void al_tap(lv_event_t *e) {
+static size_t al_cell_index(lv_event_t *e) {
 	lv_obj_t *cell = lv_event_get_current_target(e);
-	item_action(e, al.svc, "albums", "album:", vlist_index_of(lv_obj_get_parent(cell)) * 2 + (size_t)lv_obj_get_index(cell));
+	return vlist_index_of(lv_obj_get_parent(cell)) * 2 + (size_t)lv_obj_get_index(cell);
+}
+
+static void al_press(lv_event_t *e) {
+	item_press(al.svc, "albums", true, al_cell_index(e));
+}
+
+static void al_tap(lv_event_t *e) {
+	item_action(e, al.svc, "albums", "album:", al_cell_index(e));
+}
+
+static void al_row_press(lv_event_t *e) {
+	item_press(al.svc, "albums", true, vlist_index_of(lv_event_get_current_target(e)));
 }
 
 static void al_row_tap(lv_event_t *e) {
@@ -313,6 +344,7 @@ static void al_row_tap(lv_event_t *e) {
 
 static lv_obj_t *al_make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_album(ud, parent);
+	lv_obj_add_event_cb(r, al_row_press, LV_EVENT_PRESSED, NULL);
 	lv_obj_add_event_cb(r, al_row_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, al_row_tap, LV_EVENT_LONG_PRESSED, NULL);
 	return r;
@@ -334,6 +366,7 @@ static void al_bind_row(void *ud, lv_obj_t *row, size_t i) {
 static lv_obj_t *al_make_pair(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_album_pair(ud, parent);
 	for (int c = 0; c < 2; c++) {
+		lv_obj_add_event_cb(lv_obj_get_child(r, c), al_press, LV_EVENT_PRESSED, NULL);
 		lv_obj_add_event_cb(lv_obj_get_child(r, c), al_tap, LV_EVENT_SHORT_CLICKED, NULL);
 		lv_obj_add_event_cb(lv_obj_get_child(r, c), al_tap, LV_EVENT_LONG_PRESSED, NULL);
 	}
@@ -442,12 +475,14 @@ typedef struct {
 	view_t v;
 	char key[KEY_CAP], cover[17], title[128];
 	pagehdr_t hdr;     /* the cover (a one-cover mosaic; Liked Songs' heart), the name and the hairline */
-	lv_obj_t *meta, *play, *shuffle, *save, *more;
-	lv_obj_t *portrait, *follow, *byline; /* an artist's round portrait, in the mosaic's place */
+	lv_obj_t *meta, *play, *shuffle, *more;
+	lv_obj_t *portrait, *follow; /* an artist's round portrait, in the mosaic's place */
+	albumhdr_t ahdr;   /* an album's, in hdr's place: as the library's album page */
 	pagebg_view_t bg;  /* the backdrop, from the header's cover; none for Liked Songs, which shows a heart */
 	lib_album_t art;   /* the header's cover; no key: none */
 	bool saved, artist;
-	bool album;        /* the rows are numbered, without the cover the header shows */
+	bool savable;      /* whether the album is saved is known: until then its button waits */
+	bool album;        /* it has ahdr, and the rows are numbered, without the cover the header shows */
 	bool heading_first; /* a section's band is the first row: the header needs no hairline over it */
 	size_t skip; /* @profile belongs in the header */
 	char artist_key[KEY_CAP], artist_name[128];
@@ -456,7 +491,7 @@ typedef struct {
 static tlist_t tls[2];
 #define FOLLOW_H 40 /* the Follow pill; its touch area reaches a button's height */
 #define FOLLOWING_OPA 51 /* 20 %: Following's fill, ROLE_TEXT over the page or its backdrop */
-#define LINK_REACH 16 /* the artist's touch area past its text, as the album page's */
+#define SAVE_WAIT_OPA 102 /* 40 %: the save button before the account's albums are in */
 #define NUM_W 44                    /* an album's rows, as rows_make_numbered's: the number's column ... */
 #define NUM_TEXT_X (KIT_MARGIN + NUM_W) /* ... and the title after it */
 #define BAND_OPA 20 /* a section's band over a backdrop, as rows_bind_group_heading's */
@@ -554,9 +589,22 @@ static void tl_on_save(lv_event_t *e) {
 	if (a && a->sp_save) a->sp_save(t->key, !t->saved);
 }
 
+/* The rows' backdrop colour, of the header shown. */
+static uint32_t tl_behind(const tlist_t *t) {
+	return t->album ? t->ahdr.behind : t->hdr.behind;
+}
+
 static void tl_artist(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
 	if (t->artist_key[0]) sp_list_open(t->artist_key, "", t->artist_name);
+}
+
+/* A press on an album among an artist's. */
+static void tl_press(lv_event_t *e) {
+	tlist_t *t = lv_event_get_user_data(e);
+	const ui_sp_item_t *it;
+	size_t n, i = vlist_index_of(lv_event_get_current_target(e)) + t->skip;
+	if (t->artist && read_list(t->key, &it, &n) == UI_SP_READY && i < n && !strncmp(it[i].id, "album:", 6)) press_album(&it[i]);
 }
 
 static void tl_tap(lv_event_t *e) {
@@ -716,6 +764,7 @@ static lv_obj_t *tl_make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_align(heading, LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
 	lv_obj_add_flag(heading, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_add_event_cb(r, tl_row_size, LV_EVENT_SIZE_CHANGED, NULL);
+	lv_obj_add_event_cb(r, tl_press, LV_EVENT_PRESSED, ud);
 	lv_obj_add_event_cb(r, tl_tap, LV_EVENT_SHORT_CLICKED, ud);
 	lv_obj_add_event_cb(r, tl_hold, LV_EVENT_LONG_PRESSED, ud); /* as rows_on_long_press, with the copy */
 	return r;
@@ -762,9 +811,9 @@ static void tl_row_form(const tlist_t *t, lv_obj_t *row, bool heading) {
 		set_shown(lv_obj_get_child(row, TL_SUB), false); /* else rows_bind's to show */
 		rows_group_line(row, false); /* the band is its own divider */
 		lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-		role_t band = t->hdr.behind ? ROLE_TEXT : ROLE_SURFACE;
+		role_t band = tl_behind(t) ? ROLE_TEXT : ROLE_SURFACE;
 		style_pressable(row, band, band);
-		band_opa(row, t->hdr.behind ? BAND_OPA : LV_OPA_COVER);
+		band_opa(row, tl_behind(t) ? BAND_OPA : LV_OPA_COVER);
 		return;
 	}
 	if (was) {
@@ -773,7 +822,7 @@ static void tl_row_form(const tlist_t *t, lv_obj_t *row, bool heading) {
 		set_shown(lv_obj_get_child(row, TL_SUB), true); /* rows_bind hides an empty one */
 	}
 	lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-	rows_set_over_backdrop(row, t->hdr.behind);
+	rows_set_over_backdrop(row, tl_behind(t));
 }
 
 /* The title, its line and the hairline start after the cover, or after an album's number. */
@@ -846,34 +895,36 @@ static void tl_bind_row(void *ud, lv_obj_t *row, size_t i) {
 	want_cover(a.cover);
 }
 
-/* The artist's name on an album's header over the backdrop, as the album page's: the cover's tint, or ROLE_TEXT while
- * there is none; light pages and plain ones keep the accent. */
-static void tl_paint_byline(tlist_t *t, bool over) {
-	bool dark = over && style_appearance() == APPEARANCE_DARK;
-	uint32_t tint = dark ? pagebg_view_tint(&t->bg) : 0;
-	if (tint) {
-		lv_color_t c = nighttint_color(tint & 0xFFFFFF);
-		lv_style_value_t cur;
-		if (lv_obj_get_local_style_prop(t->byline, LV_STYLE_TEXT_COLOR, &cur, 0) != LV_STYLE_RES_FOUND || !lv_color_eq(cur.color, c))
-			lv_obj_set_style_text_color(t->byline, c, 0); /* only a new colour redraws it */
-		return;
-	}
-	lv_obj_remove_local_style_prop(t->byline, LV_STYLE_TEXT_COLOR, 0);
-	style_apply(t->byline, PROP_TEXT, dark ? ROLE_TEXT : ROLE_HEADER, 0);
+/* An album's save, where the library's page has its heart, as Spotify draws it: a plus in a thin circle, then a green
+ * filled one with a tick. Faint, and no button, until it is known which. */
+static void tl_paint_save(tlist_t *t) {
+	lv_obj_t *icon = t->ahdr.own_icon;
+	if (!icon) return;
+	bool done = t->savable && t->saved, bar = lv_obj_get_parent(t->ahdr.own_btn) == t->v.header; /* there, as large as the others */
+	const lv_font_t *font = done ? (bar ? &icons_f32 : &icons_f44) : bar ? &icons_r32 : &icons_r44;
+	if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
+	kit_label_set(icon, done ? ICON_CHECK_CIRCLE : ICON_PLUS_CIRCLE);
+	style_apply(icon, PROP_TEXT, done ? ROLE_SPOTIFY : albumhdr_own_role(&t->ahdr), 0);
+	lv_obj_set_style_text_opa(icon, t->savable ? LV_OPA_COVER : SAVE_WAIT_OPA, 0);
+	lv_obj_set_flag(t->ahdr.own_btn, LV_OBJ_FLAG_CLICKABLE, t->savable);
 }
 
-/* The header's picture and the backdrop from it, with what changes over it (pagehdr_over_*, and the artist's name).
+/* The header's picture and the backdrop from it, with what changes over it (pagehdr_over_*, or an album's header's own).
  * Without the cover's file (it is on its way, or there is none) the page is plain. Cheap when nothing changed. */
 static void tl_refresh_bg(tlist_t *t) {
 	view_t *v = &t->v;
 	const char *key = pagehdr_cover_known(&t->hdr, t->art.cover) ? t->art.cover : ""; /* first: it reads the colour */
 	const char *own;
 	sp_key_service(t->key, &own);
+	if (t->album) {
+		albumhdr_bind_bg(&t->ahdr, key, t->hdr.color, v->state == UI_SP_READY);
+		tl_paint_save(t);
+		return;
+	}
 	bool playlist = !strncmp(own, "playlist:", 9);
 	bool over = (playlist ? pagebg_view_bind_playlist : pagebg_view_bind)(&t->bg, key, t->hdr.color, PAGEHDR_FADE_Y,
 		vlist_scroll_y(v->list));
 	pagehdr_over_begin(&t->hdr, &t->bg, over);
-	tl_paint_byline(t, over);
 	if (t->artist) {
 		rows_art_bind(t->portrait, &t->art);
 		/* Round as it draws, not in its pixels: around a circle this large the backdrop is no one colour. */
@@ -888,7 +939,8 @@ static void tl_refresh_bg(tlist_t *t) {
 
 static void tl_scrolled(lv_event_t *e) {
 	tlist_t *t = lv_event_get_user_data(e);
-	pagebg_view_scroll(&t->bg, vlist_scroll_y(t->v.list));
+	if (t->album) albumhdr_scrolled(&t->ahdr);
+	else pagebg_view_scroll(&t->bg, vlist_scroll_y(t->v.list));
 }
 
 /* The Follow pill: outlined while there is something to do, filled with a tick once it is done. */
@@ -920,32 +972,66 @@ static const ui_sp_item_t *album_artist(const ui_sp_item_t *it, size_t n) {
 	return count > n / 2 ? best : NULL;
 }
 
+/* An album's header: the cover and the title at once, the rest with the songs. */
+static void tl_bind_album(tlist_t *t, bool ready, const ui_sp_item_t *it, size_t n) {
+	lib_album_t a = {0};
+	char songs[64] = "", meta[160] = "";
+	t->artist_key[0] = '\0';
+	if (ready) {
+		const ui_sp_item_t *by = album_artist(it, n);
+		if (by) {
+			snprintf(t->artist_key, sizeof t->artist_key, "%sartist:%s", t->v.svc == SVC_TIDAL ? "tidal:" : "", by->artist_id);
+			snprintf(t->artist_name, sizeof t->artist_name, "%.127s", by->sub);
+		}
+		uint64_t ms = 0;
+		for (size_t i = 0; i < n; i++) ms += it[i].duration_ms;
+		char length[64];
+		fmt_songs(songs, sizeof songs, n);
+		fmt_listen(length, sizeof length, ms);
+		snprintf(meta, sizeof meta, ms ? "%s \xc2\xb7 %s" : "%s", songs, length);
+		snprintf(a.cover, sizeof a.cover, "%s", it[0].cover);
+	}
+	if (t->cover[0]) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
+	snprintf(a.title, sizeof a.title, "%s", t->title);
+	t->art = a;
+	const ui_actions_t *act = ui_actions();
+	bool saves = t->v.svc == SVC_SPOTIFY && act && act->sp_saved; /* TIDAL's albums are only read */
+	ui_sp_like_t saved = saves && ready ? act->sp_saved(t->key) : UI_SP_LIKE_NONE;
+	t->savable = saved != UI_SP_LIKE_NONE;
+	t->saved = saved == UI_SP_LIKE_YES;
+	albumhdr_set(&t->ahdr, &(albumhdr_text_t){.album = &a, .artist = t->artist_key[0] ? t->artist_name : "", .meta = meta,
+		.brief = songs, .own = saves, .green = t->v.svc == SVC_SPOTIFY});
+	lv_obj_set_flag(t->ahdr.artist, LV_OBJ_FLAG_CLICKABLE, t->artist_key[0] != '\0');
+	albumhdr_show_buttons(&t->ahdr, ready);
+	tl_paint_save(t);
+	want_cover(t->art.cover); /* last: it may free the items */
+}
+
 /* The header: which picture (Liked Songs' heart, else the list's own cover, else the first song's; tl_refresh_bg shows
  * it), the name, the count and the buttons. */
 static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, size_t n) {
 	const char *own;
 	sp_key_service(t->key, &own);
 	bool ready = st == UI_SP_READY && n;
+	t->skip = 0;
+	t->heading_first = false;
+	if (t->album) {
+		tl_bind_album(t, ready, it, n);
+		return;
+	}
 	bool buttons = ready;
 	char meta[96] = "";
 	if (ready) fmt_songs(meta, sizeof meta, n);
 	lib_album_t a = {0};
 	bool liked = !strcmp(own, "liked");
-	t->artist_key[0] = '\0';
-	t->skip = t->artist && ready && !strcmp(it[0].id, "@profile");
-	t->heading_first = t->artist && ready && n > t->skip && it[t->skip].id[0] == '@';
 	if (t->artist) {
+		t->skip = ready && !strcmp(it[0].id, "@profile");
+		t->heading_first = ready && n > t->skip && it[t->skip].id[0] == '@';
 		buttons = false;
 		for (size_t i = 0; ready && i < n; i++) buttons |= it[i].playable;
 		if (t->skip && it[0].title[0]) {
 			snprintf(t->title, sizeof t->title, "%s", it[0].title);
 			rows_header_title(t->v.header, t->title);
-		}
-	} else if (ready && !strncmp(own, "album:", 6)) {
-		const ui_sp_item_t *by = album_artist(it, n);
-		if (by) {
-			snprintf(t->artist_key, sizeof t->artist_key, "%sartist:%s", t->v.svc == SVC_TIDAL ? "tidal:" : "", by->artist_id);
-			snprintf(t->artist_name, sizeof t->artist_name, "%.127s", by->sub);
 		}
 	}
 	if (ready) a = album_of(it);
@@ -956,32 +1042,27 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	t->art = a;
 	int y = pagehdr_set_name(&t->hdr, t->title, t->meta);
 	lv_obj_set_flag(t->meta, LV_OBJ_FLAG_HIDDEN, t->artist);
-	lv_obj_set_flag(t->byline, LV_OBJ_FLAG_HIDDEN, !t->artist_key[0]);
 	if (t->artist) lv_obj_set_y(t->follow, y + 6);
-	if (t->artist_key[0]) {
-		lv_obj_set_y(t->byline, y);
-		kit_label_set(t->byline, t->artist_name);
-		lv_obj_set_y(t->meta, y + lv_font_get_line_height(type_label) + 4);
-	}
 	kit_label_set(t->meta, meta);
 	const ui_actions_t *act = ui_actions();
-	bool collection = t->artist || !strncmp(t->key, "album:", 6);
-	ui_sp_like_t saved = ready && collection && act && act->sp_saved ? act->sp_saved(t->key) : UI_SP_LIKE_NONE;
-	bool show_save = !t->artist && saved != UI_SP_LIKE_NONE;
-	lv_obj_set_flag(t->save, LV_OBJ_FLAG_HIDDEN, !show_save);
-	lv_obj_set_flag(t->follow, LV_OBJ_FLAG_HIDDEN, !t->artist || saved == UI_SP_LIKE_NONE);
-	if (t->artist && saved != UI_SP_LIKE_NONE) {
+	ui_sp_like_t saved = ready && t->artist && act && act->sp_saved ? act->sp_saved(t->key) : UI_SP_LIKE_NONE;
+	lv_obj_set_flag(t->follow, LV_OBJ_FLAG_HIDDEN, saved == UI_SP_LIKE_NONE);
+	if (saved != UI_SP_LIKE_NONE) {
 		t->saved = saved == UI_SP_LIKE_YES;
 		tl_bind_follow(t);
 	}
-	if (show_save) {
-		t->saved = saved == UI_SP_LIKE_YES;
-		pagehdr_circle_set(t->save, t->saved, ROLE_SPOTIFY);
-	}
 	lv_obj_set_flag(t->play, LV_OBJ_FLAG_HIDDEN, !buttons);
 	lv_obj_set_flag(t->shuffle, LV_OBJ_FLAG_HIDDEN, !buttons);
-	pagehdr_place_buttons(t->play, t->shuffle, t->save);
+	pagehdr_place_buttons(t->play, t->shuffle, NULL);
 	want_cover(t->art.cover); /* last: it may free the items */
+}
+
+/* The one of the two headers t's list has. */
+static void tl_pick_header(tlist_t *t) {
+	set_shown(t->hdr.box, !t->album);
+	if (t->album) return; /* albumhdr_set makes it */
+	if (t->ahdr.built) albumhdr_clear(&t->ahdr);
+	vlist_set_header_h(t->v.list, PAGEHDR_H);
 }
 
 /* All but the picture and what follows from it (tl_refresh_bg, which comes after, with the list where it scrolls). */
@@ -989,8 +1070,9 @@ static void tl_refresh(tlist_t *t) {
 	const ui_sp_item_t *it;
 	size_t n;
 	ui_sp_list_t st = read_list(t->key, &it, &n);
-	set_status(&t->v, st);
 	tl_bind_header(t, st, it, n);
+	t->v.top = t->album ? albumhdr_wait_y(&t->ahdr) : PAGEHDR_BUTTONS_Y - PAGEHDR_GAP; /* no buttons while there are no songs */
+	set_status(&t->v, st);
 	size_t rows = st == UI_SP_READY ? n - t->skip : 0;
 	/* TR: A playlist, an album or Liked Songs on the streaming service, with nothing in it. */
 	if (st == UI_SP_READY && !rows) show_line(&t->v, t->artist ? tr("Nothing to play here") : tr("No songs yet"), false);
@@ -1012,11 +1094,12 @@ static void tl_show(tlist_t *t, int32_t scroll_y) {
 	const char *rest;
 	t->v.svc = sp_key_service(t->key, &rest);
 	sp_family_show(t->v.svc);
-	bool more = !strncmp(rest, "album:", 6) || !strncmp(rest, "playlist:", 9) || !strncmp(rest, "mix:", 4);
-	lv_obj_set_flag(t->more, LV_OBJ_FLAG_HIDDEN, !more);
-	nav_header_set_right(t->v.header, more ? KIT_BAR_TARGET : 0);
 	t->artist = !strncmp(rest, "artist:", 7);
 	t->album = !strncmp(rest, "album:", 6);
+	bool more = !strncmp(rest, "playlist:", 9) || !strncmp(rest, "mix:", 4); /* an album's is its header's */
+	lv_obj_set_flag(t->more, LV_OBJ_FLAG_HIDDEN, !more);
+	nav_header_set_right(t->v.header, more ? KIT_BAR_TARGET : 0);
+	tl_pick_header(t);
 	/* A song's radio is named after the song: the page it came from is left to the chevron alone. */
 	nav_header_set_labels(t->v.header, true, strncmp(rest, "radio:", 6) != 0);
 	bool spotify = t->v.svc == SVC_SPOTIFY;
@@ -1110,12 +1193,6 @@ static void tl_create(int k) {
 	t->portrait = rows_art_create_capped(h, PAGEHDR_ART_THUMB, PAGEHDR_ART);
 	lv_obj_set_pos(t->portrait, KIT_MARGIN, MOSAIC_TOP);
 	t->meta = pagehdr_label(&t->hdr, type_caption, ROLE_TEXT_DIM, 1);
-	/* An album's artist: styled and pressed as the album page's link. */
-	t->byline = pagehdr_label(&t->hdr, type_label, ROLE_HEADER, 1);
-	lv_obj_add_flag(t->byline, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_set_ext_click_area(t->byline, LINK_REACH);
-	lv_obj_set_style_opa(t->byline, LV_OPA_50, LV_STATE_PRESSED);
-	lv_obj_add_event_cb(t->byline, tl_artist, LV_EVENT_SHORT_CLICKED, t);
 	/* Spotify's Follow: a slim pill as wide as its word, under the name (placed at bind), outlined for Follow and filled
 	 * with a tick for Following (tl_bind_follow). A press dims it. */
 	t->follow = lv_obj_create(h);
@@ -1142,10 +1219,12 @@ static void tl_create(int k) {
 	tl_bind_follow(t);
 	t->play = pagehdr_button(&t->hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), tl_on_play, t);
 	t->shuffle = pagehdr_button(&t->hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), tl_on_shuffle, t);
-	t->save = pagehdr_circle(&t->hdr, tl_on_save, t); /* a bare icon, as Spotify's */
-	pagehdr_place_buttons(t->play, t->shuffle, t->save);
+	pagehdr_place_buttons(t->play, t->shuffle, NULL);
+	t->ahdr = (albumhdr_t){.on_artist = tl_artist, .on_play = tl_on_play, .on_shuffle = tl_on_shuffle, .on_own = tl_on_save,
+		.on_more = tl_on_more, .ud = t, .own = ICON_PLUS_CIRCLE, .own_bare = true};
+	albumhdr_create(&t->ahdr, v->header, v->list, &t->bg);
 	pagebg_view_create(&t->bg, root); /* behind the bar and the list */
-	make_status(v, PAGEHDR_BUTTONS_Y - PAGEHDR_GAP); /* from the picture down: no buttons while there are no songs */
+	make_status(v, PAGEHDR_BUTTONS_Y - PAGEHDR_GAP);
 	v->retry = hooks[k].retry;
 	nav_register(tl_ids[k], &v->scr);
 }
