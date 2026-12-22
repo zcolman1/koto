@@ -61,7 +61,7 @@ typedef enum {
 	ROW_CAT_POWER, ROW_CAT_SYSTEM,
 	/* Display */
 	ROW_ACCENT, ROW_NIGHT, ROW_COLOUR, ROW_PANEL_CAL, ROW_RED, ROW_GREEN, ROW_BLUE,
-	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES,
+	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES, ROW_PLAYLISTS,
 	/* Controls */
 	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK,
 	/* Power */
@@ -147,6 +147,7 @@ static void refresh_power(void) {
 
 	lv_obj_set_state(s.sw[ROW_STANDBY], LV_STATE_CHECKED, s.sys.standby_on);
 	lv_obj_set_state(s.sw[ROW_STANDBY], LV_STATE_DISABLED, !s.sys.suspend_available);
+	lv_obj_set_flag(lv_obj_get_parent(s.sw[ROW_STANDBY]), LV_OBJ_FLAG_CLICKABLE, s.sys.suspend_available);
 	shown = NULL;
 	for (int i = 0; i < AFTER_N; i++)
 		if (after_secs[i] == s.sys.standby_after_s) shown = tr(after_names[i]);
@@ -159,6 +160,7 @@ static void refresh_power(void) {
 	role_t r = after_usable() ? ROLE_TEXT : ROLE_TEXT_FAINT;
 	style_text(lv_obj_get_child(lv_obj_get_parent(s.value[ROW_STANDBY_AFTER]), 0), NULL, r);
 	style_text(s.value[ROW_STANDBY_AFTER], NULL, after_usable() ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
+	lv_obj_set_flag(lv_obj_get_parent(s.value[ROW_STANDBY_AFTER]), LV_OBJ_FLAG_CLICKABLE, after_usable());
 
 	if (s.sys.charge_limit > 0) lv_label_set_text_fmt(s.value[ROW_CHARGE_LIMIT], "%d %%", s.sys.charge_limit);
 	else lv_label_set_text(s.value[ROW_CHARGE_LIMIT], trc("level", "Off"));
@@ -255,6 +257,7 @@ static void refresh_display(void) {
 	lv_label_set_text(s.value[ROW_NP], tr(np_bg_label(np_bg_parse(prefs_get("ui.np", NULL)))));
 	np_open_shown();
 	lv_obj_set_state(s.sw[ROW_NP_ON_PLAY], LV_STATE_CHECKED, ui_np_on_play());
+	lv_label_set_text(s.value[ROW_PLAYLISTS], tr(np_bg_label(pagebg_playlist_bg())));
 	lv_label_set_text(s.value[ROW_PAGES], tr(np_bg_label(pagebg_bg())));
 }
 
@@ -529,6 +532,7 @@ static void refresh_colour(void) {
 	read_sys();
 	lv_obj_set_state(s.sw[ROW_PANEL_CAL], LV_STATE_CHECKED, s.sys.panel_cal && s.sys.panel_cal_available);
 	lv_obj_set_state(s.sw[ROW_PANEL_CAL], LV_STATE_DISABLED, !s.sys.panel_cal_available);
+	lv_obj_set_flag(lv_obj_get_parent(s.sw[ROW_PANEL_CAL]), LV_OBJ_FLAG_CLICKABLE, s.sys.panel_cal_available);
 	bool enabled = s.sys.panel_cal && s.sys.panel_rgb_available;
 	for (int i = 0; i < 3; i++) {
 		lv_obj_t *label = s.value[ROW_RED + i];
@@ -604,7 +608,8 @@ static void on_row(lv_event_t *e) {
 		nav_go(SCR_NPSET, 0);
 		break;
 	case ROW_PAGES:
-		nav_go(SCR_PAGESET, 0);
+	case ROW_PLAYLISTS:
+		nav_go(SCR_PAGESET, id == ROW_PLAYLISTS);
 		break;
 	case ROW_TIMEOUT:
 		open_choice(tr("Screen timeout"), timeout_names, TIMEOUT_N, timeout_index(), timeout_chosen);
@@ -1014,7 +1019,8 @@ void settings_create(void) {
 	gap(col);
 	g = group(col, tr("Screens"));
 	make_row(g, ROW_NP, tr("Now Playing"), false, true, true, false);
-	make_row(g, ROW_PAGES, tr("Album pages"), false, true, true, true);
+	make_row(g, ROW_PAGES, tr("Album pages"), false, true, true, false);
+	make_row(g, ROW_PLAYLISTS, tr("Playlists"), false, true, true, true);
 	nav_register(SCR_SET_DISPLAY, &s.scr[PG_DISPLAY]);
 
 	col = make_page(PG_COLOUR, tr("Colour"), show_colour, scroll_colour);

@@ -21,26 +21,36 @@
 #include "src/ui/nav.h"
 #include "src/ui/nplogic.h"
 #include "src/ui/origin.h"
+#include "src/ui/pagebg.h"
 #include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
+#include "src/ui/scr_plname.h"
+#include "src/ui/sheet.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
 #define COVER_SCAN 64 /* entries looked at for the mosaic; a playlist that stays in fewer albums shows fewer */
 #define FAV_PAGE 64
-#define EDIT_W 120 /* the header's Edit / Done target */
+#define EDIT_PAD 14 /* the header's Edit / Done text to each side of its target, never under KIT_BAR_TARGET wide */
 #define HANDLE_W KIT_TOUCH_MIN
+#define REMOVE_W KIT_TOUCH_MIN
 #define HANDLE_CHILD 5 /* a row's drag handle, after the track row's five children */
+#define REMOVE_CHILD 6 /* ... and its remove button, left of the handle */
+#define TEXT_GAP 8     /* between a row's text and what is right of it */
 #define LIST_TOP (KIT_STATUS_H + KIT_TOPBAR_H) /* where the list is on the screen */
-#define H 800
+#define FADE_Y (LIST_TOP + PAGEHDR_LINE_Y) /* the header reach's backdrop fades out at the header's hairline */
 #define AUTOSCROLL_MS 16
 #define FILE_CAP 1100
+#define TOTAL_SLICE 128 /* tracks whose durations are read in one go for the header's total */
+#define TOTAL_MS 20     /* between two such reads */
 
 /* One screen for Favourites (arg 0) and for a file playlist (arg = its id). */
 static struct {
 	nav_screen_t scr;
-	lv_obj_t *header, *mosaic, *name_label, *meta, *play, *shuffle, *edit, *edit_label, *flt;
+	lv_obj_t *header, *mosaic, *name_label, *meta, *play, *shuffle, *line, *edit, *edit_label, *more, *flt;
+	pagebg_view_t bg; /* the backdrop, from the mosaic's first cover; Favourites, which shows no cover, has none */
+	uint32_t behind;  /* the rows' backdrop colour (rows_set_over_backdrop): the whole page's average, else 0 */
 	vlist_t *list;
 	rowcache_t *cache; /* Favourites' rows */
 	bool favourites;
@@ -50,6 +60,12 @@ static struct {
 	size_t listed; /* a file playlist's entries in its file when over PL_MAX_ENTRIES (only those were read), else 0 */
 	lib_album_t covers[MOSAIC_COVERS]; /* the first distinct albums among a file playlist's tracks; title is the album's */
 	size_t n_covers;
+	/* The tracks' total time: read TOTAL_SLICE at a time (a playlist may have thousands), so a long list's comes in
+	 * after the page is up. */
+	lv_timer_t *total_timer;
+	size_t total_at;     /* tracks read so far */
+	uint64_t total_sum;  /* theirs */
+	uint64_t total_ms;   /* shown in the header; 0 while it is not known, or not for every track */
 	int64_t id;
 	char file[FILE_CAP]; /* a file playlist's file */
 	size_t sheet_pos;    /* the row whose sheet is open */
@@ -161,6 +177,38 @@ static void on_long(lv_obj_t *row) {
 
 static void on_handle_press(lv_event_t *e);
 static void on_handle_release(lv_event_t *e);
+static void on_remove(lv_event_t *e);
+
+static void set_width(lv_obj_t *o, int32_t w) {
+	if (w > 0 && lv_obj_get_style_width(o, 0) != w) lv_obj_set_width(o, w);
+}
+
+/* A row's title and artist end before the duration, or in Edit before the remove button. */
+static void fit_text(lv_obj_t *row, int32_t row_w) {
+	if (row_w <= 0) return; /* not laid out yet: its size event comes back here */
+	int32_t end = row_w - KIT_MARGIN, edit_end = row_w - HANDLE_W - REMOVE_W - TEXT_GAP;
+	set_width(lv_obj_get_child(row, 1), (s.editing ? edit_end : end - ROWS_RIGHT_W - TEXT_GAP) - ROWS_TEXT_X);
+	set_width(lv_obj_get_child(row, 2), (s.editing ? edit_end : end) - ROWS_TEXT_X);
+}
+
+/* After the row's own size handler (rows.c), which knows nothing of Edit. */
+static void on_row_size(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target_obj(e);
+	fit_text(row, lv_obj_get_width(row));
+}
+
+/* Edit's remove button: the entry goes at once, as from the hold's sheet. */
+static void make_remove(lv_obj_t *row) {
+	lv_obj_t *b = lv_obj_create(row);
+	lv_obj_remove_style_all(b);
+	lv_obj_set_size(b, REMOVE_W, KIT_ROW_H);
+	lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -HANDLE_W, 0);
+	lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+	lv_obj_add_event_cb(b, on_remove, LV_EVENT_SHORT_CLICKED, NULL);
+	kit_press_fade(b);
+	lv_obj_center(kit_icon(b, &icons_f24, ICON_X_CIRCLE, ROLE_REMOVE));
+}
 
 static void make_handle(lv_obj_t *row) {
 	lv_obj_t *h = lv_obj_create(row);
@@ -180,6 +228,8 @@ static void make_handle(lv_obj_t *row) {
 static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);
 	make_handle(r);
+	make_remove(r);
+	lv_obj_add_event_cb(r, on_row_size, LV_EVENT_SIZE_CHANGED, NULL);
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	rows_on_long_press(r, on_long);
 	return r;
@@ -212,6 +262,8 @@ static void bind_entry(lv_obj_t *row, size_t i) {
 
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
+	rows_set_over_backdrop(row, s.behind);
+	fit_text(row, lv_obj_get_width(row));
 	/* In Edit the handle shows (its glyph not in the gap a lifted row leaves; the handle itself stays, a finger is on it);
 	 * while a row is lifted the others show the positions np_drag_map gives. */
 	lv_obj_t *h = lv_obj_get_child(row, HANDLE_CHILD);
@@ -219,6 +271,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	lv_obj_set_flag(h, LV_OBJ_FLAG_HIDDEN, !s.editing);
 	bool gap = s.lifting && i == s.slot;
 	lv_obj_set_flag(lv_obj_get_child(h, 0), LV_OBJ_FLAG_HIDDEN, gap);
+	lv_obj_set_flag(lv_obj_get_child(row, REMOVE_CHILD), LV_OBJ_FLAG_HIDDEN, !s.editing || gap);
 	if (gap) {
 		rows_clear(row);
 		return;
@@ -258,10 +311,50 @@ static void bind_art(void) {
 	else mosaic_bind(s.mosaic, s.covers, s.n_covers);
 }
 
-/* The header's line and buttons for s.n entries; empty says why. */
+static bool visible(void) {
+	return !lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* The backdrop (none for Favourites, or when no album of the mosaic has art) and what changes over it, as on the
+ * artist page: the clear bar, the mosaic's corners and, over the whole page, the rows and the header's hairline. Cheap
+ * when nothing changed. */
+static void refresh_bg(void) {
+	const lib_album_t *a = NULL;
+	for (size_t i = 0; !s.favourites && !a && i < s.n_covers; i++)
+		if (s.covers[i].cover[0]) a = &s.covers[i];
+	bool over = pagebg_view_bind_playlist(&s.bg, a ? a->cover : "", a ? a->color : 0, FADE_Y, vlist_scroll_y(s.list));
+	uint32_t behind = pagebg_view_behind(&s.bg);
+	nav_header_set_clear(s.header, over);
+	mosaic_set_bg_rgb(s.mosaic, s.bg.mean);
+	bind_art();
+	if (!s.favourites) mosaic_round_over(s.mosaic, s.bg.px, PAGEBG_W, PAGEBG_H, KIT_MARGIN, PAGEBG_LIST_Y + MOSAIC_TOP);
+	rows_line_over(s.line, behind != 0);
+	lv_obj_set_flag(s.line, LV_OBJ_FLAG_HIDDEN, pagebg_view_edge(&s.bg)); /* the colour's edge is the header's end */
+	if (behind != s.behind) {
+		s.behind = behind;
+		vlist_rebind(s.list);
+	}
+}
+
+static void on_scroll(lv_event_t *e) {
+	(void)e;
+	pagebg_view_scroll(&s.bg, vlist_scroll_y(s.list));
+}
+
+static void swipe_cancelled(void) {
+	if (visible()) refresh_bg();
+}
+
+/* The header's line ("4 tracks · 16 min", the time once it is known) and buttons for s.n entries; empty says why. */
 static void set_meta(const char *empty) {
 	char text[256];
 	if (s.n) snprintf(text, sizeof text, trn("%zu track", "%zu tracks", (long)s.n), s.n);
+	if (s.n && s.total_ms) {
+		char len[48];
+		fmt_listen(len, sizeof len, s.total_ms);
+		size_t k = strlen(text);
+		snprintf(text + k, sizeof text - k, " \xc2\xb7 %s", len);
+	}
 	if (s.n && s.listed) { /* the file was cut at its read */
 		char max[16], all[16];
 		fmt_count(max, sizeof max, PL_MAX_ENTRIES);
@@ -271,13 +364,73 @@ static void set_meta(const char *empty) {
 		/* TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each). */
 		snprintf(text + k, sizeof text - k, tr("The first %1$s of %2$s"), max, all);
 	}
-	lv_label_set_text(s.meta, s.n ? text : empty);
-	/* The count is one line (two when cut); a note wraps to up to three. */
-	lv_obj_set_height(s.meta, (s.n ? (s.listed ? 2 : 1) : 3) * lv_font_get_line_height(type_caption));
+	kit_label_set(s.meta, s.n ? text : empty);
 	lv_obj_t *b[] = {s.play, s.shuffle};
-	for (int k = 0; k < 2; k++)
-		if (s.n) lv_obj_remove_flag(b[k], LV_OBJ_FLAG_HIDDEN);
-		else lv_obj_add_flag(b[k], LV_OBJ_FLAG_HIDDEN);
+	for (int k = 0; k < 2; k++) lv_obj_set_flag(b[k], LV_OBJ_FLAG_HIDDEN, !s.n);
+}
+
+/* The header's name, and the line under it as tall as the rest of the column beside the picture: a note ("No tracks of
+ * this playlist are on the card") wraps to several lines. The bar's title comes once the name has scrolled away. */
+static void set_name(void) {
+	rows_header_title(s.header, s.name);
+	int32_t y = mosaic_header_name(s.name_label, s.meta, s.name), lh = lv_font_get_line_height(type_caption);
+	lv_obj_set_height(s.meta, (MOSAIC_TOP + PAGEHDR_ART - y) / lh * lh);
+	nav_header_set_large_title_at(s.header, MOSAIC_TOP + lv_obj_get_style_height(s.name_label, 0));
+}
+
+/* ---- the total time ------------------------------------------------------------------ */
+
+static void total_stop(void) {
+	if (s.total_timer) lv_timer_delete(s.total_timer);
+	s.total_timer = NULL;
+}
+
+/* Adds the next tracks' durations. True when there is nothing more to read: all are in, or one has no known length
+ * (not in the library yet, or its file has none), and then no total is right. */
+static bool total_slice(void) {
+	size_t want = s.n - s.total_at, got = 0;
+	bool ok = true;
+	if (s.favourites) {
+		if (want > FAV_PAGE) want = FAV_PAGE;
+		lib_track_t *page = malloc(FAV_PAGE * sizeof *page);
+		if (page) got = library_favourite_tracks(ui_library(), ui_userdata(), s.total_at, want, page);
+		for (size_t i = 0; i < got; i++) {
+			s.total_sum += page[i].duration_ms;
+			ok = ok && page[i].duration_ms;
+		}
+		free(page);
+		ok = ok && got == want;
+	} else {
+		uint64_t ms[TOTAL_SLICE];
+		bool found[TOTAL_SLICE];
+		if (want > TOTAL_SLICE) want = TOTAL_SLICE;
+		library_tracks_durations(ui_library(), (const char *const *)&s.paths[s.total_at], want, ms, found);
+		for (; got < want; got++) {
+			s.total_sum += ms[got];
+			ok = ok && found[got] && ms[got];
+		}
+	}
+	s.total_at += got;
+	if (ok && s.total_at < s.n) return false;
+	uint64_t total = ok ? s.total_sum : 0;
+	if (total != s.total_ms) {
+		s.total_ms = total;
+		set_meta("");
+	}
+	return true;
+}
+
+static void total_tick(lv_timer_t *t) {
+	(void)t;
+	if (!ui_library() || total_slice()) total_stop();
+}
+
+/* The total for the entries now; the one shown stays until it is known (a scan's progress asks again and again). */
+static void total_start(void) {
+	total_stop();
+	s.total_at = 0;
+	s.total_sum = 0;
+	if (s.n && ui_library() && !total_slice()) s.total_timer = lv_timer_create(total_tick, TOTAL_MS, NULL);
 }
 
 static void refresh(void) {
@@ -285,6 +438,7 @@ static void refresh(void) {
 	s.n = ui_library() ? library_favourite_count(ui_library(), ui_userdata()) : 0;
 	vlist_set_count(s.list, s.n);
 	set_meta(tr("Long-press a track to add it here"));
+	total_start();
 }
 
 /* The playlist file whole, NUL-terminated (len bytes before the NUL); NULL with why when it
@@ -378,14 +532,23 @@ static void load_file(const lib_playlist_t *p, bool notify) {
 		   (long long)(now_ms() - t0));
 	if (missing && notify) ui_toast(trn("%zu track not found", "%zu tracks not found", (long)missing), missing);
 	set_meta(n ? tr("No tracks of this playlist are on the card") : tr("No tracks yet. Long-press a track or album to add it."));
+	total_start();
 }
 
-/* Edit's button: shown for a file playlist with tracks, reading Edit or Done. */
-static void sync_edit_button(void) {
-	bool on = !s.favourites && s.n > 0;
-	lv_obj_set_flag(s.edit, LV_OBJ_FLAG_HIDDEN, !on);
-	nav_header_set_right(s.header, on ? EDIT_W : 0); /* the centred title keeps clear of it */
-	lv_label_set_text(s.edit_label, s.editing ? tr("Done") : tr("Edit"));
+/* The bar's own controls, for a file playlist: Edit (Done while editing), when it has tracks, and at the edge More,
+ * which waits while the rows are being moved. Favourites has neither. */
+static void sync_bar(void) {
+	bool more = !s.favourites && s.file[0] && !s.editing, edit = !s.favourites && s.n > 0;
+	const char *text = s.editing ? tr("Done") : tr("Edit");
+	lv_point_t sz;
+	lv_text_get_size(&sz, text, type_label, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	int32_t edit_w = LV_MAX(sz.x + 2 * EDIT_PAD, KIT_BAR_TARGET), more_w = more ? KIT_BAR_PAIR : 0;
+	kit_label_set(s.edit_label, text);
+	lv_obj_set_width(s.edit, edit_w);
+	lv_obj_set_x(s.edit, 480 - more_w - edit_w);
+	lv_obj_set_flag(s.edit, LV_OBJ_FLAG_HIDDEN, !edit);
+	lv_obj_set_flag(s.more, LV_OBJ_FLAG_HIDDEN, !more);
+	nav_header_set_right(s.header, more_w + (edit ? edit_w : 0)); /* the centred title keeps clear of them */
 	vlist_set_fastscroll_clear(s.list, s.editing); /* Edit's handles keep out of the bar's column */
 }
 
@@ -398,11 +561,12 @@ static void reload(void) {
 	s.n = 0;
 	if (ui_library() && library_playlist(ui_library(), s.id, &p)) load_file(&p, false);
 	else set_meta(tr("This playlist is gone"));
+	if (!s.n) s.editing = false; /* the last one was removed: nothing to edit */
 	pick_covers();
-	bind_art();
 	vlist_set_count(s.list, s.n);
 	vlist_scroll_to(s.list, y);
-	sync_edit_button();
+	sync_bar();
+	refresh_bg(); /* and the mosaic: its covers may be others now */
 }
 
 /* Saves p to its file and records the row (the library's -1, pending, is not an error). */
@@ -423,27 +587,6 @@ static bool save_file(plfile_t *p) {
 	}
 	if (library_playlist_saved(lib, s.file) == 0) fprintf(stderr, "playlist row not saved: %s\n", s.file);
 	return true;
-}
-
-/* "Remove from playlist": the entry of the pressed row, by position (the k-th copy of its path among the shown
- * rows is the k-th copy in the file, since a path is on the card or not whatever its place), saved at once. */
-static void remove_entry(void) {
-	size_t i = s.sheet_pos;
-	if (s.favourites || s.editing || i >= s.n || !ui_library()) return;
-	plfile_t p;
-	bool ok = plfile_load(s.file, library_root(ui_library()), &p) == PL_OK;
-	size_t k = 0, at = (size_t)-1;
-	for (size_t j = 0; j < i; j++)
-		if (strcmp(s.paths[j], s.paths[i]) == 0) k++;
-	for (size_t j = 0; ok && j < p.n; j++)
-		if (strcmp(p.entries[j], s.paths[i]) == 0 && k-- == 0) {
-			at = j;
-			break;
-		}
-	if (!ok) ui_toast(tr("Could not save the playlist"));
-	else if (at != (size_t)-1 && plfile_remove_at(&p, at)) save_file(&p);
-	plfile_free(&p);
-	reload(); /* also when the file changed under the page: it shows what is there now */
 }
 
 /* p's entries in the order the page showed them, the others where they are (Ruling P1, spec section 2): each shown
@@ -493,6 +636,38 @@ static bool order_like_shown(plfile_t *p) {
 	return ok;
 }
 
+/* Takes the entry of row i out of the file, saved at once: the k-th copy of its path among the shown rows is the k-th
+ * copy in the file, since a path is on the card or not whatever its place. In Edit the moves made so far are saved with
+ * it, for the page to read the file again. */
+static void remove_at(size_t i) {
+	if (s.favourites || s.lifting || i >= s.n || !ui_library()) return;
+	plfile_t p;
+	bool ok = plfile_load(s.file, library_root(ui_library()), &p) == PL_OK && (!s.dirty || order_like_shown(&p));
+	size_t k = 0, at = (size_t)-1;
+	for (size_t j = 0; j < i; j++)
+		if (strcmp(s.paths[j], s.paths[i]) == 0) k++;
+	for (size_t j = 0; ok && j < p.n; j++)
+		if (strcmp(p.entries[j], s.paths[i]) == 0 && k-- == 0) {
+			at = j;
+			break;
+		}
+	if (!ok) ui_toast(tr("Could not save the playlist"));
+	else if ((at != (size_t)-1 && plfile_remove_at(&p, at)) || s.dirty) ok = save_file(&p); /* which says so itself */
+	plfile_free(&p);
+	if (!ok && s.dirty) return; /* the moves are not in the file: they stay on the page, for Done to save */
+	s.dirty = false;
+	reload(); /* also when the file changed under the page: it shows what is there now */
+}
+
+/* "Remove from playlist" on the hold's sheet: the entry of the pressed row, by position. */
+static void remove_entry(void) {
+	if (!s.editing) remove_at(s.sheet_pos);
+}
+
+static void on_remove(lv_event_t *e) {
+	if (s.editing) remove_at(vlist_index_of(lv_obj_get_parent(lv_event_get_current_target_obj(e))));
+}
+
 /* Puts the lifted row down: moved to its slot when `move`, else back where it was. */
 static void drop(bool move) {
 	if (!s.lifting) return;
@@ -515,9 +690,9 @@ static void drop(bool move) {
 static void follow(void) {
 	int32_t fy = s.finger_y - s.grab;
 	if (fy < LIST_TOP) fy = LIST_TOP;
-	if (fy > H - KIT_ROW_H) fy = H - KIT_ROW_H;
+	if (fy > kit_content_bottom() - KIT_ROW_H) fy = kit_content_bottom() - KIT_ROW_H; /* not under the mini player */
 	lv_obj_set_y(s.flt, fy - KIT_STATUS_H);
-	size_t slot = np_drop_slot(fy + KIT_ROW_H / 2 - LIST_TOP + vlist_scroll_y(s.list) - MOSAIC_LINED_H, KIT_ROW_H, s.n);
+	size_t slot = np_drop_slot(fy + KIT_ROW_H / 2 - LIST_TOP + vlist_scroll_y(s.list) - PAGEHDR_H, KIT_ROW_H, s.n);
 	if (slot != s.slot) {
 		s.slot = slot;
 		vlist_rebind(s.list);
@@ -533,7 +708,7 @@ static void drag_tick(lv_timer_t *t) {
 	lv_point_t pt;
 	lv_indev_get_point(s.drag_indev, &pt);
 	s.finger_y = pt.y;
-	int32_t d = np_autoscroll(s.finger_y, LIST_TOP, H);
+	int32_t d = np_autoscroll(s.finger_y, LIST_TOP, kit_content_bottom());
 	if (d) vlist_scroll_to(s.list, vlist_scroll_y(s.list) + d); /* bounded by the list's ends */
 	follow();
 }
@@ -548,9 +723,10 @@ static void on_handle_press(lv_event_t *e) {
 	s.lifting = true;
 	s.from = s.slot = pos;
 	s.finger_y = pt.y;
-	s.grab = pt.y - (LIST_TOP + MOSAIC_LINED_H + (int32_t)pos * KIT_ROW_H - vlist_scroll_y(s.list));
+	s.grab = pt.y - (LIST_TOP + PAGEHDR_H + (int32_t)pos * KIT_ROW_H - vlist_scroll_y(s.list));
 	lv_obj_remove_flag(vlist_scroller(s.list), LV_OBJ_FLAG_SCROLLABLE); /* the finger moves the row, not the list */
 	lv_obj_set_width(s.flt, s.row_w); /* its grip where the row's handle was */
+	fit_text(s.flt, s.row_w);
 	bind_entry(s.flt, pos);
 	lv_obj_remove_flag(s.flt, LV_OBJ_FLAG_HIDDEN);
 	vlist_rebind(s.list); /* the lifted row leaves its gap */
@@ -589,14 +765,64 @@ static void on_edit(lv_event_t *e) {
 	} else {
 		reload(); /* what the file holds now, the gained entries too */
 	}
-	sync_edit_button();
+	sync_bar();
 	vlist_rebind(s.list);
+}
+
+/* ---- More: the playlist's own sheet, as Playlists' hold on it --------------------------- */
+
+static void on_delete_chosen(void *ud, int choice) {
+	(void)ud;
+	if (choice != 0 || !ui_library() || s.favourites) return;
+	if (plfile_delete(s.file) != PL_OK) {
+		ui_toast(tr("Could not delete the playlist"));
+		return;
+	}
+	library_playlist_removed(ui_library(), s.id);
+	if (nav_current() == &s.scr) nav_back();
+}
+
+enum { MORE_NEXT, MORE_QUEUE, MORE_RENAME, MORE_DELETE, MORE_CANCEL, MORE_N };
+
+static void on_more_chosen(void *ud, int choice) {
+	(void)ud;
+	const ui_actions_t *act = ui_actions();
+	if (choice == MORE_NEXT || choice == MORE_QUEUE) {
+		if (!s.n) ui_toast(tr("Nothing to play here"));
+		else if (act && act->queue_add) act->queue_add((const char *const *)s.paths, s.n, choice == MORE_NEXT, s.name);
+	} else if (choice == MORE_RENAME) {
+		plname_open_rename(s.file, s.id);
+	} else if (choice == MORE_DELETE) {
+		char title[160];
+		snprintf(title, sizeof title, tr("Delete %s?"), s.name);
+		sheet_row_t rows[] = {{.kind = SHEET_ROW_ACTION, .text = tr("Delete"), .red = true}, {.kind = SHEET_ROW_ACTION, .text = tr("Cancel")}};
+		sheet_open_rows(title, rows, 2, on_delete_chosen, NULL);
+	}
+}
+
+static void on_more(lv_event_t *e) {
+	(void)e;
+	sheet_row_t rows[MORE_N] = {
+		[MORE_NEXT] = {.kind = SHEET_ROW_ACTION, .text = tr("Play next")},
+		[MORE_QUEUE] = {.kind = SHEET_ROW_ACTION, .text = tr("Add to queue")},
+		[MORE_RENAME] = {.kind = SHEET_ROW_ACTION, .text = tr("Rename\xe2\x80\xa6")},
+		[MORE_DELETE] = {.kind = SHEET_ROW_ACTION, .text = tr("Delete"), .red = true},
+		[MORE_CANCEL] = {.kind = SHEET_ROW_ACTION, .text = tr("Cancel")},
+	};
+	sheet_open_rows(s.name, rows, MORE_N, on_more_chosen, NULL);
 }
 
 /* Another screen is shown instead (Back, a swipe, Home): unsaved moves are saved, and the entries let go (a long
  * playlist's are a megabyte or two, kept for days otherwise); the next show reads the file again. */
 static void hide(void) {
-	if (s.editing && !end_edit(true)) s.editing = s.dirty = false; /* the toast says so; the file is as it was */
+	bool moved = s.editing && s.dirty;
+	if (s.editing && !end_edit(true)) s.editing = s.dirty = moved = false; /* the toast says so; the file is as it was */
+	/* The next page was shown before this save (a slide does not show it again: .backdrop), and Playlists lists the last
+	 * changed first. */
+	const nav_screen_t *next = nav_current();
+	if (moved && next && next != &s.scr && next->library_changed) next->library_changed();
+	total_stop();
+	pagebg_view_hide(&s.bg);
 	m3u_free(s.paths, s.n);
 	s.paths = NULL;
 	s.n = 0;
@@ -614,6 +840,8 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	s.paths = NULL;
 	s.n = 0;
 	s.listed = 0;
+	total_stop();
+	s.total_ms = 0;
 	drop(false);
 	s.editing = s.dirty = false;
 	s.favourites = arg == 0;
@@ -622,12 +850,13 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	lib_playlist_t p;
 	if (s.favourites) {
 		snprintf(s.name, sizeof s.name, "%s", tr("Favourites"));
-		rows_header_title(s.header, s.name);
+		s.n_covers = 0;
+		set_name();
 		refresh();
 	} else {
 		bool found = ui_library() && library_playlist(ui_library(), (int64_t)arg, &p);
 		snprintf(s.name, sizeof s.name, "%s", found ? p.name : tr("Playlist"));
-		rows_header_title(s.header, s.name);
+		set_name();
 		rowcache_clear(s.cache);
 		if (found) {
 			snprintf(s.file, sizeof s.file, "%s", p.path);
@@ -637,18 +866,13 @@ static void show(intptr_t arg, int32_t scroll_y) {
 		pick_covers();
 		vlist_set_count(s.list, s.n);
 	}
-	mosaic_header_name(s.name_label, s.meta, s.name);
-	bind_art();
-	sync_edit_button();
+	sync_bar();
 	vlist_scroll_to(s.list, scroll_y);
+	refresh_bg(); /* and the mosaic */
 }
 
 static int32_t scroll_y(void) {
 	return vlist_scroll_y(s.list);
-}
-
-static bool visible(void) {
-	return !lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* A scan may add or remove favourites' files, and make a file entry's title known. */
@@ -658,8 +882,9 @@ static void library_changed(void) {
 		refresh();
 	} else {
 		pick_covers();
-		bind_art();
+		refresh_bg();
 		vlist_rebind(s.list);
+		total_start();
 	}
 }
 
@@ -683,13 +908,16 @@ static void now_playing_changed(void) {
 }
 
 static void art_ready(void) {
-	bind_art();
+	if (visible()) refresh_bg(); /* and the mosaic */
+	else bind_art();
 	rebind();
 }
 
-/* An appearance switch: the mosaic's outer corners were blended into the old page colour. */
+/* An appearance switch or a night tint: the backdrop is painted again, and the mosaic's outer corners were blended into
+ * the old colour. */
 static void appearance_changed(void) {
-	bind_art();
+	if (visible()) refresh_bg(); /* and the mosaic */
+	else bind_art();
 }
 
 static bool available(intptr_t arg, const char *state) {
@@ -702,18 +930,20 @@ void playlist_create(void) {
 	lv_obj_t *root = nav_make_root();
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .library_changed = library_changed,
 						   .now_playing_changed = now_playing_changed, .art_ready = art_ready, .available = available,
-						   .hide = hide, .owns_touch = owns_touch};
+						   .hide = hide, .owns_touch = owns_touch, .swipe_cancelled = swipe_cancelled, .backdrop = true};
 	s.header = nav_header(root, tr("Playlist"), true);
+	nav_header_set_large_title(s.header, true); /* the name beside the picture, until it has scrolled away */
 	s.cache = rowcache_create(sizeof(lib_track_t), 32, 4, fetch, NULL);
-	s.list = vlist_create(rows_body(root), KIT_ROW_H, MOSAIC_LINED_H, make_row, bind_row, NULL);
+	s.list = vlist_create(rows_body(root), KIT_ROW_H, PAGEHDR_H, make_row, bind_row, NULL);
 	vlist_set_fastscroll(s.list, NULL, NULL);
 	s.row_w = 480;
 	nav_header_track(s.header, vlist_scroller(s.list));
-	/* Edit / Done: accent text in the bar's right EDIT_W px, transparent until pressed. */
+	lv_obj_add_event_cb(vlist_scroller(s.list), on_scroll, LV_EVENT_SCROLL, NULL);
+	s.more = kit_icon_button_sized(s.header, ICON_DOTS_THREE, 480 - KIT_BAR_PAIR, (KIT_TOPBAR_H - KIT_BAR_PAIR) / 2, KIT_BAR_PAIR, on_more, NULL);
+	/* Edit / Done: accent text as tall as the bar, transparent until pressed; sync_bar sizes and places it. */
 	s.edit = lv_obj_create(s.header);
 	lv_obj_remove_style_all(s.edit);
-	lv_obj_set_size(s.edit, EDIT_W, KIT_TOPBAR_H);
-	lv_obj_set_pos(s.edit, 480 - EDIT_W, 0);
+	lv_obj_set_size(s.edit, KIT_BAR_TARGET, KIT_TOPBAR_H);
 	lv_obj_set_style_radius(s.edit, KIT_R_BUTTON, 0);
 	style_apply(s.edit, PROP_BG, ROLE_SURFACE, LV_STATE_PRESSED);
 	lv_obj_remove_flag(s.edit, LV_OBJ_FLAG_SCROLLABLE);
@@ -732,17 +962,19 @@ void playlist_create(void) {
 	lv_label_set_text(grip, ICON_LIST);
 	lv_obj_align(grip, LV_ALIGN_RIGHT_MID, -(HANDLE_W - lv_font_get_line_height(&icons_r28)) / 2, 0);
 	style_bg(s.flt, ROLE_PRESSED);
+	rows_art_set_bg(lv_obj_get_child(s.flt, 0), ROLE_PRESSED); /* its cover's corners round into the lifted row */
+	lv_obj_add_event_cb(s.flt, on_row_size, LV_EVENT_SIZE_CHANGED, NULL);
 	lv_obj_remove_flag(s.flt, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_flag(s.flt, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_t *h = vlist_header(s.list);
-	s.mosaic = mosaic_create(h);
+	s.mosaic = mosaic_create_shown(h, PAGEHDR_ART_THUMB, PAGEHDR_ART);
 	lv_obj_set_pos(s.mosaic, KIT_MARGIN, MOSAIC_TOP);
-	s.name_label = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
-	/* The line is one of the counts or of the notes ("No tracks of this playlist are on the card"): up to three lines. */
-	s.meta = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 3);
-	s.play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, MOSAIC_LINED_BUTTONS_Y, MOSAIC_BUTTON_W, on_play, NULL);
-	s.shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, MOSAIC_LINED_BUTTONS_Y, MOSAIC_BUTTON_W, on_shuffle, NULL);
-	kit_hairline(h, KIT_MARGIN, MOSAIC_LINED_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+	s.name_label = mosaic_page_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
+	s.meta = mosaic_page_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1); /* set_name sizes it */
+	s.play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_play, NULL);
+	s.shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_shuffle, NULL);
+	s.line = kit_hairline(h, KIT_MARGIN, PAGEHDR_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+	pagebg_view_create(&s.bg, root); /* behind the bar and the list */
 	style_listen(appearance_changed);
 	nav_register(SCR_PLAYLIST, &s.scr);
 }

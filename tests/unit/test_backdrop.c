@@ -1063,6 +1063,18 @@ static void test_pagebg_build(void) {
 			CHECK(v.mean == (mean | 0x010101));
 			CHECK(pagebg_view_behind(&v) == (r ? 0 : v.mean));
 		}
+	/* Playlists inherit the current look until changed, then can differ on both axes. */
+	CHECK(pagebg_view_bind_playlist(&v, "abc", dominant, 418, 0));
+	CHECK(v.reach == PAGEBG_REACH_HEADER && memcmp(v.px, want, sizeof want) == 0);
+	prefs_set("ui.playlists", "plain");
+	CHECK(!pagebg_view_bind_playlist(&v, "abc", dominant, 418, 0));
+	CHECK(pagebg_view_bind(&v, "abc", dominant, 418, 0));
+	prefs_set("ui.pages", "plain");
+	prefs_set("ui.playlists", "gradient");
+	prefs_set("ui.playlists_reach", "page");
+	CHECK(pagebg_view_bind_playlist(&v, "abc", dominant, 418, 0));
+	CHECK(v.reach == PAGEBG_REACH_PAGE && pagebg_view_behind(&v));
+	CHECK(!pagebg_view_bind(&v, "abc", dominant, 418, 0));
 	prefs_set("ui.pages", "blur");
 	prefs_set("ui.pages_reach", "page");
 	CHECK(pagebg_view_bind(&v, "abc", dominant, 418, 0));

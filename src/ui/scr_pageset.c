@@ -33,6 +33,9 @@
 
 static struct {
 	nav_screen_t scr;
+	bool playlist;
+	lv_obj_t *header, *title, *album_only[5];
+	lv_obj_t *col; /* the scrolling column */
 	lv_obj_t *look[NP_BG_COUNT], *reach[PAGEBG_REACH_COUNT], *layout[ALBUM_LAYOUTS]; /* each row's tick */
 	lv_obj_t *zoom_sw; /* nav.hero_morph: cover zoom transitions on open, Back, and swipe back */
 } s;
@@ -47,8 +50,10 @@ static bool zoom_on(void) {
 }
 
 static void refresh(void) {
-	for (int i = 0; i < NP_BG_COUNT; i++) set_shown(s.look[i], i == (int)pagebg_bg());
-	for (int i = 0; i < PAGEBG_REACH_COUNT; i++) set_shown(s.reach[i], i == (int)pagebg_reach());
+	np_bg_t bg = s.playlist ? pagebg_playlist_bg() : pagebg_bg();
+	pagebg_reach_t reach = s.playlist ? pagebg_playlist_reach() : pagebg_reach();
+	for (int i = 0; i < NP_BG_COUNT; i++) set_shown(s.look[i], i == (int)bg);
+	for (int i = 0; i < PAGEBG_REACH_COUNT; i++) set_shown(s.reach[i], i == (int)reach);
 	for (int i = 0; i < ALBUM_LAYOUTS; i++) set_shown(s.layout[i], i == (int)album_page_layout());
 	if (s.zoom_sw) lv_obj_set_state(s.zoom_sw, LV_STATE_CHECKED, zoom_on());
 }
@@ -64,21 +69,28 @@ static void on_zoom(lv_event_t *e) {
 static void on_row(lv_event_t *e) {
 	int tag = (int)(intptr_t)lv_event_get_user_data(e);
 	if (tag >= LAYOUT0) prefs_set("ui.album_layout", album_layout_name((album_layout_t)(tag - LAYOUT0)));
-	else if (tag >= REACH0) prefs_set("ui.pages_reach", pagebg_reach_name((pagebg_reach_t)(tag - REACH0)));
-	else prefs_set("ui.pages", np_bg_name((np_bg_t)tag));
-	album_page_bg_changed();
-	artist_page_bg_changed();
+	else if (tag >= REACH0) prefs_set(s.playlist ? "ui.playlists_reach" : "ui.pages_reach", pagebg_reach_name((pagebg_reach_t)(tag - REACH0)));
+	else prefs_set(s.playlist ? "ui.playlists" : "ui.pages", np_bg_name((np_bg_t)tag));
+	if (!s.playlist) {
+		album_page_bg_changed();
+		artist_page_bg_changed();
+	}
 	refresh();
 }
 
 static void show(intptr_t arg, int32_t scroll_y) {
-	(void)arg;
-	(void)scroll_y;
+	s.playlist = arg != 0;
+	const char *title = s.playlist ? tr("Playlists") : tr("Album pages");
+	nav_header_set_title(s.header, title);
+	kit_label_set(s.title, title);
+	for (size_t i = 0; i < sizeof s.album_only / sizeof s.album_only[0]; i++) set_shown(s.album_only[i], !s.playlist);
 	refresh();
+	lv_obj_update_layout(s.col);
+	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
 }
 
 static int32_t scroll_y(void) {
-	return 0;
+	return lv_obj_get_scroll_y(s.col);
 }
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
@@ -110,8 +122,9 @@ void pageset_page_create(void) {
 	lv_obj_t *root = nav_make_root();
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
-	lv_obj_t *header = nav_header(root, tr("Album pages"), true);
+	lv_obj_t *header = s.header = nav_header(root, tr("Album pages"), true);
 	lv_obj_t *col = lv_obj_create(root);
+	s.col = col;
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);
@@ -122,9 +135,11 @@ void pageset_page_create(void) {
 	lv_obj_set_scroll_dir(col, LV_DIR_VER);
 	nav_header_set_large_title(header, true);
 	nav_header_track(header, col);
-	kit_large_title(spacer(col, KIT_LARGE_TITLE_H), tr("Album pages"), 0);
+	s.title = kit_large_title(spacer(col, KIT_LARGE_TITLE_H), tr("Album pages"), 0);
 
 	lv_obj_t *card = section(col, tr("Layout"));
+	s.album_only[0] = lv_obj_get_child(col, -2);
+	s.album_only[1] = card;
 	for (int i = 0; i < ALBUM_LAYOUTS; i++)
 		s.layout[i] = make_row(card, tr(album_layout_label((album_layout_t)i)), LAYOUT0 + i, i == ALBUM_LAYOUTS - 1);
 	card = section(col, tr("Background"));
@@ -132,8 +147,10 @@ void pageset_page_create(void) {
 	card = section(col, tr("Reaches"));
 	for (int i = 0; i < PAGEBG_REACH_COUNT; i++)
 		s.reach[i] = make_row(card, tr(pagebg_reach_label((pagebg_reach_t)i)), REACH0 + i, i == PAGEBG_REACH_COUNT - 1);
-	spacer(col, GROUP_GAP);
+	s.album_only[2] = spacer(col, GROUP_GAP);
 	card = section(col, tr("Transitions"));
+	s.album_only[3] = lv_obj_get_child(col, -2);
+	s.album_only[4] = card;
 	lv_obj_t *r = kit_setting_row(card, tr("Zoom from cover"), true);
 	lv_obj_add_event_cb(r, on_zoom, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP);

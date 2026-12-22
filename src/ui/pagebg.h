@@ -29,6 +29,10 @@ const char *pagebg_reach_label(pagebg_reach_t r);  /* "Whole page", "Header": En
 np_bg_t pagebg_bg(void);                           /* prefs ui.pages */
 pagebg_reach_t pagebg_reach(void);                 /* prefs ui.pages_reach */
 
+/* Playlist settings inherit each album choice until explicitly picked. */
+np_bg_t pagebg_playlist_bg(void);
+pagebg_reach_t pagebg_playlist_reach(void);
+
 /* Pure. Paints PAGEBG_W x PAGEBG_H into dst for look bg at Now Playing's default settings (np_sets[i].def), from
  * thumb160 (160 x 160 RGB565, NULL when not loaded) or the cover's dominant colour, bg_rgb being the page colour
  * (ROLE_BG) of appearance a. Cover looks without thumb160 paint Cover colour's flat tint (np_page_tint) instead.
@@ -107,6 +111,7 @@ void pagebg_view_create(pagebg_view_t *v, lv_obj_t *root);
  * (P ms on press, S ms at show)" once a build is shown. True when the page has one (pagebg_will, and something could
  * be painted). False: a plain page, the image hidden and the status bar back to its colour. */
 bool pagebg_view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll);
+bool pagebg_view_bind_playlist(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll);
 bool pagebg_view_bind_poster(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int title_y,
 	int32_t scroll);
 /* The ink that reads over screen rows y0..y1 of a poster as it is scrolled now (was: the ink there so far, kept in a

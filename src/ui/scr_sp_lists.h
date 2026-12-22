@@ -8,7 +8,9 @@
 /* Builds and registers the three screens that show the services' lists (Spotify's, TIDAL's; the route's arg is the
  * service for the first two, the key names it for the third): SCR_SP_PLAYLISTS (rows with the cover, name
  * and "<n> songs · <owner>"; SP_ARG_MIXES + service: Made For You or Mixes & Radio in the same rows), SCR_SP_ALBUMS (the Albums grid) and SCR_SP_LIST (a track list under a Play and
- * Shuffle header; two copies, SCR_SP_LIST and SCR_SP_LIST2, so that a list opened from a list slides over it). Each shows "Loading..." until its list arrives and "Couldn't load. Tap to retry" if it fails. */
+ * Shuffle header; two copies, SCR_SP_LIST and SCR_SP_LIST2, so that a list opened from a list slides over it). Each shows a ring until its list arrives, a line when it is empty and "Couldn't load. Tap to retry" if it fails.
+ * SCR_SP_LIST has the album pages' backdrop from its header's cover (none for Liked Songs); an album's rows are numbered,
+ * the others' have their covers, and an artist's sections stand on bands. */
 #define SP_ARG_MIXES SVC_COUNT
 #define SP_ARG_ARTISTS (3 * SVC_COUNT)
 #define SP_ARG_RECENT (2 * SVC_COUNT) /* Spotify only, each row carries a complete list key */

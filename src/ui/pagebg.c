@@ -49,6 +49,14 @@ const char *pagebg_reach_label(pagebg_reach_t r) {
 	return r == PAGEBG_REACH_HEADER ? TR_MARK("Header") : TR_MARK("Whole page");
 }
 
+np_bg_t pagebg_playlist_bg(void) {
+	return pagebg_bg_parse(prefs_get("ui.playlists", np_bg_name(pagebg_bg())));
+}
+
+pagebg_reach_t pagebg_playlist_reach(void) {
+	return pagebg_reach_parse(prefs_get("ui.playlists_reach", pagebg_reach_name(pagebg_reach())));
+}
+
 np_bg_t pagebg_bg(void) {
 	return pagebg_bg_parse(prefs_get("ui.pages", "gradient"));
 }
@@ -309,12 +317,12 @@ static pagebg_thumb_t thumb_get(const char *key, int size, uint16_t *px, bool no
 
 pagebg_thumb_t (*pagebg_thumb_fn)(const char *key, int size, uint16_t *px, bool now) = thumb_get;
 
-static void params_now(params_t *p, const char *key, uint32_t dominant, int fade_y, int poster) {
+static void params_now(params_t *p, bool playlist, const char *key, uint32_t dominant, int fade_y, int poster) {
 	memset(p, 0, sizeof *p);
 	snprintf(p->key, sizeof p->key, "%s", key);
 	p->dominant = dominant;
-	p->bg = pagebg_bg();
-	p->reach = pagebg_reach();
+	p->bg = playlist ? pagebg_playlist_bg() : pagebg_bg();
+	p->reach = playlist ? pagebg_playlist_reach() : pagebg_reach();
 	p->poster = poster;
 	if (poster) {
 		p->reach = PAGEBG_REACH_HEADER;
@@ -569,9 +577,12 @@ bool pagebg_cover_look(void) {
 	return cover_look(pagebg_bg());
 }
 
-bool pagebg_will(const char *cover_key, uint32_t dominant) {
-	np_bg_t bg = pagebg_bg();
+static bool will_paint(np_bg_t bg, const char *cover_key, uint32_t dominant) {
 	return bg != NP_BG_PLAIN && (dominant != 0 || (cover_look(bg) && cover_key && cover_key[0]));
+}
+
+bool pagebg_will(const char *cover_key, uint32_t dominant) {
+	return will_paint(pagebg_bg(), cover_key, dominant);
 }
 
 static bool held(const slot_t *s, const pagebg_view_t *except) {
@@ -682,7 +693,7 @@ static void prepare(const char *cover_key, uint32_t dominant, int fade_y, int po
 	if (!cover_key || !cover_key[0] || strlen(cover_key) >= sizeof prep->p.key) return;
 	if (!poster && !cover_look(pagebg_bg())) return;
 	params_t p;
-	params_now(&p, cover_key, dominant, fade_y, poster);
+	params_now(&p, false, cover_key, dominant, fade_y, poster);
 	prep_indev = lv_indev_active();
 	if (prep_indev) {
 		if (prep) queue_check(); /* an earlier press's, not taken */
@@ -853,20 +864,20 @@ static void view_drop(pagebg_view_t *v, bool bars) {
 	if (was) minibar_set_page_behind(NULL);
 }
 
-static bool view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll, int poster) {
+static bool view_bind(pagebg_view_t *v, bool playlist, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll, int poster) {
 	/* A key too long to keep would never match the one kept: none (a thumbnail's key is 16 characters). */
 	if (!cover_key || strlen(cover_key) >= sizeof slots[0].p.key) cover_key = "";
 	v->fade_y = fade_y;
 	v->scroll = scroll;
 	if (!cover_key[0]) poster = 0;
-	v->reach = poster ? PAGEBG_REACH_HEADER : pagebg_reach();
-	v->will = poster || pagebg_will(cover_key, dominant);
+	params_t p;
+	params_now(&p, playlist, cover_key, dominant, fade_y, poster);
+	v->reach = p.reach;
+	v->will = poster || will_paint(p.bg, cover_key, dominant);
 	if (!v->will) {
 		view_drop(v, true);
 		return false;
 	}
-	params_t p;
-	params_now(&p, cover_key, dominant, fade_y, poster);
 	prep_wait.on = false; /* a tap shorter than the wait: the page builds all of it now */
 	slot_t *s = find(&p);
 	if (!s) {
@@ -907,12 +918,16 @@ static bool view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant
 }
 
 bool pagebg_view_bind(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll) {
-	return view_bind(v, cover_key, dominant, fade_y, scroll, 0);
+	return view_bind(v, false, cover_key, dominant, fade_y, scroll, 0);
+}
+
+bool pagebg_view_bind_playlist(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int32_t scroll) {
+	return view_bind(v, true, cover_key, dominant, fade_y, scroll, 0);
 }
 
 bool pagebg_view_bind_poster(pagebg_view_t *v, const char *cover_key, uint32_t dominant, int fade_y, int title_y,
 	int32_t scroll) {
-	return view_bind(v, cover_key, dominant, fade_y, scroll, title_y);
+	return view_bind(v, false, cover_key, dominant, fade_y, scroll, title_y);
 }
 
 void pagebg_view_scroll(pagebg_view_t *v, int32_t scroll) {
