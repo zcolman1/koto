@@ -104,8 +104,6 @@ typedef struct {
 	bool clear;       /* no shade behind the sheet: what is under it shows as it is (a live preview) */
 	bool settle;      /* changed hears the value only once the finger lets go (a drag, a held - or +, a tap) and at
 	                   * Reset, not at every step: for a change that takes a while to show */
-	bool dock;        /* a swipe down docks it to its title band (the value shown there) and the rest of the screen
-	                   * shows; a tap on it or a drag up brings it back, a swipe down from there closes it */
 	void (*closed)(void); /* called once when the sheet goes, whichever way (NULL: none) */
 } sheet_value_opts_t;
 void sheet_open_value_ex(const char *title, int lo, int hi, int value, int zero, const sheet_value_opts_t *o,

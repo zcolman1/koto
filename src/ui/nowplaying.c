@@ -140,7 +140,19 @@ static bool lyrics_chosen;
 static struct {
 	lv_obj_t *layer, *page; /* the page is Now Playing; the Queue sheet rises over it */
 	bool open, ready;
-	bool peek;    /* shown in place, not open: Settings' live preview under a sheet (nowplaying_peek) */
+	/* Customise (nowplaying_edit): its box over the page, and the box in it that fades with the page's header; NULL
+	 * without it. editing until the layer begins to close, edit until it is out of sight. */
+	lv_obj_t *edit, *edit_head;
+	bool editing;
+	void (*edit_closed)(void);
+	/* The look painted while look_on (else the saved one), and its paint, one a frame at the most. */
+	np_look_t look, drawn; /* drawn: what the page's paint was made with, while editing */
+	bool look_on, want_draft;
+	bool draft;    /* the paint under way is a quick one */
+	bool rough, bg_rough; /* something shown is a draft; the background is */
+	lv_timer_t *preview;
+	backdrop_refl_t refl_keep;	 /* the reflection's layers of cover_gen's cover, for the drafts */
+	uint32_t refl_gen, cover_gen; /* cover_gen: a new one with each change to cover_show's picture (or its tint) */
 	bool blocked; /* the USB DAC mode is on: no pull-up from the mini player */
 	bool keyboard; /* an on-screen keyboard is up where the bar would be: no pull-up either */
 
@@ -291,6 +303,7 @@ static void settle_cancel(void);
 static void settle_kick(void);
 static void on_settle_tick(lv_timer_t *t);
 static void on_want_late(lv_timer_t *t);
+static void on_preview(lv_timer_t *t);
 static uint16_t behind_cover(int x, int y, void *ud);
 
 #define WANT_MS 2500 /* a skip that brought no other track by then (refused, or a stream's that will not come) */
@@ -790,6 +803,11 @@ static bool lyrics_allowed(void) {
 	return np.loaded && !np.book && !ui_is_stream(np.path) && !ui_is_station(np.path);
 }
 
+/* The lyrics take the page. Not while it is customised: the cover and its reflection show then. */
+static bool lyrics_on(void) {
+	return lyrics_chosen && lyrics_allowed() && !np.edit;
+}
+
 /* The layer is drawn: open, or during a pull-up from the mini player (shown at its start, open only at the
  * release) or a slide down. A track change then is the lyrics' to follow, as it is when open. */
 static bool layer_shown(void) {
@@ -883,7 +901,7 @@ static void title_roll(bool restart) {
 /* The view while chosen and on screen (the layer shown, the screen lit, the cover not on its way to or from the mini
  * player); the button on the cover while the track has lyrics, and the one over them, which takes them off. */
 static void paint_lyrics(void) {
-	bool on = lyrics_chosen && lyrics_allowed();
+	bool on = lyrics_on();
 	if (on) lyrics_feed(); /* the line right at once (a reopen, a wake) */
 	bool shown = on && !np.dark && layer_shown() && !np.morphing;
 	lyrics_layout(on && !np.morphing);
@@ -897,7 +915,7 @@ static void paint_lyrics(void) {
 		lyricsview_fade(np.lyrics, NULL);
 	}
 	lv_obj_set_flag(np.lyr_off, LV_OBJ_FLAG_HIDDEN, !(np.lyr_page && lyrics_button_pref()));
-	bool glyph = !on && lyrics_allowed() && lyrics_button_pref() && np.lyr_has && strcmp(np.lyr_path, np.path) == 0;
+	bool glyph = !on && !np.edit && lyrics_allowed() && lyrics_button_pref() && np.lyr_has && strcmp(np.lyr_path, np.path) == 0;
 	if (glyph) lv_obj_remove_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(np.lyr_btn, LV_OBJ_FLAG_HIDDEN);
 	refl_visible(); /* not under the lyrics */
@@ -1152,6 +1170,8 @@ void nowplaying_create(lv_obj_t *parent) {
 	lv_timer_pause(np.want_timer);
 	np.settle_timer = lv_timer_create(on_settle_tick, 12, NULL);
 	lv_timer_pause(np.settle_timer);
+	np.preview = lv_timer_create(on_preview, LV_DEF_REFR_PERIOD, NULL);
+	lv_timer_pause(np.preview);
 	/* Single cover shown while opening/closing: grows from the mini player's 56 px thumbnail to COVER. */
 	np.morph_box = box(np.page, MINI_COVER_X, MINI_COVER_Y, MINI_COVER, MINI_COVER);
 	lv_obj_set_style_radius(np.morph_box, KIT_R_COVER_S, 0);
@@ -1426,8 +1446,14 @@ static void paint_controls(void) {
 	sheetpage_now(np.title_text, np.episode ? np.source : lv_label_get_text(np.artist), np.cover_key, np.playing);
 }
 
+/* The look to paint: Customise's while it shows one, else the saved one. */
+static void look_now(np_look_t *l) {
+	if (np.look_on) *l = np.look;
+	else np_look_read(l);
+}
+
 static np_bg_t bg_style(void) {
-	return np_bg_parse(prefs_get("ui.np", NULL));
+	return np.look_on ? np.look.bg : np_bg_parse(prefs_get("ui.np", NULL));
 }
 
 /* Applies np.corner_radius to the split background: when r > 0 and grad_ok, grad_cap_clip clips a 2*r rounded
@@ -1466,10 +1492,6 @@ static void show_background(bool on) {
 	queue_page_art_ready(); /* its covers' corners are over it */
 }
 
-static bool pref_on(const char *key) {
-	return strcmp(prefs_get(key, "0"), "1") == 0;
-}
-
 /* The styles made from the cover itself: the blur, the duotone and the mesh. */
 static bool cover_style(np_bg_t s) {
 	return s == NP_BG_BLUR || s == NP_BG_DUOTONE || s == NP_BG_MESH;
@@ -1482,7 +1504,7 @@ static void paint_blur(void) {
 	static bool logged[NP_BG_COUNT];
 	appearance_t a = style_appearance();
 	np_look_t look;
-	np_look_read(&look);
+	look_now(&look);
 	np_bg_t s = look.bg;
 	backdrop_tune_t tune;
 	backdrop_kind_t kind;
@@ -1494,8 +1516,16 @@ static void paint_blur(void) {
 	/* From the cover's 160 px thumbnail when it is at hand, as the pages' backdrop: both are shrunk to the same small
 	 * image first, and the 400 px one has six times the pixels to read for it. */
 	const uint16_t *thumb = thumbs_cached(np.cover_key, 160);
-	backdrop_page_kind(thumb ? thumb : np.cover_px, thumb ? 160 : COVER, np.grad_px, H, np_player_keep(strength, a),
-		lv_color_to_u16(lv_color_hex(style_rgb(ROLE_BG))), lo, hi, kind, &tune);
+	const uint16_t *src = thumb ? thumb : np.cover_px, toward = lv_color_to_u16(lv_color_hex(style_rgb(ROLE_BG)));
+	const int size = thumb ? 160 : COVER, keep = np_player_keep(strength, a);
+	if (np.draft) {
+		uint32_t scale[3];
+		nighttint_scales(scale);
+		backdrop_page_draft(src, size, np.grad_px, H, keep, toward, lo, hi, kind, &tune, scale);
+		show_background(true);
+		return;
+	}
+	backdrop_page_kind(src, size, np.grad_px, H, keep, toward, lo, hi, kind, &tune);
 	nighttint_buf(np.grad_px, W, W, H);
 	if (!logged[s]) printf("nowplaying: %s background in %u ms\n", np_bg_name(s), (unsigned)lv_tick_elaps(t0));
 	logged[s] = true;
@@ -1509,7 +1539,7 @@ static void paint_blur_if_wanted(void) {
 
 /* The reflection shown while it holds the cover's and the lyrics are not over the cover. */
 static void refl_visible(void) {
-	show_image(np.refl_img, &np.refl_dsc, !np.morphing && np.refl_ok && !(lyrics_chosen && lyrics_allowed()));
+	show_image(np.refl_img, &np.refl_dsc, !np.morphing && np.refl_ok && !lyrics_on());
 }
 
 /* The reflection (np.reflection), once the background is painted and before the cover's corners are rounded: the
@@ -1517,7 +1547,9 @@ static void refl_visible(void) {
  * already and the blend is linear, so the strip is not tinted again. Its buffer is freed
  * while it is off or there is no cover. */
 static void paint_reflection(void) {
-	bool want = pref_on("np.reflection") && np.cover_ok;
+	np_look_t look;
+	look_now(&look);
+	bool want = look.reflection && np.cover_ok;
 	np.refl_ok = false;
 	np.refl_due = want && np.deferring;
 	if (np.refl_due) { /* not in the opening's first frame: once it rests (opened) */
@@ -1533,8 +1565,6 @@ static void paint_reflection(void) {
 	}
 	static bool logged[2];
 	uint32_t t0 = lv_tick_get();
-	np_look_t look;
-	np_look_read(&look);
 	const int sx = look.floor ? 0 : REFL_X, sy = look.floor ? FLOOR_Y : REFL_Y, sw = look.floor ? W : REFL_W, sh = H - sy;
 	init_dsc(&np.refl_dsc, np.refl_px, sw, sh);
 	lv_obj_set_pos(np.refl_img, sx, sy);
@@ -1546,6 +1576,17 @@ static void paint_reflection(void) {
 			for (int x = 0; x < sw; x++) d[x] = bg;
 	}
 	int rows = (sh * look.reach + 50) / 100, peak = look.strength * 256 / 100;
+	if (np.draft) {
+		if (np.refl_gen != np.cover_gen || np.refl_keep.floor != look.floor || !np.refl_keep.pl) {
+			backdrop_refl_end(&np.refl_keep);
+			backdrop_refl_keep(&np.refl_keep, look.floor, np.cover_show, COVER, KIT_R_COVER_L, sw, sh);
+			np.refl_gen = np.cover_gen;
+		}
+		backdrop_refl_draft(&np.refl_keep, np.refl_px, rows, peak, look.fade);
+		np.refl_ok = true;
+		refl_visible();
+		return;
+	}
 	if (look.floor) backdrop_reflect_floor(np.cover_show, COVER, KIT_R_COVER_L, np.refl_px, sw, sh, rows, peak, look.fade);
 	else backdrop_reflect(np.cover_show, COVER, KIT_R_COVER_L, np.refl_px, rows, peak, look.fade);
 	if (!logged[look.floor]) printf("nowplaying: %s reflection in %u ms\n", look.floor ? "floor" : "plain", (unsigned)lv_tick_elaps(t0));
@@ -1567,7 +1608,7 @@ static void paint_background(uint32_t dominant) {
 	uint32_t tint = np_player_tint(dominant, style_appearance());
 	if (s == NP_BG_GRADIENT) {
 		np_look_t look;
-		np_look_read(&look);
+		look_now(&look);
 		int length = np_look_value(&look, NP_SET_GRAD_LENGTH);
 		uint32_t bg = style_rgb(ROLE_BG), top = np_rgb_mix(bg, tint, np_look_value(&look, NP_SET_GRAD_STRENGTH));
 		np_gradient(np.grad_px, W, H, top, bg, GRAD_TOP, length ? length : H);
@@ -1594,6 +1635,17 @@ static void round_cover(uint16_t *px) {
 static void tint_cover(void) {
 	memcpy(np.cover_show, np.cover_px, (size_t)COVER * COVER * 2);
 	nighttint_buf(np.cover_show, COVER, COVER, COVER);
+	np.cover_gen++;
+}
+
+/* A rounded cover's corners as tint_cover left them, for round_cover over another background. */
+static void square_cover(void) {
+	enum { R = KIT_R_COVER_L };
+	for (int c = 0; c < 4; c++) {
+		size_t at = (size_t)(c & 2 ? COVER - R : 0) * COVER + (c & 1 ? COVER - R : 0);
+		for (int y = 0; y < R; y++) memcpy(np.cover_show + at + (size_t)y * COVER, np.cover_px + at + (size_t)y * COVER, R * sizeof *np.cover_show);
+		nighttint_buf(np.cover_show + at, COVER, R, R);
+	}
 }
 
 /* The reflection that waited: from the cover tinted and not rounded yet, so that is made again, and rounded after. */
@@ -1650,7 +1702,15 @@ static void repaint(void) {
 	cover_finish();
 	np.repaint_due = false;
 	mips_free(); /* tinted as the cover was */
-	paint_background(np.dominant);
+	look_now(&np.drawn);
+	np.rough = np.bg_rough = false;
+	if (np.cover_ok && np.grad_px && np.dominant && cover_style(bg_style())) { /* the cover's covers the whole page */
+		np.painted = style_appearance();
+		np.painted_warmth = nighttint_warmth();
+		np.grad_ok = true;
+	} else {
+		paint_background(np.dominant);
+	}
 	if (np.cover_ok) {
 		paint_blur_if_wanted();
 		tint_cover();
@@ -1662,6 +1722,54 @@ static void repaint(void) {
 	}
 	np.lyr_fade = false;
 	paint_lyrics();
+}
+
+/* The look has changed under Customise: what it changes of the page, painted again; a draft while a slider moves, then the
+ * whole of it, over the draft's coarser background too. */
+static void paint_change(bool draft) {
+	static bool logged[2][2];
+	uint32_t t0 = lv_tick_get();
+	np_look_t now, was = np.drawn;
+	look_now(&now);
+	np_look_t bg = now; /* the look now, but with the background as painted: equal when only the reflection is new */
+	bg.bg = was.bg;
+	memcpy(bg.set, was.set, sizeof bg.set);
+	bool page = np.bg_rough || !np_look_equal(&bg, &now);
+	if (page && !draft) {
+		repaint();
+	} else {
+		cover_finish();
+		np.draft = draft;
+		if (page) {
+			if (np.cover_ok && np.grad_px && np.dominant && cover_style(now.bg)) paint_blur();
+			else paint_background(np.dominant);
+		}
+		if (np.cover_ok) square_cover();
+		paint_reflection();
+		if (np.cover_ok) {
+			round_cover(np.cover_show);
+			if (page) show_image(np.cover_img, &np.cover_dsc, true); /* its corners */
+		}
+		np.draft = false;
+		np.rough = draft;
+		np.bg_rough = draft && page;
+		np.drawn = now;
+	}
+	if (!logged[page][draft]) printf("nowplaying: %s %s in %u ms\n", page ? "page" : "reflection", draft ? "draft" : "paint", (unsigned)lv_tick_elaps(t0));
+	logged[page][draft] = true;
+}
+
+static void on_preview(lv_timer_t *t) {
+	lv_timer_pause(t);
+	if (layer_shown()) paint_change(np.want_draft);
+}
+
+void nowplaying_preview(const np_look_t *l, bool draft) {
+	if (!np.editing) return;
+	np.look = *l;
+	np.look_on = true;
+	np.want_draft = draft;
+	lv_timer_resume(np.preview); /* not reset: a run of changes must not put it off */
 }
 
 /* An appearance switch or a new night tint: the background is the new one's. An accent change also calls this:
@@ -1934,8 +2042,12 @@ static void settle_commit(void) {
 	np.lyr_fade = false;
 	mips_free();
 	if (np.cover_ok) {
-		if (st.cover_tinted) memcpy(np.cover_show, st.cover_tinted, (size_t)COVER * COVER * 2);
-		else tint_cover();
+		if (st.cover_tinted) {
+			memcpy(np.cover_show, st.cover_tinted, (size_t)COVER * COVER * 2);
+			np.cover_gen++;
+		} else {
+			tint_cover();
+		}
 		round_cover(np.cover_show);
 	}
 	show_radio_icon(np.live && !np.cover_key[0]);
@@ -1948,13 +2060,15 @@ static void settle_commit(void) {
 		np.refl_ok = true;
 		refl_visible();
 	} else {
-		if (!pref_on("np.reflection") || !np.cover_ok) {
+		if (!st.look.reflection || !np.cover_ok) {
 			free(np.refl_px);
 			np.refl_px = NULL;
 		}
 		np.refl_ok = false;
 		refl_visible();
 	}
+	np.drawn = st.look;
+	np.rough = np.bg_rough = false;
 	settle_reset();
 	coverslide_rest(false);
 	paint_lyrics();
@@ -1966,7 +2080,7 @@ static bool settle_step(bool moving) {
 	case ST_INIT: {
 		st.app = style_appearance();
 		st.warmth = nighttint_warmth();
-		np_look_read(&st.look);
+		look_now(&st.look);
 		st.cover_ok = false;
 		if (np.cover_key[0] && np.cover_px && np.cover_show) {
 			st.cover_ok = thumbs_copy(np.cover_key, COVER, np.cover_px);
@@ -2059,7 +2173,7 @@ static bool settle_step(bool moving) {
 		return true;
 	}
 	case ST_REFL_PREP: {
-		bool want = pref_on("np.reflection") && st.cover_ok;
+		bool want = st.look.reflection && st.cover_ok;
 		st.refl_ok = false;
 		if (!want) {
 			st.phase = ST_READY;
@@ -2242,7 +2356,7 @@ static void near_look(void) {
 
 /* The swipe locked. Over the lyrics there is no cover to go with it. */
 static void cover_begin(int dir) {
-	if (np.skip_still || (lyrics_chosen && lyrics_allowed())) {
+	if (np.skip_still || lyrics_on()) {
 		cover_finish();
 		return;
 	}
@@ -2336,6 +2450,7 @@ void nowplaying_update(const ui_np_t *n) {
 			paint_controls();
 		} else {
 			np.loaded = false;
+			npset_page_changed();
 		}
 		queue_page_current_changed(); /* no row plays now */
 		return;
@@ -2391,7 +2506,9 @@ void nowplaying_update(const ui_np_t *n) {
 	np.dop = n->dop;
 	snprintf(np.codec, sizeof np.codec, "%s", n->codec ? n->codec : "");
 	snprintf(np.badge, sizeof np.badge, "%s", n->badge ? n->badge : "");
+	bool first = !np.loaded;
 	np.loaded = true;
+	if (first) npset_page_changed(); /* its Customise row */
 	np.ended = false;
 	np.dirty = true; /* the format and duration may have come with this call */
 	bool shown = layer_shown(); /* (a pull-up's layer is bound at its start, and opens only at the release) */
@@ -2518,9 +2635,13 @@ const char *nowplaying_morph_label(np_morph_t m) {
 	return m >= 0 && m < NP_MORPH_COUNT ? labels[m] : labels[0];
 }
 
-static void set_header_opa(lv_opa_t hdr_opa) {
-	if (hdr_opa == np.header_opa) return;
-	np.header_opa = hdr_opa;
+/* The header's opacity as np.header_opa says; Customise's own is in its place. */
+static void apply_header_opa(void) {
+	lv_opa_t hdr_opa = np.header_opa;
+	if (np.edit) {
+		lv_obj_set_style_opa(np.edit_head, hdr_opa, 0);
+		hdr_opa = LV_OPA_TRANSP;
+	}
 	lv_obj_set_style_opa(np.down_icon, hdr_opa, 0);
 	lv_obj_set_style_opa(np.from_label, hdr_opa, 0);
 	lv_obj_set_style_opa(np.src_label, hdr_opa, 0);
@@ -2529,9 +2650,15 @@ static void set_header_opa(lv_opa_t hdr_opa) {
 	npbook_set_header_opa(hdr_opa);
 }
 
-static void set_body_opa(lv_opa_t opa) {
-	if (opa == np.body_opa) return;
-	np.body_opa = opa;
+static void set_header_opa(lv_opa_t hdr_opa) {
+	if (hdr_opa == np.header_opa) return;
+	np.header_opa = hdr_opa;
+	apply_header_opa();
+}
+
+/* The rest's as np.body_opa says; none of what is from the transport down while Customise's panel is in its place. */
+static void apply_body_opa(void) {
+	lv_opa_t opa = np.body_opa;
 	lv_obj_set_style_opa(np.title, opa, 0);
 	lv_obj_set_style_opa(np.artist, opa, 0);
 	lv_obj_set_style_opa(np.track, opa, 0);
@@ -2541,6 +2668,8 @@ static void set_body_opa(lv_opa_t opa) {
 	lv_obj_set_style_opa(np.elapsed, opa, 0);
 	lv_obj_set_style_opa(np.total, opa, 0);
 	lv_obj_set_style_opa(np.live_label, opa, 0);
+	if (np.edit) opa = LV_OPA_TRANSP;
+	npbook_set_rings_opa(np.edit ? LV_OPA_TRANSP : LV_OPA_COVER);
 	lv_obj_set_style_opa(np.shuffle_label, opa, 0);
 	lv_obj_set_style_opa(np.prev_label, opa, 0);
 	playicon_set_opa(&np.play_icon, opa);
@@ -2552,6 +2681,36 @@ static void set_body_opa(lv_opa_t opa) {
 	lv_obj_set_style_opa(np.upnext_text, opa, 0);
 	lv_obj_set_style_opa(np.upnext_icon, opa, 0);
 	lv_obj_set_style_opa(np.upnext_logo, opa, 0);
+}
+
+static void set_body_opa(lv_opa_t opa) {
+	if (opa == np.body_opa) return;
+	np.body_opa = opa;
+	apply_body_opa();
+}
+
+/* Customise is over, and out of sight: the page as it was. */
+static void edit_gone(void) {
+	if (!np.edit || np.editing) return;
+	lv_obj_delete(np.edit);
+	np.edit = np.edit_head = NULL;
+	apply_header_opa();
+	apply_body_opa();
+}
+
+/* The layer begins to close under Customise: its panel goes with it, and the page is the saved look's from here (a draft
+ * of it, which the slide does not wait long for; the next showing paints it whole). */
+static void edit_closing(void) {
+	if (!np.editing) return;
+	np.editing = false;
+	lv_timer_pause(np.preview);
+	np.look_on = false;
+	np_look_t saved;
+	np_look_read(&saved);
+	if (!np_look_equal(&saved, &np.drawn)) paint_change(true);
+	if (np.rough) np.repaint_due = true;
+	backdrop_refl_end(&np.refl_keep);
+	np.edit_closed();
 }
 
 /* 2x2 box downsample of an even-sized square RGB565 image (s -> s/2), rounded half up. */
@@ -3020,6 +3179,7 @@ static void slide_done(lv_anim_t *a) {
 	set_corner_radius(0);
 	set_header_opa(LV_OPA_COVER);
 	set_body_opa(LV_OPA_COVER);
+	edit_gone();
 	morph_end();
 	minibar_ride_end(false);
 	lv_timer_pause(np.lyr_settle);
@@ -3098,6 +3258,7 @@ static int32_t closed_at(void) {
 /* The layer shown and bound, placed at `at` on the axis np.side when opening from hidden (by slide, or by a finger). */
 static void show_layer(int32_t at) {
 	cover_finish();
+	edit_gone(); /* reopened during its close */
 	int32_t x0 = np.side ? at : 0, y0 = np.side ? 0 : at;
 	cache_morph_prefs();
 	kit_label_set(np.down_icon, nav_np_swipe() ? ICON_CARET_LEFT : ICON_CARET_DOWN); /* the way it closes */
@@ -3173,6 +3334,7 @@ static void note_left_on(void) {
 void nowplaying_close(void) {
 	if (!np.ready || !np.open) return;
 	cover_finish();
+	edit_closing();
 	note_left_on();
 	cache_morph_prefs();
 	minibar_uncover();
@@ -3188,6 +3350,7 @@ void nowplaying_close(void) {
 void nowplaying_close_now(void) {
 	if (!np.ready || !np.open) return;
 	cover_finish();
+	edit_closing();
 	note_left_on();
 	minibar_uncover();
 	np.open = false;
@@ -3199,23 +3362,25 @@ void nowplaying_close_now(void) {
 	slide_done(NULL);
 }
 
-bool nowplaying_peek(bool on) {
-	if (!np.ready) return false;
-	if (!on) {
-		if (!np.peek) return false;
-		np.peek = false;
-		if (np.open) return false; /* opened over it meanwhile: it is the open page's now */
-		stop_moving();
-		set_y(&np, H);
-		slide_done(NULL); /* as a close puts it away */
-		return true;
-	}
-	if (np.peek || np.open || !np.loaded || layer_shown()) return false;
-	np.side = false;
-	show_layer(0);
-	set_y(&np, 0);
-	np.peek = true;
-	return true;
+bool nowplaying_loaded(void) {
+	return np.ready && np.loaded;
+}
+
+lv_obj_t *nowplaying_edit(lv_obj_t **head, void (*closed)(void)) {
+	if (!np.ready || !np.loaded || np.open) return NULL;
+	edit_gone(); /* the last one, still on its way down */
+	np.edit = box(np.page, 0, 0, W, H);
+	lv_obj_add_flag(np.edit, LV_OBJ_FLAG_CLICKABLE); /* the page's buttons take no tap under it */
+	np.edit_head = box(np.edit, 0, 0, W, COVER_Y);
+	np.editing = true;
+	np.edit_closed = closed;
+	apply_header_opa();
+	apply_body_opa();
+	nowplaying_open();
+	np_look_read(&np.drawn);
+	np.rough = np.bg_rough = false;
+	*head = np.edit_head;
+	return np.edit;
 }
 
 int32_t nowplaying_top(void) {
@@ -3443,6 +3608,7 @@ static bool back_feed(bool pressed, int32_t x, int32_t y, uint32_t now) {
 /* Every pointer reading while the layer is shown; true: navigation ignores it. */
 static bool touch_override(bool pressed, int32_t x, int32_t y, uint32_t now) {
 	if (!np.open) return true; /* closing */
+	if (np.editing) return true; /* the page has no gestures: LVGL's touch is the panel's */
 	if (pressed && !np.touching) {
 		np.on_bar = y >= UPNEXT_Y;
 		np.on_list = sheet_scrolls();

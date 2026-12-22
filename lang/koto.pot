@@ -1358,6 +1358,9 @@ msgstr ""
 msgid "Crossfade"
 msgstr ""
 
+msgid "Customise"
+msgstr ""
+
 msgid "DAC"
 msgstr ""
 
@@ -2546,6 +2549,9 @@ msgctxt "month in date"
 msgid "October"
 msgstr ""
 
+msgid "Off"
+msgstr ""
+
 #. TR: a level: none, the lowest setting of a choice ("Off / Dim / Normal").
 msgctxt "level"
 msgid "Off"
@@ -2614,9 +2620,6 @@ msgstr ""
 msgid "Output"
 msgstr ""
 
-msgid "Over the background"
-msgstr ""
-
 msgid "PLAYBACK"
 msgstr ""
 
@@ -2680,6 +2683,9 @@ msgstr ""
 msgid "Play next"
 msgstr ""
 
+msgid "Play something to customise Now Playing"
+msgstr ""
+
 msgid "Play time in the future"
 msgstr ""
 
@@ -2740,9 +2746,6 @@ msgstr ""
 
 #. TR: An artist's most popular songs.
 msgid "Popular"
-msgstr ""
-
-msgid "Position"
 msgstr ""
 
 msgid "Poster"

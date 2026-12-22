@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "lvgl.h"
+#include "src/ui/npprof.h"
 #include "src/ui/swipe.h"
 #include "src/ui/ui.h"
 
@@ -46,10 +47,17 @@ void nowplaying_set_blocked(bool on);
 /* On: an on-screen keyboard is up (keyboard_show) over the bar's place, and the pull-up does nothing
  * either. Kept apart from nowplaying_set_blocked so that neither clears the other. */
 void nowplaying_set_keyboard(bool up);
-/* Settings' live preview: on shows the page in place, as it is, without opening it (it takes no touch: a sheet over
- * it does), off puts it away. On is false (nothing shown) while it is open or showing, not ready or with nothing
- * loaded; off is false when it was not peeking. */
-bool nowplaying_peek(bool on);
+/* Something is loaded, so nowplaying_open opens. */
+bool nowplaying_loaded(void);
+/* Customise (npcustom): opens Now Playing without its gestures, its header, its lyrics and what is from the transport down,
+ * for a panel in their place. The box returned is over the whole page and takes every touch, *head a box in it over the
+ * header's rows, which fades as the header does while the layer slides; both go, with what the caller puts in them, once
+ * the layer is out of sight. closed is called when it begins to close, however that came: the page shows the saved look
+ * from then. NULL, and nothing done, with nothing loaded or while it is open. */
+lv_obj_t *nowplaying_edit(lv_obj_t **head, void (*closed)(void));
+/* While customised: the page paints l in place of the saved look, at the next frame however often it is called. draft: a
+ * quick coarse paint, for a slider still moving; the last call is to be without it. */
+void nowplaying_preview(const np_look_t *l, bool draft);
 /* True from the start of an open to the start of a close. */
 bool nowplaying_is_open(void);
 /* The y where the layer begins, where it is going if it is moving; the screen's height when it does not show, or is

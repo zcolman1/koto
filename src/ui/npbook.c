@@ -39,6 +39,7 @@ static struct {
 	size_t n_widgets;
 	lv_obj_t *bookmark; /* the bookmark button: shown with a user.db, so not in widgets */
 	lv_obj_t *kind, *left, *line, *bar, *bar_count, *bar_next, *speed, *speed_label, *sleep, *moon;
+	lv_obj_t *rings[2];
 	lv_obj_t *upnext, *upnext_text; /* an episode's Up next bar, in the Chapters bar's place */
 
 	/* As of the last update: the place in the chapter then and the book's time left then (by
@@ -236,8 +237,8 @@ void npbook_create(lv_obj_t *page) {
 	keep(nb.line, BOOK);
 
 	/* The rings, in place of shuffle and repeat. */
-	keep(ring(page, 56, ICON_ARROW_COUNTER_CLOCKWISE, "15", on_back), BOOK | EPISODE);
-	keep(ring(page, 424, ICON_ARROW_CLOCKWISE, "30", on_ahead), BOOK | EPISODE);
+	keep(nb.rings[0] = ring(page, 56, ICON_ARROW_COUNTER_CLOCKWISE, "15", on_back), BOOK | EPISODE);
+	keep(nb.rings[1] = ring(page, 424, ICON_ARROW_CLOCKWISE, "30", on_ahead), BOOK | EPISODE);
 
 	/* The bottom row, in place of Up next. The Chapters bar's tap is the Chapters sheet's. */
 	nb.bar = row_button(page, BAR_X, BAR_W, NULL);
@@ -345,4 +346,9 @@ void npbook_set_header_opa(lv_opa_t opa) {
 	if (!nb.ready) return;
 	lv_obj_set_style_opa(nb.kind, opa, 0);
 	lv_obj_set_style_opa(nb.left, opa, 0);
+}
+
+void npbook_set_rings_opa(lv_opa_t opa) {
+	if (!nb.ready) return;
+	for (int i = 0; i < 2; i++) lv_obj_set_style_opa(nb.rings[i], opa, 0);
 }

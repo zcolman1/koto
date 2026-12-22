@@ -51,6 +51,10 @@ typedef struct {
 /* tune NULL: BACKDROP_TUNE_NORMAL. */
 void backdrop_page_kind(const uint16_t *src, int size, uint16_t *dst, int h, int keep_pct, uint16_t toward, double min_lum,
 	double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune);
+/* Its draft, for a look still changing under a slider: the page in 2 x 2 blocks, a quarter of the upscale, with the night
+ * tint in it (scale: nighttint_scales'). */
+void backdrop_page_draft(const uint16_t *src, int size, uint16_t *dst, int h, int keep_pct, uint16_t toward, double min_lum,
+	double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune, const uint32_t scale[3]);
 /* The top rows rows of backdrop_page_kind's h-high page (the mini player matching Now Playing's top edge). Pure. */
 void backdrop_page_top(const uint16_t *src, int size, uint16_t *dst, int h, int rows, int keep_pct, uint16_t toward,
 	double min_lum, double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune);
@@ -73,7 +77,7 @@ void backdrop_set_look(const backdrop_look_t *look);
 /* The cover's reflection, laid in place over dst: dst is (size + 2 x BACKDROP_REFL_PAD) wide and h rows high (at most
  * size), the background just below the cover's gap. The cover mirrored, its corners rounded to radius, softened (its
  * sides and corners fade into the background over about 18 px), fading in over 12 rows to peak (of 256), then out as
- * the rows left (a fraction) to the power power / 100 (100, 125, 150 or 200), made at half size (it is a blur).
+ * the rows left (a fraction) to the power power / 100 (100 to 200), made at half size (it is a blur).
  * Nothing when memory runs out (it takes about 2 x the layer's pixels for a moment). Pure. */
 enum { BACKDROP_REFL_PAD = 24, BACKDROP_REFL_GAP = 4 };
 void backdrop_reflect(const uint16_t *cover, int size, int radius, uint16_t *dst, int h, int peak, int power);
@@ -164,6 +168,11 @@ bool backdrop_refl_begin(backdrop_refl_t *j, bool floor, const uint16_t *cover, 
 	int w, int h, int rows, int peak, int power);
 bool backdrop_refl_step(backdrop_refl_t *j);
 void backdrop_refl_end(backdrop_refl_t *j);
+/* The reflection laid over and over from one cover, as its settings change: keep makes the cover's layers (most of a
+ * reflection's time) for a dst w x h, and draft lays them over dst as begin and step would for those rows, peak and
+ * power, in 2 x 2 blocks. end frees them. cover must stay valid until then (the floor's first rows read it). */
+bool backdrop_refl_keep(backdrop_refl_t *j, bool floor, const uint16_t *cover, int size, int radius, int w, int h);
+void backdrop_refl_draft(backdrop_refl_t *j, uint16_t *dst, int rows, int peak, int power);
 
 /* For tests: the source copy (thumbs_copy by default), and one chunk of the build as its timer runs it (false when
  * nothing is left to build). */

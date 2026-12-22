@@ -11,6 +11,7 @@
 #include "src/ui/minibar.h"
 #include "src/ui/nav.h"
 #include "src/ui/nowplaying.h"
+#include "src/ui/npcustom.h"
 #include "src/ui/nplogic.h"
 #include "src/ui/npprof.h"
 #include "src/ui/sheet.h"
@@ -30,12 +31,10 @@
 #define SWITCH_W 64
 #define TICK_D 36 /* the look in use: a ticked row of a sheet (sheet.c), the check in an accent disc */
 
-typedef enum { R_BG, R_REFLECTION, R_POSITION, R_STRENGTH, R_FADE, R_LENGTH, R_MINI_STYLE, R_MINI_TRANS, R_LYRICS, R_COUNT } row_id_t;
+typedef enum { R_LOOK, R_MINI_STYLE, R_MINI_TRANS, R_LYRICS, R_COUNT } row_id_t;
 
-static const char *const names[R_COUNT] = {TR_MARK("Background"), TR_MARK("Reflection"), TR_MARK("Position"), TR_MARK("Opacity"), TR_MARK("Falloff"), TR_MARK("Length"),
-	TR_MARK("Style"), TR_MARK("Transition"), TR_MARK("Lyrics button")};
+static const char *const names[R_COUNT] = {TR_MARK("Customise"), TR_MARK("Style"), TR_MARK("Transition"), TR_MARK("Lyrics button")};
 static const char *const mini_names[MINIBAR_STYLE_COUNT] = {TR_MARK("Match background"), TR_MARK("Blurred cover"), TR_MARK("Cover colour"), TR_MARK("Plain")}; /* indexed by minibar_style_t */
-static const char *const position_names[2] = {TR_MARK("Below"), TR_MARK("On the floor")}; /* np_look_t's floor */
 
 /* The profiles card's rows: each saved profile, then Save. */
 enum { P_SAVE = NP_PROF_MAX };
@@ -43,13 +42,12 @@ enum { P_SAVE = NP_PROF_MAX };
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *col; /* the scrolling column */
-	lv_obj_t *name[R_COUNT], *value[R_COUNT], *sw[R_COUNT];
+	lv_obj_t *value[R_COUNT]; /* NULL for the switch */
+	lv_obj_t *look_name, *look_hint; /* Customise's, and the line under its card while there is nothing to show it on */
+	lv_obj_t *lyrics_sw;
 	lv_obj_t *mini[3];  /* the Mini player section (its label's band, its card, the gap under it): none without one */
-	lv_obj_t *bg_card;  /* Background and the selected one's settings, made again at each refresh */
 	lv_obj_t *profiles; /* the card, made again at each refresh */
-	row_id_t open;      /* the row whose choice sheet or slider is open */
-	int set;            /* the np_sets index whose slider is open */
-	bool peeked;        /* Now Playing shows under the slider */
+	row_id_t open;      /* the row whose choice sheet is open */
 	int prof;           /* the profile whose sheet is open */
 } s;
 
@@ -59,38 +57,20 @@ static bool lyrics_button(void) {
 }
 
 static void changed(const np_look_t *l);
-static void on_set_row(lv_event_t *e);
-static void make_bg_card(const np_look_t *l);
 static void make_profiles(void);
-
-/* A reflection slider's value as shown: Opacity and Length in percent, Falloff from 0 (linear) to 100 (the square). */
-static void refl_text(row_id_t id, int v, char *buf, size_t n) {
-	if (id == R_FADE) snprintf(buf, n, "%d", v - NP_REFL_FADE_LO);
-	else snprintf(buf, n, "%d %%", v);
-}
 
 static void refresh(void) {
 	np_look_t l;
 	np_look_read(&l);
-	make_bg_card(&l);
-	lv_label_set_text(s.value[R_BG], tr(np_bg_label(l.bg)));
-	lv_label_set_text(s.value[R_POSITION], tr(position_names[l.floor]));
-	char v[16];
-	refl_text(R_STRENGTH, l.strength, v, sizeof v);
-	lv_label_set_text(s.value[R_STRENGTH], v);
-	refl_text(R_FADE, l.fade, v, sizeof v);
-	lv_label_set_text(s.value[R_FADE], v);
-	refl_text(R_LENGTH, l.reach, v, sizeof v);
-	lv_label_set_text(s.value[R_LENGTH], v);
+	bool loaded = nowplaying_loaded(); /* else dim, and no press */
+	lv_label_set_text(s.value[R_LOOK], tr(np_bg_label(l.bg)));
+	style_text(s.look_name, NULL, loaded ? ROLE_TEXT : ROLE_TEXT_FAINT);
+	style_text(s.value[R_LOOK], NULL, loaded ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
+	lv_obj_set_flag(lv_obj_get_parent(s.look_name), LV_OBJ_FLAG_CLICKABLE, loaded);
+	lv_obj_set_flag(s.look_hint, LV_OBJ_FLAG_HIDDEN, loaded);
 	lv_label_set_text(s.value[R_MINI_STYLE], tr(mini_names[minibar_style_parse(prefs_get("ui.mini", NULL))]));
 	lv_label_set_text(s.value[R_MINI_TRANS], tr(nowplaying_morph_label(nowplaying_morph_parse(prefs_get("ui.mini_morph", NULL)))));
-	lv_obj_set_state(s.sw[R_REFLECTION], LV_STATE_CHECKED, l.reflection);
-	lv_obj_set_state(s.sw[R_LYRICS], LV_STATE_CHECKED, lyrics_button());
-	for (int i = R_POSITION; i <= R_LENGTH; i++) { /* dim, and no press, while the reflection is off */
-		style_text(s.name[i], NULL, l.reflection ? ROLE_TEXT : ROLE_TEXT_FAINT);
-		style_text(s.value[i], NULL, l.reflection ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
-		lv_obj_set_flag(lv_obj_get_parent(s.name[i]), LV_OBJ_FLAG_CLICKABLE, l.reflection);
-	}
+	lv_obj_set_state(s.lyrics_sw, LV_STATE_CHECKED, lyrics_button());
 	for (size_t i = 0; i < sizeof s.mini / sizeof s.mini[0]; i++) lv_obj_set_flag(s.mini[i], LV_OBJ_FLAG_HIDDEN, nav_np_swipe());
 	make_profiles();
 }
@@ -110,32 +90,23 @@ static void changed(const np_look_t *l) {
 static void on_choice(void *ud, int choice) {
 	(void)ud;
 	if (choice < 0) return; /* closed otherwise: as it was */
-	np_look_t l;
-	np_look_read(&l);
 	switch (s.open) {
-	case R_BG:
-		if (choice < NP_BG_COUNT) l.bg = (np_bg_t)choice;
-		break;
-	case R_POSITION:
-		l.floor = choice == 1;
-		break;
 	case R_MINI_STYLE:
 		if (choice < MINIBAR_STYLE_COUNT) {
 			prefs_set("ui.mini", minibar_style_name((minibar_style_t)choice));
 			minibar_style_changed();
 			refresh();
 		}
-		return;
+		break;
 	case R_MINI_TRANS:
 		if (choice < NP_MORPH_COUNT) {
 			prefs_set("ui.mini_morph", nowplaying_morph_name((np_morph_t)choice));
 			refresh();
 		}
-		return;
+		break;
 	default:
-		return;
+		break;
 	}
-	changed(&l);
 }
 
 /* The list (TR_MARKed English) and the row's name are translated here: every caller passes marked tables. */
@@ -146,85 +117,16 @@ static void open_choice(row_id_t id, const char *const *list, int n, int current
 	sheet_open_rows(tr(names[id]), rows, (size_t)n, on_choice, NULL);
 }
 
-/* ---- the sliders: Now Playing shows under them, as it changes ------------------- */
-
-static void slider_closed(void) {
-	if (s.peeked) nowplaying_peek(false);
-	s.peeked = false;
-}
-
-/* A slider for what s.open (a reflection row) or s.set (R_COUNT: a background's setting) holds. */
-static void open_slider(const char *title, int lo, int hi, int value, int def, void (*text)(int, char *, size_t),
-	void (*on_change)(int)) {
-	s.peeked = nowplaying_peek(true);
-	sheet_value_opts_t o = {.grow = hi - lo > 50, .clear = s.peeked, .dock = s.peeked, .settle = true, .closed = slider_closed};
-	sheet_set_value_reset(def);
-	sheet_open_value_ex(title, lo, hi, value, lo, &o, text, on_change);
-}
-
-static void refl_value_text(int v, char *buf, size_t n) {
-	refl_text(s.open, v, buf, n);
-}
-
-static void on_refl_value(int v) {
-	np_look_t l;
-	np_look_read(&l);
-	if (s.open == R_STRENGTH) l.strength = v;
-	else if (s.open == R_FADE) l.fade = v;
-	else if (s.open == R_LENGTH) l.reach = v;
-	changed(&l);
-}
-
-static void set_value_text(int v, char *buf, size_t n) {
-	np_set_text((np_set_t)s.set, v, buf, n);
-}
-
-static void on_set_value(int v) {
-	np_look_t l;
-	np_look_read(&l);
-	l.set[s.set] = (short)v;
-	changed(&l);
-}
-
 static void on_row(lv_event_t *e) {
 	row_id_t id = (row_id_t)(intptr_t)lv_event_get_user_data(e);
-	np_look_t l;
-	np_look_read(&l);
 	switch (id) {
-	case R_BG: {
-		const char *list[NP_BG_COUNT];
-		for (int i = 0; i < NP_BG_COUNT; i++) list[i] = np_bg_label((np_bg_t)i);
-		open_choice(id, list, NP_BG_COUNT, (int)l.bg);
-		break;
-	}
-	case R_REFLECTION:
-		l.reflection = !l.reflection;
-		changed(&l);
+	case R_LOOK:
+		npcustom_open();
 		break;
 	case R_LYRICS:
 		prefs_set("np.lyrics_button", lyrics_button() ? "0" : "1");
 		nowplaying_lyrics_pref();
-		lv_obj_set_state(s.sw[R_LYRICS], LV_STATE_CHECKED, lyrics_button());
-		break;
-	case R_POSITION:
-		if (l.reflection) open_choice(id, position_names, 2, l.floor);
-		break;
-	case R_STRENGTH:
-		s.open = id;
-		if (l.reflection)
-			open_slider(tr(names[id]), NP_REFL_STRENGTH_LO, NP_REFL_STRENGTH_HI, l.strength, NP_REFL_STRENGTH_DEF,
-				refl_value_text, on_refl_value);
-		break;
-	case R_FADE:
-		s.open = id;
-		if (l.reflection)
-			open_slider(tr(names[id]), NP_REFL_FADE_LO, NP_REFL_FADE_HI, l.fade, NP_REFL_FADE_DEF, refl_value_text,
-				on_refl_value);
-		break;
-	case R_LENGTH:
-		s.open = id;
-		if (l.reflection)
-			open_slider(tr(names[id]), NP_REFL_REACH_LO, 100, l.reach, NP_REFL_REACH_DEF, refl_value_text, on_refl_value);
+		lv_obj_set_state(s.lyrics_sw, LV_STATE_CHECKED, lyrics_button());
 		break;
 	case R_MINI_STYLE:
 		open_choice(id, mini_names, MINIBAR_STYLE_COUNT, (int)minibar_style_parse(prefs_get("ui.mini", NULL)));
@@ -238,18 +140,6 @@ static void on_row(lv_event_t *e) {
 	default:
 		break;
 	}
-}
-
-/* ---- the selected background's settings --------------------------------------- */
-
-static void on_set_row(lv_event_t *e) {
-	int set = (int)(intptr_t)lv_event_get_user_data(e);
-	np_look_t l;
-	np_look_read(&l);
-	const np_set_info_t *t = &np_sets[set];
-	s.open = R_COUNT;
-	s.set = set;
-	open_slider(tr(t->name), t->lo, t->hi, l.set[set], t->def, set_value_text, on_set_value);
 }
 
 /* ---- profiles -------------------------------------------------------------- */
@@ -365,37 +255,27 @@ static lv_obj_t *add_value(lv_obj_t *r, const char *name) {
 
 /* A row: its name, then a value and a caret (a choice sheet), or a switch. */
 static void make_row(lv_obj_t *card, row_id_t id, bool last) {
-	bool sw_row = id == R_REFLECTION || id == R_LYRICS;
 	const char *nm = tr(names[id]);
 	lv_obj_t *r = kit_setting_row(card, nm, last);
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
-	s.name[id] = lv_obj_get_child(r, 0);
-	if (sw_row) {
+	if (id == R_LYRICS) {
 		int32_t name_w = CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP;
-		lv_obj_set_width(s.name[id], name_w);
-		s.sw[id] = kit_switch(r);
-		lv_obj_remove_flag(s.sw[id], LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
-		lv_obj_align(s.sw[id], LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+		lv_obj_set_width(lv_obj_get_child(r, 0), name_w);
+		s.lyrics_sw = kit_switch(r);
+		lv_obj_remove_flag(s.lyrics_sw, LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
+		lv_obj_align(s.lyrics_sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 		return;
 	}
 	s.value[id] = add_value(r, nm);
 }
 
-/* Background, then the settings of the one selected (Plain and Cover colour have none). */
-static void make_bg_card(const np_look_t *l) {
-	lv_obj_clean(s.bg_card);
-	int count = 0, at = 0;
-	for (int i = 0; i < NP_SET_COUNT; i++) count += np_sets[i].bg == l->bg;
-	make_row(s.bg_card, R_BG, count == 0);
-	for (int i = 0; i < NP_SET_COUNT; i++) {
-		if (np_sets[i].bg != l->bg) continue;
-		const char *nm = tr(np_sets[i].name);
-		lv_obj_t *r = kit_setting_row(s.bg_card, nm, ++at == count);
-		lv_obj_add_event_cb(r, on_set_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-		char v[16];
-		np_set_text((np_set_t)i, l->set[i], v, sizeof v);
-		lv_label_set_text(add_value(r, nm), v);
-	}
+/* A line of text on the page, under a card. */
+static lv_obj_t *hint(lv_obj_t *col, const char *text) {
+	lv_obj_t *l = kit_label(col, type_secondary, ROLE_TEXT_DIM, CARD_W - 2 * KIT_MARGIN);
+	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+	lv_obj_set_height(l, LV_SIZE_CONTENT); /* (kit_label makes it one line high) */
+	lv_label_set_text(l, text);
+	return l;
 }
 
 void npset_page_create(void) {
@@ -417,14 +297,11 @@ void npset_page_create(void) {
 	nav_header_track(header, col);
 	kit_large_title(spacer(col, KIT_LARGE_TITLE_H), tr("Now Playing"), 0);
 
-	s.bg_card = section(col, tr("Background"));
-	spacer(col, GROUP_GAP);
-	lv_obj_t *card = section(col, tr("Over the background"));
-	make_row(card, R_REFLECTION, false);
-	make_row(card, R_POSITION, false);
-	make_row(card, R_STRENGTH, false);
-	make_row(card, R_FADE, false);
-	make_row(card, R_LENGTH, true);
+	lv_obj_t *card = section(col, tr("Look"));
+	make_row(card, R_LOOK, true);
+	s.look_name = lv_obj_get_child(lv_obj_get_child(card, 0), 0);
+	s.look_hint = hint(col, tr("Play something to customise Now Playing"));
+	lv_obj_set_style_margin_top(s.look_hint, GROUP_GAP, 0);
 	spacer(col, GROUP_GAP);
 	s.mini[1] = card = section(col, tr("Mini player"));
 	s.mini[0] = lv_obj_get_child(col, lv_obj_get_index(card) - 1);
@@ -436,9 +313,6 @@ void npset_page_create(void) {
 	spacer(col, GROUP_GAP);
 	s.profiles = section(col, tr("Profiles"));
 	spacer(col, GROUP_GAP);
-	lv_obj_t *hint = kit_label(col, type_secondary, ROLE_TEXT_DIM, CARD_W - 2 * KIT_MARGIN);
-	lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
-	lv_obj_set_height(hint, LV_SIZE_CONTENT); /* (kit_label makes it one line high) */
-	lv_label_set_text(hint, tr("Hold the format badge on Now Playing to switch between profiles."));
+	hint(col, tr("Hold the format badge on Now Playing to switch between profiles."));
 	nav_register(SCR_NPSET, &s.scr);
 }

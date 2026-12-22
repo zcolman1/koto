@@ -22,9 +22,9 @@
 
 enum { NP_PROF_MAX = 8, NP_PROF_NAME_MAX = 24 /* bytes */ };
 
-/* The settings of one background, shown under it in Settings, each on a slider. Each keeps its own value, whichever
- * background is selected. Intensity (the NP_SET_*_STRENGTH ones) is how much of the cover shows (more: more of its colour, in light and
- * dark); Saturation (the *_COLOUR ones) how vivid its colours are. */
+/* The settings of one background, each a slider in Customise (npcustom) and in the lock screen's settings. Each keeps
+ * its own value, whichever background is selected. Intensity (the NP_SET_*_STRENGTH ones) is how much of the cover shows
+ * (more: more of its colour, in light and dark); Saturation (the *_COLOUR ones) how vivid its colours are. */
 typedef enum {
 	NP_SET_GRAD_STRENGTH,
 	NP_SET_GRAD_LENGTH,

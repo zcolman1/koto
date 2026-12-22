@@ -618,6 +618,67 @@ static void test_backdrop_reflection(void) {
 	CHECK(ch_g(square[row * LW + mid]) < ch_g(layer[row * LW + mid]));
 }
 
+/* The most the means of 8 x 8 patches of the two w x h images differ by, in green levels: a draft's coarser pixels and
+ * dither even out over a patch. */
+static double patch_diff(const uint16_t *a, const uint16_t *b, int w, int h) {
+	double most = 0;
+	for (int y = 0; y + 8 <= h; y += 8)
+		for (int x = 0; x + 8 <= w; x += 8) {
+			int d = 0;
+			for (int i = 0; i < 64; i++) {
+				int at = (y + i / 8) * w + x + i % 8;
+				d += ch_g(a[at]) - ch_g(b[at]);
+			}
+			if (abs(d) / 64.0 > most) most = abs(d) / 64.0;
+		}
+	return most;
+}
+
+/* A draft is the full paint, only coarser: the page of each kind, and the reflection of each sort laid again from its kept
+ * layers at another length, strength and fade. */
+static void test_backdrop_drafts(void) {
+	enum { W = 480, LW = 400 + 2 * BACKDROP_REFL_PAD, LH = 332 };
+	static uint16_t thumb[160 * 160], full[FW * FH], draft[FW * FH], cover[400 * 400];
+	for (int i = 0; i < 160 * 160; i++) thumb[i] = rgb565(i % 160, 255 - i / 160, 128);
+	for (int i = 0; i < 400 * 400; i++) cover[i] = rgb565(i % 400 / 2, 255 - i / 400 / 2, 128);
+	static const uint32_t as_it_is[3] = {4096, 4096, 4096};
+	for (int k = BACKDROP_BLUR; k <= BACKDROP_MESH; k++) {
+		backdrop_page_kind(thumb, 160, full, FH, 60, 0, 0, 0.5, (backdrop_kind_t)k, NULL);
+		backdrop_page_draft(thumb, 160, draft, FH, 60, 0, 0, 0.5, (backdrop_kind_t)k, NULL, as_it_is);
+		CHECK(patch_diff(full, draft, FW, FH) < 1);
+	}
+	for (int floor = 0; floor < 2; floor++) {
+		const int w = floor ? W : LW, h = floor ? 336 : LH;
+		backdrop_refl_t j;
+		CHECK(backdrop_refl_keep(&j, floor, cover, 400, 14, w, h));
+		for (int rows = 160; rows <= h; rows += h - 160) {
+			fill(full, w * h, 0x2104);
+			fill(draft, w * h, 0x2104);
+			if (floor) backdrop_reflect_floor(cover, 400, 14, full, w, h, rows, 128, 160);
+			else backdrop_reflect(cover, 400, 14, full, rows, 128, 160);
+			backdrop_refl_draft(&j, draft, rows, 128, 160);
+			CHECK(patch_diff(full, draft, w, h) < 1.5);
+		}
+		backdrop_refl_end(&j);
+	}
+}
+
+/* The fade between its four plain powers: a higher one never gives more, and each step of 5 changes something. */
+static void test_backdrop_fade_steps(void) {
+	enum { LW = 400 + 2 * BACKDROP_REFL_PAD, LH = 332 };
+	static uint16_t cover[400 * 400], layer[LW * LH];
+	fill(cover, 400 * 400, 0xFFFF);
+	long last = 0;
+	for (int p = 100; p <= 200; p += 5) {
+		fill(layer, LW * LH, 0x0000);
+		backdrop_reflect(cover, 400, 14, layer, LH, 256, p);
+		long sum = 0;
+		for (int i = 0; i < LW * LH; i++) sum += ch_g(layer[i]);
+		if (p > 100) CHECK(sum < last);
+		last = sum;
+	}
+}
+
 /* How many columns of the row are lit (any green over black). */
 static int lit_columns(const uint16_t *row, int w) {
 	int n = 0;
@@ -1438,6 +1499,8 @@ void run_backdrop_tests(void) {
 	RUN(test_page_readable_every_setting);
 	RUN(test_backdrop_grey_floor);
 	RUN(test_backdrop_reflection);
+	RUN(test_backdrop_drafts);
+	RUN(test_backdrop_fade_steps);
 	RUN(test_backdrop_floor);
 	RUN(test_backdrop_floor_contact);
 	RUN(test_backdrop_floor_shadow);

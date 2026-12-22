@@ -34,5 +34,7 @@ lv_obj_t *npbook_upnext_bar(void);
 void npbook_upnext(const char *text);
 /* Opacity of the book's top header lines ("AUDIOBOOK" and time left) during Now Playing's open/close handoff. */
 void npbook_set_header_opa(lv_opa_t opa);
+/* And of the rings (none under Customise's panel). */
+void npbook_set_rings_opa(lv_opa_t opa);
 
 #endif

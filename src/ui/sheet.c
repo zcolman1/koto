@@ -74,9 +74,6 @@
 #define VAL_STEP_H 80
 #define VAL_PILL_GAP 12  /* between the pills */
 #define VAL_ROW_H (VAL_STEP_GAP + VAL_STEP_H + 8) /* the pills' row */
-#define VAL_DOCK_H HEAD_H /* a docked value sheet (sheet_value_opts_t.dock): the grabber and the title band show */
-#define VAL_DOCK_UP 24    /* a docked sheet comes back up once the finger has gone this far up */
-#define VAL_DOCK_CLOSE 32 /* and closes for a swipe down this far: the screen's edge is under it */
 #define FIELD_H 72       /* typed entry's field, centred in the drag area */
 #define SLIDER_R 20
 #define SLIDE_SLOP 8   /* a drag is the slider's once the finger is this far across (cpanel.c) */
@@ -156,8 +153,6 @@ static struct {
 	keyboard_t *kb;                  /* the number pad, made (in the panel) at the first entry */
 	bool typing;                     /* the field and the pad show in the slider's place */
 	bool clear;                      /* sheet_value_opts_t: no shade behind it */
-	bool dock, docked;               /* sheet_value_opts_t: a swipe down docks it; it is docked */
-	lv_obj_t *dock_num;              /* the value in the title band, while docked */
 	void (*closed)(void);            /* sheet_value_opts_t: told when it goes */
 	bool settle;                     /* sheet_value_opts_t: changed hears the value once the finger lets go */
 	int told;                        /* settle: the value changed heard last */
@@ -237,8 +232,6 @@ static void retire(void) {
 	val.on = val.pressing = val.sliding = false;
 	cus.on = false;
 	val.track = val.fill = val.num[0] = val.num[1] = val.bar = val.knob = val.chip = val.reset_btn = val.reset_l = NULL;
-	val.dock_num = NULL;
-	val.docked = false;
 	val.steps = val.field = val.unit_l = val.hint = NULL;
 	val.kb = NULL; /* goes with the panel */
 	val.typing = false;
@@ -286,14 +279,8 @@ static void on_outside(lv_event_t *e) {
 	finish(-1);
 }
 
-static void dock_set(bool on);
-
 static void on_panel(lv_event_t *e) {
 	(void)e;
-	if (val.on && val.docked) { /* a tap on the docked bar: back up */
-		dock_set(false);
-		return;
-	}
 	if (sh.text) {
 		finish(-1);
 		return;
@@ -584,7 +571,6 @@ static void paint_value(void) {
 	char t[32];
 	val.text(val.value, t, sizeof t);
 	lv_label_set_text(val.num[0], t);
-	if (val.dock_num) lv_label_set_text(val.dock_num, t);
 	int dim = val.value == val.reset_to;
 	if (val.reset_l && dim != val.reset_dim) {
 		val.reset_dim = dim;
@@ -866,14 +852,6 @@ static int32_t build_value(lv_obj_t *p, int32_t y) {
 	lv_obj_add_flag(val.track, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_OVERFLOW_VISIBLE | TOUCH_FLAG_DRAGS); /* the knob's ends */
 	touch_set_read_at_frame(val.track);
 	lv_obj_add_event_cb(val.track, on_track, LV_EVENT_ALL, NULL);
-	if (val.dock) { /* the value in the title band, centred, while docked (before Reset, which is over the band) */
-		lv_obj_t *band = plain(p, 0, TITLE_Y, SCREEN_W, TITLE_BAND_H);
-		val.dock_num = lv_label_create(band);
-		set_text(val.dock_num, type_headline, ROLE_TEXT);
-		lv_label_set_text(val.dock_num, "");
-		lv_obj_center(val.dock_num);
-		lv_obj_add_flag(val.dock_num, LV_OBJ_FLAG_HIDDEN);
-	}
 	if (val.reset) build_reset(p);
 	val.num[0] = value_num(val.track);
 	val.bar = plain(val.track, VAL_TRACK_X - SLIDER_X, VAL_NUM_H + (VAL_BAND_H - VAL_TRACK_H) / 2, VAL_TRACK_W, VAL_TRACK_H);
@@ -980,34 +958,11 @@ static void slide_in(void) {
 	sh.slide_wait = true;
 }
 
-/* A docked value sheet down to its title band, or back up to its place, sliding from where it is. */
-static void dock_set(bool on) {
-	val.docked = on;
-	sh.place = on ? SCREEN_H - VAL_DOCK_H : SCREEN_H - sh.h;
-	if (val.dock_num) lv_obj_set_flag(val.dock_num, LV_OBJ_FLAG_HIDDEN, !on);
-	lv_anim_delete(sh.panel, NULL);
-	if (SHEET_SLIDE_MS <= 0) {
-		lv_obj_set_y(sh.panel, sh.place);
-		return;
-	}
-	lv_anim_t a;
-	lv_anim_init(&a);
-	lv_anim_set_var(&a, sh.panel);
-	lv_anim_set_exec_cb(&a, slide_y);
-	lv_anim_set_values(&a, lv_obj_get_y(sh.panel), sh.place);
-	lv_anim_set_duration(&a, SHEET_SLIDE_MS);
-	lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-	a.act_time = 16; /* a refresh: the next frame already moves, rather than showing the start again */
-	lv_anim_start(&a);
-}
-
 /* A swipe down on the panel: it follows the finger and closes past the pull-down's threshold (a
- * flick, or 200 px), else goes back; a value sheet that docks docks instead, and closes from there. A docked one comes
- * back up for a tap on it or a drag up. A list scrolled down scrolls back first. */
+ * flick, or 200 px), else goes back. A list scrolled down scrolls back first. */
 static struct {
 	pulldown_t pd;
 	bool touching, mine, pulling;
-	int32_t y0; /* the press, for a docked sheet's drag up */
 } pull;
 
 bool sheet_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
@@ -1017,7 +972,6 @@ bool sheet_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 		return false;
 	}
 	if (pressed && !pull.touching) { /* a fresh press: the sheet's if it is on the panel, once it is in place */
-		pull.y0 = y;
 		pull.mine = sh.pop ? x >= sh.to.x1 && x <= sh.to.x2 && y >= sh.to.y1 && y <= sh.to.y2 /* no swipe: its rows only */
 			: y >= sh.place && !lv_anim_get(sh.panel, NULL) && !sh.slide_wait;
 		bool scrolled = sh.list && lv_obj_get_scroll_y(sh.list) > 0 && y >= sh.place + lv_obj_get_y(sh.list);
@@ -1030,16 +984,6 @@ bool sheet_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 	}
 	pull.touching = pressed;
 	if (!pull.mine) return false;
-	if (val.on && val.docked && pressed && !pull.pulling && pull.y0 - y > VAL_DOCK_UP) {
-		lv_indev_t *p = lv_indev_active(); /* no tap on the panel at the release */
-		if (p) {
-			lv_indev_reset(p, NULL);
-			lv_indev_wait_release(p);
-		}
-		pulldown_reset(&pull.pd, INT32_MIN, INT32_MAX);
-		dock_set(false);
-		return true;
-	}
 	int32_t dy;
 	switch (pulldown_feed(&pull.pd, pressed, x, y, now, &dy)) {
 	case SWIPE_BEGIN: {
@@ -1058,13 +1002,11 @@ bool sheet_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 		break;
 	case SWIPE_COMMIT:
 		pull.pulling = false;
-		if (val.on && val.dock && !val.docked) dock_set(true);
-		else sheet_close();
+		sheet_close();
 		break;
 	case SWIPE_CANCEL:
 		pull.pulling = false;
-		if (val.on && val.docked && dy >= VAL_DOCK_CLOSE) sheet_close(); /* the bar has no room for the 200 px */
-		else lv_obj_set_y(sh.panel, sh.place);
+		lv_obj_set_y(sh.panel, sh.place);
 		break;
 	default:
 		break;
@@ -1457,8 +1399,7 @@ static void open_value(const char *title, int lo, int hi, int value, int zero, c
 	val.changed = changed;
 	val.log = o && o->log && lo > 0; /* before present(): the first paint */
 	val.grow = o && o->grow;
-	val.dock = o && o->dock; /* before present(): build_value reads it */
-	val.clear = o && o->clear; /* ... and the panel is made for it */
+	val.clear = o && o->clear; /* before present(): the panel is made for it */
 
 	val.keypad = o && o->keypad > 0 ? o->keypad : 0;
 	snprintf(val.unit, sizeof val.unit, "%s", o && o->unit ? o->unit : "");

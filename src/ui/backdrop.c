@@ -226,6 +226,19 @@ static inline uint16_t ucol_px(const ucol_t *c, int32_t fx, int32_t d) {
 	return (uint16_t)(r << 11 | g << 5 | b);
 }
 
+static uint8_t cx[FW], cf[FW]; /* each column's left source pixel and its fraction (columns_make) */
+
+static void columns_make(void) {
+	static bool made;
+	if (made) return;
+	for (int x = 0; x < FW; x++) {
+		int32_t fp = sample_at(x, SW, FW);
+		cx[x] = (uint8_t)(fp >> 8);
+		cf[x] = (uint8_t)(fp & 255);
+	}
+	made = true;
+}
+
 /* Rows of a 480 x dh image from 48 x sh planes in 1/64 levels: bilinear, then the dither to whole levels. With f, each
  * row first mixed toward f's colour and its green and blue scaled (backdrop_finish_t), all before the dither: the mix
  * and the scale are straight lines, so they are worked out for the row's 48 columns, not its 480 pixels.
@@ -234,17 +247,8 @@ static inline uint16_t ucol_px(const ucol_t *c, int32_t fx, int32_t d) {
  * column. */
 static void upscale_rows_any(const uint16_t p[3][SW * SH], int32_t sh, uint16_t *dst, int32_t dh, int32_t row0,
 	int32_t rows, const backdrop_finish_t *f, bool flat) {
-	static uint8_t cx[FW], cf[FW]; /* each column's left source pixel and its fraction */
-	static bool made;
 	_Static_assert(FW % 4 == 0, "whole groups of four pixels");
-	if (!made) {
-		for (int x = 0; x < FW; x++) {
-			int32_t fp = sample_at(x, SW, FW);
-			cx[x] = (uint8_t)(fp >> 8);
-			cf[x] = (uint8_t)(fp & 255);
-		}
-		made = true;
-	}
+	columns_make();
 	if (row0 < 0) row0 = 0;
 	if (rows > dh - row0) rows = dh - row0;
 	const int cols = flat ? 1 : SW;
@@ -294,6 +298,31 @@ static void upscale_rows_any(const uint16_t p[3][SW * SH], int32_t sh, uint16_t 
 			out[x + 2] = ucol_px(col + cx[x + 2], cf[x + 2], d2);
 			out[x + 3] = ucol_px(col + cx[x + 3], cf[x + 3], d3);
 		}
+	}
+}
+
+/* upscale_rows for a look still changing: every other row and column worked out and copied to the next, a quarter of
+ * the pixels; scale as backdrop_finish_t's. */
+static void upscale_draft(const uint16_t p[3][SW * SH], int32_t sh, uint16_t *dst, int32_t dh, const uint32_t scale[3]) {
+	columns_make();
+	for (int32_t y = 0; y < dh; y += 2) {
+		uint16_t *out = dst + y * FW;
+		int32_t fp = sample_at(y, sh, dh), sy = fp >> 8, fy = fp & 255, sy1 = sy + 1 < sh ? sy + 1 : sy;
+		ucol_t col[SW];
+		for (int k = 0; k < 3; k++) {
+			const uint16_t *r0 = p[k] + sy * SW, *r1 = p[k] + sy1 * SW;
+			int32_t line[SW + 1];
+			for (int x = 0; x < SW; x++) line[x] = (int32_t)((uint32_t)(r0[x] * (256 - fy) + r1[x] * fy) / 4 * scale[k]);
+			line[SW] = line[SW - 1];
+			for (int x = 0; x < SW; x++) {
+				col[x].base[k] = line[x];
+				col[x].step[k] = (line[x + 1] - line[x]) >> 8;
+			}
+		}
+		const uint8_t *bay = bayer[y / 2 & 3];
+		for (int x = 0; x < FW; x += 2)
+			out[x] = out[x + 1] = ucol_px(col + cx[x], cf[x], (2 * bay[x / 2 & 3] + 1) << 19);
+		if (y + 1 < dh) memcpy(out + FW, out, FW * sizeof *out);
 	}
 }
 
@@ -804,6 +833,15 @@ void backdrop_page_kind(const uint16_t *src, int size, uint16_t *dst, int h, int
 	blur_rows(src, size, dst, h, page_sh(h), keep_pct, toward, 0, min_lum, max_lum, kind, tune);
 }
 
+void backdrop_page_draft(const uint16_t *src, int size, uint16_t *dst, int h, int keep_pct, uint16_t toward, double min_lum,
+	double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune, const uint32_t scale[3]) {
+	static backdrop_small_t small;
+	const int sh = page_sh(h);
+	make_planes(src, size, sh, kind, tune);
+	hold_rows(plane, &small, 0, sh, keep_pct, toward, 0, min_lum, max_lum, tune ? tune->grey_floor : 0);
+	upscale_draft(small.c, sh, dst, h, scale);
+}
+
 void backdrop_page_top(const uint16_t *src, int size, uint16_t *dst, int h, int rows, int keep_pct, uint16_t toward,
 	double min_lum, double max_lum, backdrop_kind_t kind, const backdrop_tune_t *tune) {
 	static backdrop_small_t small;
@@ -926,14 +964,18 @@ static int32_t corner_cover(int x, int y, int r) {
 	return in;
 }
 
-/* f (of 65536) to the power p / 100, p one of 100, 125, 150 and 200, of 65536: by square roots (no pow here). */
+/* f (of 65536) to the power p / 100 (100 to 200), of 65536: by square roots (no pow here) at 100, 125, 150 and 200, and
+ * in between the two either side mixed. */
 static uint32_t fade_pow(uint32_t f, int p) {
+	if (p <= 100) return f;
 	uint64_t f16 = f;
 	if (p >= 200) return (uint32_t)(f16 * f16 >> 16);
-	if (p < 125) return f;
-	uint32_t root = isqrt64(f16 << 16); /* f^0.5, of 65536 */
-	if (p < 150) root = isqrt64((uint64_t)root << 16); /* f^0.25 */
-	return (uint32_t)(f16 * root >> 16);
+	uint32_t half = isqrt64(f16 << 16); /* f^0.5, of 65536 */
+	uint32_t p150 = (uint32_t)(f16 * half >> 16);
+	if (p >= 150) return (p150 * (uint32_t)(200 - p) + (uint32_t)(f16 * f16 >> 16) * (uint32_t)(p - 150)) / 50;
+	uint32_t p125 = (uint32_t)(f16 * isqrt64((uint64_t)half << 16) >> 16);
+	if (p >= 125) return (p125 * (uint32_t)(150 - p) + p150 * (uint32_t)(p - 125)) / 25;
+	return (f * (uint32_t)(125 - p) + p125 * (uint32_t)(p - 100)) / 25;
 }
 
 /* Rows k0..k1 of the half-size layer's four planes, hh rows of hw: the cover from its foot, pad columns clear each side.
@@ -999,14 +1041,15 @@ static inline uint16_t refl_over_plain(uint32_t cd, uint32_t v0, uint32_t v1, ui
 }
 
 /* Rows k0..k1 of the plain reflection upscaled and composited onto dst. Each pair of output pixels between half-size
- * columns l and l+1 falls at 1/4 and 3/4, so horizontal interpolation uses only shifts and adds. */
+ * columns l and l+1 falls at 1/4 and 3/4, so horizontal interpolation uses only shifts and adds. draft: every other row,
+ * each pair one pixel (half way), copied to the next. */
 static void refl_plain_rows(const uint16_t *pl, int hw, int hh, uint16_t *dst, int lw, int h, int peak, int power,
-	int k0_out, int k1_out, int32_t *row) {
+	int k0_out, int k1_out, int32_t *row, bool draft) {
 	enum { IN = 12 };
 #define PL(c, k, x) pl[((size_t)(c) * (size_t)hh + (size_t)(k)) * (size_t)hw + (size_t)(x)]
 	uint32_t (*rrow)[4] = (uint32_t (*)[4])(void *)row;
 	const int pairs = (lw - 1) / 2; /* pairs (2*l + 1, 2*l + 2) that both lie within lw */
-	for (int k = k0_out; k < k1_out; k++) {
+	for (int k = k0_out; k < k1_out; k += draft ? 2 : 1) {
 		uint32_t a = (uint32_t)peak * fade_pow((uint32_t)((h - k) * 65536 / h), power) >> 16;
 		if (k < IN) a = a * (uint32_t)(2 * k + 1) / (2 * IN);
 		if (a == 0) continue;
@@ -1026,6 +1069,16 @@ static void refl_plain_rows(const uint16_t *pl, int hw, int hh, uint16_t *dst, i
 			rrow[x][3] = p3a[x] * ifk + p3b[x] * fk;
 		}
 		uint16_t *d = dst + (size_t)k * (size_t)lw;
+		if (draft) { /* (the first and last columns are left: next to nothing is there) */
+			for (int l = 0; l < pairs; l++) {
+				const uint32_t *L = rrow[l], *R = rrow[l + 1];
+				if ((L[3] | R[3]) == 0) continue;
+				d[2 * l + 1] = d[2 * l + 2] = refl_over_plain(d[2 * l + 1], (L[0] + R[0]) >> 9, (L[1] + R[1]) >> 9,
+					(L[2] + R[2]) >> 9, (L[3] + R[3]) >> 9, a);
+			}
+			if (k + 1 < k1_out) memcpy(d + lw, d, (size_t)lw * sizeof *d);
+			continue;
+		}
 		if (rrow[0][3])
 			d[0] = refl_over_plain(d[0], rrow[0][0] >> 8, rrow[0][1] >> 8, rrow[0][2] >> 8, rrow[0][3] >> 8, a);
 		for (int l = 0; l < pairs; l++) {
@@ -1162,7 +1215,8 @@ static uint32_t cover_ch(const uint16_t *r0, const uint16_t *r1, int l, int l2, 
 	return (a * (uint32_t)(256 - fy) + b * (uint32_t)fy) >> 13;
 }
 
-static void refl_floor_rows(const backdrop_refl_t *j, int k0_out, int k1_out) {
+/* Rows k0..k1 of the floor's. by 2 for a draft: every other row and column, each copied to the next. */
+static void refl_floor_rows(const backdrop_refl_t *j, int k0_out, int k1_out, int by) {
 	enum { PAD = 36, HORIZON = 700, CONTACT = 24 };
 	/* A blur this smooth bands in RGB565 without it: of 256, about 128 on average. */
 	static const uint8_t bayer[4][4] = {{8, 136, 40, 168}, {200, 72, 232, 104}, {56, 184, 24, 152}, {248, 120, 216, 88}};
@@ -1172,7 +1226,7 @@ static void refl_floor_rows(const backdrop_refl_t *j, int k0_out, int k1_out) {
 	int32_t *row = j->row, *far = j->far;
 #define NE(c, k, x) pl[((size_t)(c) * (size_t)hh + (size_t)(k)) * (size_t)hw + (size_t)(x)]
 #define FA(c, k, x) fl[((size_t)(c) * (size_t)qh + (size_t)(k)) * (size_t)qw + (size_t)(x)]
-	for (int k = k0_out; k < k1_out; k++) {
+	for (int k = k0_out; k < k1_out; k += by) {
 		uint32_t a = (uint32_t)peak * fade_pow((uint32_t)((rows - k) * 65536 / rows), power) >> 16;
 		/* The cover's row here: the floor's rows are closer together further from the viewer, and the last is the
 		 * cover's far edge. */
@@ -1200,7 +1254,7 @@ static void refl_floor_rows(const backdrop_refl_t *j, int k0_out, int k1_out) {
 		int32_t lx = (((size / 2 + PAD) << 16) - 32768) + (1 - w) * (step / 2);
 		const shadow_row_t shadow = shadow_row(k, radius);
 		uint16_t *d = j->dst + (size_t)k * (size_t)w;
-		for (int x = 0; x < w; x++, lx += step) {
+		for (int x = 0; x < w; x += by, lx += by * step) {
 			int32_t s = (lx >> 9) - 64; /* in the half-size layer, x 256 */
 			if (s < 0 || s > (hw - 1) * 256) continue;
 			int l = s >> 8, r = l + 1 < hw ? l + 1 : l, f = s & 255;
@@ -1231,8 +1285,10 @@ static void refl_floor_rows(const backdrop_refl_t *j, int k0_out, int k1_out) {
 				const int x0 = (w - size) / 2;
 				shade = floor_shadow(&shadow, x - x0 < x0 + size - 1 - x ? x - x0 : x0 + size - 1 - x);
 			}
-			d[x] = refl_over(d[x], v, a, bayer[k & 3][x & 3], shade);
+			d[x] = refl_over(d[x], v, a, bayer[k / by & 3][x / by & 3], shade);
+			if (by > 1 && x + 1 < w) d[x + 1] = d[x];
 		}
+		if (by > 1 && k + 1 < k1_out) memcpy(d + w, d, (size_t)w * sizeof *d);
 	}
 #undef NE
 #undef FA
@@ -1336,7 +1392,7 @@ bool backdrop_refl_step(backdrop_refl_t *j) {
 		case REFL_PH_ROWS: {
 			int k0 = j->part, k1 = k0 + REFL_PLAIN_BAND;
 			if (k1 > j->rows) k1 = j->rows;
-			refl_plain_rows(j->pl, hw, hh, j->dst, j->w, j->rows, j->peak, j->power, k0, k1, j->row);
+			refl_plain_rows(j->pl, hw, hh, j->dst, j->w, j->rows, j->peak, j->power, k0, k1, j->row, false);
 			j->part = k1;
 			if (j->part >= j->rows) j->phase = REFL_PH_DONE;
 			return j->phase == REFL_PH_DONE;
@@ -1377,7 +1433,7 @@ bool backdrop_refl_step(backdrop_refl_t *j) {
 		case REFL_PH_ROWS: {
 			int k0 = j->part, k1 = k0 + REFL_FLOOR_BAND;
 			if (k1 > j->rows) k1 = j->rows;
-			refl_floor_rows(j, k0, k1);
+			refl_floor_rows(j, k0, k1, 1);
 			j->part = k1;
 			if (j->part >= j->rows) j->phase = REFL_PH_DONE;
 			return j->phase == REFL_PH_DONE;
@@ -1387,6 +1443,23 @@ bool backdrop_refl_step(backdrop_refl_t *j) {
 #undef FA
 	}
 	return true;
+}
+
+bool backdrop_refl_keep(backdrop_refl_t *j, bool floor, const uint16_t *cover, int size, int radius, int w, int h) {
+	if (!backdrop_refl_begin(j, floor, cover, size, radius, NULL, w, h, h, 0, 100)) return false;
+	while (j->phase < REFL_PH_ROWS) backdrop_refl_step(j);
+	return true;
+}
+
+void backdrop_refl_draft(backdrop_refl_t *j, uint16_t *dst, int rows, int peak, int power) {
+	const int room = j->floor ? j->h : j->size < j->h ? j->size : j->h;
+	if (!j->pl || rows < 1) return;
+	j->dst = dst;
+	j->rows = rows > room ? room : rows;
+	j->peak = peak;
+	j->power = power;
+	if (j->floor) refl_floor_rows(j, 0, j->rows, 2);
+	else refl_plain_rows(j->pl, j->hw, j->hh, dst, j->w, j->rows, peak, power, 0, j->rows, j->row, true);
 }
 
 void backdrop_refl_end(backdrop_refl_t *j) {
