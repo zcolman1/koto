@@ -19,6 +19,7 @@
 #include "src/ui/nowplaying.h"
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/pagehdr.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_pladd.h"
 #include "src/ui/scr_spotify.h"
@@ -440,13 +441,11 @@ static void al_create(void) {
 typedef struct {
 	view_t v;
 	char key[KEY_CAP], cover[17], title[128];
-	lv_obj_t *mosaic, *name_label, *meta, *play, *shuffle, *save, *more;
-	lv_obj_t *portrait, *follow, *byline, *line;
+	pagehdr_t hdr;     /* the cover (a one-cover mosaic; Liked Songs' heart), the name and the hairline */
+	lv_obj_t *meta, *play, *shuffle, *save, *more;
+	lv_obj_t *portrait, *follow, *byline; /* an artist's round portrait, in the mosaic's place */
 	pagebg_view_t bg;  /* the backdrop, from the header's cover; none for Liked Songs, which shows a heart */
-	uint32_t behind;   /* the rows' backdrop colour (rows_set_over_backdrop): the whole page's average, else 0 */
 	lib_album_t art;   /* the header's cover; no key: none */
-	char bg_key[17];   /* the cover bg_color is of */
-	uint32_t bg_color; /* its colour, 0 until it has been read */
 	bool saved, artist;
 	bool album;        /* the rows are numbered, without the cover the header shows */
 	bool heading_first; /* a section's band is the first row: the header needs no hairline over it */
@@ -458,8 +457,6 @@ static tlist_t tls[2];
 #define FOLLOW_H 40 /* the Follow pill; its touch area reaches a button's height */
 #define FOLLOWING_OPA 51 /* 20 %: Following's fill, ROLE_TEXT over the page or its backdrop */
 #define LINK_REACH 16 /* the artist's touch area past its text, as the album page's */
-#define TL_LINE_Y (MOSAIC_HEADER_H - 1) /* the header's hairline, at its last pixel */
-#define TL_FADE_Y (PAGEBG_LIST_Y + TL_LINE_Y) /* the header reach's backdrop fades out at it */
 #define NUM_W 44                    /* an album's rows, as rows_make_numbered's: the number's column ... */
 #define NUM_TEXT_X (KIT_MARGIN + NUM_W) /* ... and the title after it */
 #define BAND_OPA 20 /* a section's band over a backdrop, as rows_bind_group_heading's */
@@ -765,9 +762,9 @@ static void tl_row_form(const tlist_t *t, lv_obj_t *row, bool heading) {
 		set_shown(lv_obj_get_child(row, TL_SUB), false); /* else rows_bind's to show */
 		rows_group_line(row, false); /* the band is its own divider */
 		lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-		role_t band = t->behind ? ROLE_TEXT : ROLE_SURFACE;
+		role_t band = t->hdr.behind ? ROLE_TEXT : ROLE_SURFACE;
 		style_pressable(row, band, band);
-		band_opa(row, t->behind ? BAND_OPA : LV_OPA_COVER);
+		band_opa(row, t->hdr.behind ? BAND_OPA : LV_OPA_COVER);
 		return;
 	}
 	if (was) {
@@ -776,7 +773,7 @@ static void tl_row_form(const tlist_t *t, lv_obj_t *row, bool heading) {
 		set_shown(lv_obj_get_child(row, TL_SUB), true); /* rows_bind hides an empty one */
 	}
 	lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-	rows_set_over_backdrop(row, t->behind);
+	rows_set_over_backdrop(row, t->hdr.behind);
 }
 
 /* The title, its line and the hairline start after the cover, or after an album's number. */
@@ -863,55 +860,28 @@ static void tl_paint_byline(tlist_t *t, bool over) {
 	style_apply(t->byline, PROP_TEXT, dark ? ROLE_TEXT : ROLE_HEADER, 0);
 }
 
-/* The colour of the header's cover, which comes with its pixels (a streamed cover has none in the list): they are read
- * now if the file is there, so that a page opened again has its backdrop in its first frame. False while it is not. */
-static bool tl_cover_known(tlist_t *t) {
-	const char *key = t->art.cover;
-	if (strcmp(t->bg_key, key) != 0) {
-		snprintf(t->bg_key, sizeof t->bg_key, "%s", key);
-		t->bg_color = 0;
-	}
-	if (!key[0]) return false;
-	if (!t->bg_color) t->bg_color = thumbs_color(key);
-	if (!t->bg_color && !thumbs_cached(key, MOSAIC_SIZE) && !thumbs_failed(key, MOSAIC_SIZE)) {
-		uint16_t *px = malloc(MOSAIC_SIZE * MOSAIC_SIZE * sizeof *px);
-		if (px && thumbs_load_now(key, MOSAIC_SIZE, px)) t->bg_color = thumbs_color(key);
-		free(px);
-	}
-	return t->bg_color || thumbs_cached(key, MOSAIC_SIZE);
-}
-
-/* The header's picture and the backdrop from it, with what changes over it, as on the album and artist pages: the
- * clear bar, the artist's name, the picture's corners and, over the whole page, the rows and the header's hairline.
+/* The header's picture and the backdrop from it, with what changes over it (pagehdr_over_*, and the artist's name).
  * Without the cover's file (it is on its way, or there is none) the page is plain. Cheap when nothing changed. */
 static void tl_refresh_bg(tlist_t *t) {
 	view_t *v = &t->v;
-	const char *key = tl_cover_known(t) ? t->art.cover : ""; /* first: it reads bg_color */
+	const char *key = pagehdr_cover_known(&t->hdr, t->art.cover) ? t->art.cover : ""; /* first: it reads the colour */
 	const char *own;
 	sp_key_service(t->key, &own);
 	bool playlist = !strncmp(own, "playlist:", 9);
-	bool over = (playlist ? pagebg_view_bind_playlist : pagebg_view_bind)(&t->bg, key, t->bg_color, TL_FADE_Y,
+	bool over = (playlist ? pagebg_view_bind_playlist : pagebg_view_bind)(&t->bg, key, t->hdr.color, PAGEHDR_FADE_Y,
 		vlist_scroll_y(v->list));
-	uint32_t behind = pagebg_view_behind(&t->bg);
-	nav_header_set_clear(v->header, over);
+	pagehdr_over_begin(&t->hdr, &t->bg, over);
 	tl_paint_byline(t, over);
 	if (t->artist) {
 		rows_art_bind(t->portrait, &t->art);
 		/* Round as it draws, not in its pixels: around a circle this large the backdrop is no one colour. */
 		if (lv_obj_get_style_radius(t->portrait, 0) != LV_RADIUS_CIRCLE) lv_obj_set_style_radius(t->portrait, LV_RADIUS_CIRCLE, 0);
 	} else if (!strcmp(own, "liked")) {
-		mosaic_heart(t->mosaic);
+		mosaic_heart(t->hdr.art);
 	} else {
-		mosaic_set_bg_rgb(t->mosaic, t->bg.mean);
-		mosaic_bind(t->mosaic, &t->art, t->art.cover[0] ? 1 : 0);
-		mosaic_round_over(t->mosaic, t->bg.px, PAGEBG_W, PAGEBG_H, KIT_MARGIN, PAGEBG_LIST_Y + MOSAIC_TOP);
+		mosaic_bind(t->hdr.art, &t->art, t->art.cover[0] ? 1 : 0);
 	}
-	rows_line_over(t->line, behind != 0);
-	set_shown(t->line, v->state == UI_SP_READY && !t->heading_first && !pagebg_view_edge(&t->bg));
-	if (behind != t->behind) {
-		t->behind = behind;
-		vlist_rebind(v->list);
-	}
+	pagehdr_over_end(&t->hdr, &t->bg, v->state == UI_SP_READY && !t->heading_first);
 }
 
 static void tl_scrolled(lv_event_t *e) {
@@ -955,12 +925,11 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	}
 	if (ready) a = album_of(it);
 	if (t->cover[0] && (!t->artist || !a.cover[0])) snprintf(a.cover, sizeof a.cover, "%s", t->cover);
-	lv_obj_set_flag(t->mosaic, LV_OBJ_FLAG_HIDDEN, t->artist);
+	lv_obj_set_flag(t->hdr.art, LV_OBJ_FLAG_HIDDEN, t->artist);
 	lv_obj_set_flag(t->portrait, LV_OBJ_FLAG_HIDDEN, !t->artist);
 	if (liked) a.cover[0] = '\0'; /* a heart */
 	t->art = a;
-	int y = mosaic_header_name(t->name_label, t->meta, t->title);
-	nav_header_set_large_title_at(t->v.header, MOSAIC_TOP + lv_obj_get_style_height(t->name_label, 0)); /* scrolled away */
+	int y = pagehdr_set_name(&t->hdr, t->title, t->meta);
 	lv_obj_set_flag(t->meta, LV_OBJ_FLAG_HIDDEN, t->artist);
 	lv_obj_set_flag(t->byline, LV_OBJ_FLAG_HIDDEN, !t->artist_key[0]);
 	if (t->artist) lv_obj_set_y(t->follow, y + 6);
@@ -982,17 +951,11 @@ static void tl_bind_header(tlist_t *t, ui_sp_list_t st, const ui_sp_item_t *it, 
 	}
 	if (show_save) {
 		t->saved = saved == UI_SP_LIKE_YES;
-		lv_obj_t *icon = lv_obj_get_child(t->save, 0);
-		kit_label_set(icon, t->saved ? ICON_CHECK_CIRCLE : ICON_PLUS_CIRCLE);
-		style_apply(icon, PROP_TEXT, t->saved ? ROLE_SPOTIFY : ROLE_TEXT, 0);
-		lv_obj_set_style_text_font(icon, t->saved ? &icons_f44 : &icons_r44, 0);
+		pagehdr_circle_set(t->save, t->saved, ROLE_SPOTIFY);
 	}
-	int32_t trim = show_save ? (KIT_BUTTON_H + 16) / 2 : 0;
-	lv_obj_set_width(t->play, MOSAIC_BUTTON_W - trim);
-	lv_obj_set_x(t->shuffle, MOSAIC_BUTTON2_X - trim);
-	lv_obj_set_width(t->shuffle, MOSAIC_BUTTON_W - trim);
 	lv_obj_set_flag(t->play, LV_OBJ_FLAG_HIDDEN, !buttons);
 	lv_obj_set_flag(t->shuffle, LV_OBJ_FLAG_HIDDEN, !buttons);
+	pagehdr_place_buttons(t->play, t->shuffle, t->save);
 	want_cover(t->art.cover); /* last: it may free the items */
 }
 
@@ -1112,21 +1075,18 @@ static void tl_create(int k) {
 	v->scr = hooks[k].scr;
 	v->scr.root = root;
 	v->header = nav_header(root, "Spotify", true);
-	nav_header_set_large_title(v->header, true); /* the name beside the picture, until it has scrolled away */
 	t->more = kit_icon_button(v->header, ICON_DOTS_THREE, 480 - KIT_BAR_TARGET, 0, tl_on_more, t);
-	v->list = vlist_create(rows_body(root), KIT_ROW_H, MOSAIC_HEADER_H, tl_make_row, tl_bind_row, t);
+	v->list = vlist_create(rows_body(root), KIT_ROW_H, PAGEHDR_H, tl_make_row, tl_bind_row, t);
 	vlist_set_fastscroll(v->list, NULL, NULL);
 	nav_header_track(v->header, vlist_scroller(v->list));
 	lv_obj_add_event_cb(vlist_scroller(v->list), tl_scrolled, LV_EVENT_SCROLL, t);
-	lv_obj_t *h = vlist_header(v->list);
-	t->portrait = rows_art_create(h, MOSAIC_SIZE);
+	pagehdr_create(&t->hdr, v->header, v->list);
+	lv_obj_t *h = t->hdr.box;
+	t->portrait = rows_art_create_capped(h, PAGEHDR_ART_THUMB, PAGEHDR_ART);
 	lv_obj_set_pos(t->portrait, KIT_MARGIN, MOSAIC_TOP);
-	t->mosaic = mosaic_create(h);
-	lv_obj_set_pos(t->mosaic, KIT_MARGIN, MOSAIC_TOP);
-	t->name_label = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
-	t->meta = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
+	t->meta = pagehdr_label(&t->hdr, type_caption, ROLE_TEXT_DIM, 1);
 	/* An album's artist: styled and pressed as the album page's link. */
-	t->byline = mosaic_header_label(h, type_label, ROLE_HEADER, MOSAIC_TOP, 1);
+	t->byline = pagehdr_label(&t->hdr, type_label, ROLE_HEADER, 1);
 	lv_obj_add_flag(t->byline, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_ext_click_area(t->byline, LINK_REACH);
 	lv_obj_set_style_opa(t->byline, LV_OPA_50, LV_STATE_PRESSED);
@@ -1135,7 +1095,7 @@ static void tl_create(int k) {
 	 * with a tick for Following (tl_bind_follow). A press dims it. */
 	t->follow = lv_obj_create(h);
 	lv_obj_remove_style_all(t->follow);
-	lv_obj_set_pos(t->follow, MOSAIC_TEXT_X, MOSAIC_TOP);
+	lv_obj_set_pos(t->follow, PAGEHDR_TEXT_X, MOSAIC_TOP);
 	lv_obj_set_size(t->follow, LV_SIZE_CONTENT, FOLLOW_H);
 	lv_obj_set_style_pad_hor(t->follow, 20, 0);
 	lv_obj_set_style_pad_column(t->follow, 8, 0);
@@ -1155,17 +1115,12 @@ static void tl_create(int k) {
 	/* TR: Follow this artist on the streaming service. */
 	lv_label_set_text(follow, tr("Follow"));
 	tl_bind_follow(t);
-	t->play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, MOSAIC_BUTTONS_Y, MOSAIC_BUTTON_W, tl_on_play, t);
-	t->shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, MOSAIC_BUTTONS_Y,
-		MOSAIC_BUTTON_W, tl_on_shuffle, t);
-	t->save = kit_icon_button_sized(h, ICON_PLUS_CIRCLE, 480 - KIT_MARGIN - KIT_BUTTON_H, MOSAIC_BUTTONS_Y,
-		KIT_BUTTON_H, tl_on_save, t);
-	/* A bare icon, as Spotify's: no disc at rest or pressed; a press dims it. */
-	lv_obj_set_style_bg_opa(t->save, LV_OPA_TRANSP, LV_STATE_PRESSED);
-	lv_obj_set_style_opa(t->save, LV_OPA_60, LV_STATE_PRESSED);
-	t->line = kit_hairline(h, KIT_MARGIN, TL_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+	t->play = pagehdr_button(&t->hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), tl_on_play, t);
+	t->shuffle = pagehdr_button(&t->hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), tl_on_shuffle, t);
+	t->save = pagehdr_circle(&t->hdr, tl_on_save, t); /* a bare icon, as Spotify's */
+	pagehdr_place_buttons(t->play, t->shuffle, t->save);
 	pagebg_view_create(&t->bg, root); /* behind the bar and the list */
-	make_status(v, MOSAIC_HEADER_H);
+	make_status(v, PAGEHDR_H);
 	v->retry = hooks[k].retry;
 	nav_register(tl_ids[k], &v->scr);
 }

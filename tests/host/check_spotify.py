@@ -375,7 +375,7 @@ def check_queue(rig):
 
 def check_saved_albums(rig):
     """The save button flips before the fake's reply, rolls back on failure and follows a second tap during a write."""
-    save = "tap 424 338"
+    save = "tap 424 374"  # the circle: the list at 122, the buttons PAGEHDR_BUTTONS_Y (220) down it, 64 tall
     read = ["dump", "wait 500", "dump", "splist albums", "wait 500"]
     out, _ = rig.play("saved", [*WIFI, "go spotify", "wait 800", f"splistopen album:{A01} Album Vorbis", "wait 800",
                                 "dump", save, *read, "spfake list-fail save-album", save, *read,

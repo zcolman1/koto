@@ -22,6 +22,7 @@
 #include "src/ui/nplogic.h"
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/pagehdr.h"
 #include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_plname.h"
@@ -39,7 +40,6 @@
 #define REMOVE_CHILD 6 /* ... and its remove button, left of the handle */
 #define TEXT_GAP 8     /* between a row's text and what is right of it */
 #define LIST_TOP (KIT_STATUS_H + KIT_TOPBAR_H) /* where the list is on the screen */
-#define FADE_Y (LIST_TOP + PAGEHDR_LINE_Y) /* the header reach's backdrop fades out at the header's hairline */
 #define AUTOSCROLL_MS 16
 #define FILE_CAP 1100
 #define TOTAL_SLICE 128 /* tracks whose durations are read in one go for the header's total */
@@ -48,9 +48,9 @@
 /* One screen for Favourites (arg 0) and for a file playlist (arg = its id). */
 static struct {
 	nav_screen_t scr;
-	lv_obj_t *header, *mosaic, *name_label, *meta, *play, *shuffle, *line, *edit, *edit_label, *more, *flt;
+	lv_obj_t *header, *meta, *play, *shuffle, *edit, *edit_label, *more, *flt;
+	pagehdr_t hdr;    /* the mosaic (Favourites' heart), the name and the hairline */
 	pagebg_view_t bg; /* the backdrop, from the mosaic's first cover; Favourites, which shows no cover, has none */
-	uint32_t behind;  /* the rows' backdrop colour (rows_set_over_backdrop): the whole page's average, else 0 */
 	vlist_t *list;
 	rowcache_t *cache; /* Favourites' rows */
 	bool favourites;
@@ -262,7 +262,7 @@ static void bind_entry(lv_obj_t *row, size_t i) {
 
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
-	rows_set_over_backdrop(row, s.behind);
+	rows_set_over_backdrop(row, s.hdr.behind);
 	fit_text(row, lv_obj_get_width(row));
 	/* In Edit the handle shows (its glyph not in the gap a lifted row leaves; the handle itself stays, a finger is on it);
 	 * while a row is lifted the others show the positions np_drag_map gives. */
@@ -307,8 +307,8 @@ static void pick_covers(void) {
 
 /* Favourites' heart chip, else the mosaic of the albums picked. */
 static void bind_art(void) {
-	if (s.favourites) mosaic_heart(s.mosaic);
-	else mosaic_bind(s.mosaic, s.covers, s.n_covers);
+	if (s.favourites) mosaic_heart(s.hdr.art);
+	else mosaic_bind(s.hdr.art, s.covers, s.n_covers);
 }
 
 static bool visible(void) {
@@ -322,18 +322,11 @@ static void refresh_bg(void) {
 	const lib_album_t *a = NULL;
 	for (size_t i = 0; !s.favourites && !a && i < s.n_covers; i++)
 		if (s.covers[i].cover[0]) a = &s.covers[i];
-	bool over = pagebg_view_bind_playlist(&s.bg, a ? a->cover : "", a ? a->color : 0, FADE_Y, vlist_scroll_y(s.list));
-	uint32_t behind = pagebg_view_behind(&s.bg);
-	nav_header_set_clear(s.header, over);
-	mosaic_set_bg_rgb(s.mosaic, s.bg.mean);
+	bool over = pagebg_view_bind_playlist(&s.bg, a ? a->cover : "", a ? a->color : 0, PAGEHDR_FADE_Y,
+		vlist_scroll_y(s.list));
+	pagehdr_over_begin(&s.hdr, &s.bg, over);
 	bind_art();
-	if (!s.favourites) mosaic_round_over(s.mosaic, s.bg.px, PAGEBG_W, PAGEBG_H, KIT_MARGIN, PAGEBG_LIST_Y + MOSAIC_TOP);
-	rows_line_over(s.line, behind != 0);
-	lv_obj_set_flag(s.line, LV_OBJ_FLAG_HIDDEN, pagebg_view_edge(&s.bg)); /* the colour's edge is the header's end */
-	if (behind != s.behind) {
-		s.behind = behind;
-		vlist_rebind(s.list);
-	}
+	pagehdr_over_end(&s.hdr, &s.bg, true);
 }
 
 static void on_scroll(lv_event_t *e) {
@@ -373,9 +366,8 @@ static void set_meta(const char *empty) {
  * this playlist are on the card") wraps to several lines. The bar's title comes once the name has scrolled away. */
 static void set_name(void) {
 	rows_header_title(s.header, s.name);
-	int32_t y = mosaic_header_name(s.name_label, s.meta, s.name), lh = lv_font_get_line_height(type_caption);
+	int32_t y = pagehdr_set_name(&s.hdr, s.name, s.meta), lh = lv_font_get_line_height(type_caption);
 	lv_obj_set_height(s.meta, (MOSAIC_TOP + PAGEHDR_ART - y) / lh * lh);
-	nav_header_set_large_title_at(s.header, MOSAIC_TOP + lv_obj_get_style_height(s.name_label, 0));
 }
 
 /* ---- the total time ------------------------------------------------------------------ */
@@ -932,7 +924,6 @@ void playlist_create(void) {
 						   .now_playing_changed = now_playing_changed, .art_ready = art_ready, .available = available,
 						   .hide = hide, .owns_touch = owns_touch, .swipe_cancelled = swipe_cancelled, .backdrop = true};
 	s.header = nav_header(root, tr("Playlist"), true);
-	nav_header_set_large_title(s.header, true); /* the name beside the picture, until it has scrolled away */
 	s.cache = rowcache_create(sizeof(lib_track_t), 32, 4, fetch, NULL);
 	s.list = vlist_create(rows_body(root), KIT_ROW_H, PAGEHDR_H, make_row, bind_row, NULL);
 	vlist_set_fastscroll(s.list, NULL, NULL);
@@ -966,14 +957,11 @@ void playlist_create(void) {
 	lv_obj_add_event_cb(s.flt, on_row_size, LV_EVENT_SIZE_CHANGED, NULL);
 	lv_obj_remove_flag(s.flt, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_add_flag(s.flt, LV_OBJ_FLAG_HIDDEN);
-	lv_obj_t *h = vlist_header(s.list);
-	s.mosaic = mosaic_create_shown(h, PAGEHDR_ART_THUMB, PAGEHDR_ART);
-	lv_obj_set_pos(s.mosaic, KIT_MARGIN, MOSAIC_TOP);
-	s.name_label = mosaic_page_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
-	s.meta = mosaic_page_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1); /* set_name sizes it */
-	s.play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_play, NULL);
-	s.shuffle = kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_shuffle, NULL);
-	s.line = kit_hairline(h, KIT_MARGIN, PAGEHDR_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+	pagehdr_create(&s.hdr, s.header, s.list);
+	s.meta = pagehdr_label(&s.hdr, type_caption, ROLE_TEXT_DIM, 1); /* set_name sizes it */
+	s.play = pagehdr_button(&s.hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), on_play, NULL);
+	s.shuffle = pagehdr_button(&s.hdr, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), on_shuffle, NULL);
+	pagehdr_place_buttons(s.play, s.shuffle, NULL);
 	pagebg_view_create(&s.bg, root); /* behind the bar and the list */
 	style_listen(appearance_changed);
 	nav_register(SCR_PLAYLIST, &s.scr);

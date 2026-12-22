@@ -31,8 +31,9 @@
 #define MOSAIC_BUTTON2_X 248
 #define MOSAIC_COVERS 4 /* the albums a mosaic shows */
 
-/* The album and artist pages' header: a 192 px picture (scaled once from the 220 px thumbnail), the text column beside
- * it, the two buttons PAGEHDR_GAP under the picture and the hairline as far under them, at the header's last pixel. */
+/* The detail pages' header (the album page's Compact layout, the artist page, and pagehdr.h's playlist, Spotify and
+ * TIDAL list and podcast show pages): a 192 px picture (scaled once from the 220 px thumbnail), the text column beside
+ * it, the buttons PAGEHDR_GAP under the picture and the hairline as far under them, at the header's last pixel. */
 #define PAGEHDR_ART 192
 #define PAGEHDR_ART_THUMB 220
 #define PAGEHDR_TEXT_X 236

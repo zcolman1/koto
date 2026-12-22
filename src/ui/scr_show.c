@@ -14,6 +14,7 @@
 #include "src/ui/mosaic.h"
 #include "src/ui/nav.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/pagehdr.h"
 #include "src/ui/podhold.h"
 #include "src/ui/rows.h"
 #include "src/ui/spinner.h"
@@ -23,16 +24,8 @@
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
-/* The list's header is the other detail pages' (mosaic.h's lined one): the cover, beside it the title, the author and
- * the counts, then the buttons and the hairline. */
-#define HEAD_H MOSAIC_LINED_H
-#define COVER MOSAIC_SIZE
-#define FADE_Y (PAGEBG_LIST_Y + MOSAIC_LINED_LINE_Y) /* the header reach's backdrop fades out at the header's hairline */
-#define WIDE_W (480 - 2 * KIT_MARGIN) /* the main button alone: a preview's Subscribe */
-#define BUTTON_GAP (MOSAIC_BUTTON2_X - KIT_MARGIN - MOSAIC_BUTTON_W)
-/* The main button beside the subscription's circle, as a Spotify album's Play beside its save circle. */
-#define SUBSCRIBE_X (480 - KIT_MARGIN - KIT_BUTTON_H)
-#define PLAY_W (SUBSCRIBE_X - BUTTON_GAP - KIT_MARGIN)
+/* The list's header is the other detail pages' (pagehdr.h): the cover, beside it the title, the author and the counts,
+ * then the buttons and the hairline. */
 #define ICON_W 32       /* the right-hand icon or ring */
 #define RING 28
 #define RING_W 3
@@ -59,7 +52,8 @@ static struct {
 	nav_screen_t scr;
 	lv_obj_t *header;
 	vlist_t *list;
-	lv_obj_t *art, *title, *author, *summary, *line;
+	pagehdr_t hdr;     /* the cover (a one-cover mosaic), the title and the hairline */
+	lv_obj_t *author, *summary;
 	lv_obj_t *play;      /* the header's main button: the newest episode, or Subscribe where there is none to play */
 	lv_obj_t *subscribe; /* the subscription's circle beside it: a plus, or a tick once subscribed */
 	int64_t play_when_ready; /* the newest episode, downloading after a tap on Play: played when it is down; 0 none */
@@ -69,9 +63,6 @@ static struct {
 	                    * at a time) */
 	int64_t turn_id;   /* its episode; 0 none */
 	pagebg_view_t bg;  /* the backdrop, from the cover */
-	uint32_t behind;   /* the rows' backdrop colour (rows_set_over_backdrop): the whole page's average, else 0 */
-	char bg_key[17];   /* the cover bg_color is of */
-	uint32_t bg_color; /* its colour, 0 until it has been read */
 	int64_t show;      /* 0: the preview of feed, a show not followed */
 	char feed[1024];
 	bool subscribed;   /* the show's, as last read (false: kept for its downloads, and the button is Subscribe) */
@@ -198,9 +189,9 @@ static void set_y(lv_obj_t *o, int32_t y) {
 /* What the right end says of an episode that is not downloading: loaded, played, there to play, or to download. */
 static void bind_icon(lv_obj_t *icon, const ep_t *e) {
 	bool loaded = podhold_loaded(e->id), play = !loaded && !e->played && e->downloaded;
-	/* One stroke for all of them (the play outlined, as the download is): only the one loaded is filled, in the
-	 * accent. Ready to play is the text colour; to download and played are dim. */
-	const lv_font_t *font = loaded ? &icons_f24 : &icons_r24;
+	/* Ready to play is the text colour; to download and played are dim; the one loaded is the accent. (The play is
+	 * filled: the regular icon font has none.) */
+	const lv_font_t *font = loaded || play ? &icons_f24 : &icons_r24;
 	if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
 	kit_label_set(icon, loaded ? ICON_CHART_BAR : e->played ? ICON_CHECK : play ? ICON_PLAY : ICON_DOWNLOAD_SIMPLE);
 	style_apply(icon, PROP_TEXT, loaded ? ROLE_ACCENT : play ? ROLE_TEXT : ROLE_TEXT_DIM, 0);
@@ -210,7 +201,7 @@ static void bind_icon(lv_obj_t *icon, const ep_t *e) {
  * right: the ring while it downloads, else bind_icon's. A preview's episode has no state. */
 static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 	(void)ud;
-	rows_set_over_backdrop(row, s.behind);
+	rows_set_over_backdrop(row, s.hdr.behind);
 	lv_obj_t *title = lv_obj_get_child(row, CH_TITLE), *sub = lv_obj_get_child(row, CH_SUB);
 	lv_obj_t *icon = lv_obj_get_child(row, CH_ICON), *bar = lv_obj_get_child(row, CH_BAR);
 	if (index >= s.n) {
@@ -344,46 +335,22 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 
 /* ---- the header and the page --------------------------------------------------------------------------------- */
 
+/* The cover alone, as a one-album mosaic (none: the flat square). */
 static void bind_art(void) {
 	lib_album_t a;
 	memset(&a, 0, sizeof a);
 	snprintf(a.cover, sizeof a.cover, "%s", s.cover);
-	rows_art_bind(s.art, &a);
+	mosaic_bind(s.hdr.art, &a, s.cover[0] ? 1 : 0);
 }
 
-/* The colour of the cover, which comes with its pixels: they are read now if the file is there, so that the page has
- * its backdrop in its first frame. False while the cover is not known (on its way, or there is none). */
-static bool cover_known(void) {
-	if (strcmp(s.bg_key, s.cover) != 0) {
-		snprintf(s.bg_key, sizeof s.bg_key, "%s", s.cover);
-		s.bg_color = 0;
-	}
-	if (!s.cover[0]) return false;
-	if (!s.bg_color) s.bg_color = thumbs_color(s.cover);
-	if (!s.bg_color && !thumbs_cached(s.cover, COVER) && !thumbs_failed(s.cover, COVER)) {
-		uint16_t *px = malloc(COVER * COVER * sizeof *px);
-		if (px && thumbs_load_now(s.cover, COVER, px)) s.bg_color = thumbs_color(s.cover);
-		free(px);
-	}
-	return s.bg_color || thumbs_cached(s.cover, COVER);
-}
-
-/* The cover and the backdrop from it, with what changes over it, as on the album and artist pages: the clear bar, the
- * cover's corners and, over the whole page, the rows and the header's hairline. Cheap when nothing changed. */
+/* The cover and the backdrop from it, with what changes over it (pagehdr_over_*). Without the cover's file (on its
+ * way, or there is none) the page is plain. Cheap when nothing changed. */
 static void refresh_bg(void) {
-	const char *key = cover_known() ? s.cover : ""; /* first: it reads bg_color */
-	bool over = pagebg_view_bind(&s.bg, key, s.bg_color, FADE_Y, vlist_scroll_y(s.list));
-	uint32_t behind = pagebg_view_behind(&s.bg);
-	nav_header_set_clear(s.header, over);
-	rows_art_set_bg_rgb(s.art, s.bg.mean);
+	const char *key = pagehdr_cover_known(&s.hdr, s.cover) ? s.cover : ""; /* first: it reads the colour */
+	bool over = pagebg_view_bind(&s.bg, key, s.hdr.color, PAGEHDR_FADE_Y, vlist_scroll_y(s.list));
+	pagehdr_over_begin(&s.hdr, &s.bg, over);
 	bind_art();
-	rows_art_round_over(s.art, s.bg.px, PAGEBG_W, PAGEBG_H, KIT_MARGIN, PAGEBG_LIST_Y + MOSAIC_TOP);
-	rows_line_over(s.line, behind != 0);
-	set_shown(s.line, !pagebg_view_edge(&s.bg)); /* the colour's edge is the header's end */
-	if (behind != s.behind) {
-		s.behind = behind;
-		vlist_rebind(s.list);
-	}
+	pagehdr_over_end(&s.hdr, &s.bg, true);
 }
 
 static void on_scroll(lv_event_t *e) {
@@ -400,8 +367,7 @@ static void set_header(const char *title, const char *author, const char *cover)
 	if (strcmp(s.title_text, title) != 0 || strcmp(s.author_text, author) != 0) { /* (not at each download tick) */
 		snprintf(s.title_text, sizeof s.title_text, "%s", title);
 		snprintf(s.author_text, sizeof s.author_text, "%s", author);
-		int32_t y = mosaic_header_name(s.title, s.author, title);
-		nav_header_set_large_title_at(s.header, MOSAIC_TOP + lv_obj_get_style_height(s.title, 0)); /* scrolled away */
+		int32_t y = pagehdr_set_name(&s.hdr, title, s.author);
 		lv_label_set_text(s.author, author);
 		lv_obj_set_y(s.summary, author[0] ? y + lv_font_get_line_height(type_secondary) + 4 : y);
 	}
@@ -486,8 +452,6 @@ static void sync_buttons(void) {
 	bool on = followed(), busy = subscribing();
 	bool sub = main_subscribes();
 	set_shown(s.subscribe, !sub);
-	lv_obj_set_x(s.play, KIT_MARGIN);
-	set_width(s.play, sub ? WIDE_W : PLAY_W);
 	if (sub) {
 		set_main(!on, on ? ICON_CHECK : ICON_PLUS, on ? tr("Subscribed") : tr("Subscribe"));
 		set_enabled(s.play, !busy);
@@ -506,13 +470,10 @@ static void sync_buttons(void) {
 				tr("Resume latest") : tr("Play latest"));
 		}
 		set_enabled(s.play, true);
-		lv_obj_t *icon = lv_obj_get_child(s.subscribe, 0);
-		const lv_font_t *font = on ? &icons_f44 : &icons_r44;
-		if (lv_obj_get_style_text_font(icon, 0) != font) lv_obj_set_style_text_font(icon, font, 0);
-		kit_label_set(icon, on ? ICON_CHECK_CIRCLE : ICON_PLUS_CIRCLE);
-		style_apply(icon, PROP_TEXT, on ? ROLE_ACCENT : ROLE_TEXT, 0);
+		pagehdr_circle_set(s.subscribe, on, ROLE_ACCENT);
 		set_enabled(s.subscribe, !busy);
 	}
+	pagehdr_place_buttons(s.play, NULL, s.subscribe);
 }
 
 /* "12 episodes · 3 downloaded" (a preview's: the episodes alone); empty until there are any. */
@@ -532,7 +493,7 @@ static void sync_summary(void) {
 /* In the episodes' place while there are none: a ring while the feed is read, else why, and a tap reads it again. */
 static void sync_status(void) {
 	bool reading = subscribing() || (s.show ? !s.n && s.busy == POD_CHECKING : s.preview == POD_PREVIEW_LOADING);
-	spinner_set_page(s.spinner, reading && (!s.show || !s.n), HEAD_H);
+	spinner_set_page(s.spinner, reading && (!s.show || !s.n), PAGEHDR_H);
 	const char *text = NULL;
 	if (reading || s.n) text = NULL;
 	else if (!s.show && s.preview == POD_PREVIEW_FAILED) text = tr("Couldn't load. Tap to retry");
@@ -543,7 +504,7 @@ static void sync_status(void) {
 	kit_label_set(s.status, text);
 	lv_obj_update_layout(s.status);
 	int32_t bottom = kit_content_bottom() - KIT_STATUS_H - KIT_TOPBAR_H;
-	lv_obj_set_pos(s.status, KIT_MARGIN, HEAD_H + (bottom - HEAD_H - lv_obj_get_height(s.status)) / 2);
+	lv_obj_set_pos(s.status, KIT_MARGIN, PAGEHDR_H + (bottom - PAGEHDR_H - lv_obj_get_height(s.status)) / 2);
 }
 
 /* What the page says besides its rows, after the episodes or what runs changed. */
@@ -761,41 +722,17 @@ static bool available(intptr_t arg, const char *state) {
 	return ui_userdata() && userdata_show_get(ui_userdata(), (int64_t)arg, NULL);
 }
 
-/* The cover and the text beside it, a part that takes the hold; the buttons and the hairline are the header's own. */
-static lv_obj_t *make_head(lv_obj_t *parent) {
-	lv_obj_t *h = lv_obj_create(parent);
-	lv_obj_remove_style_all(h);
-	lv_obj_set_size(h, 480, MOSAIC_TOP + COVER);
-	lv_obj_remove_flag(h, LV_OBJ_FLAG_SCROLLABLE);
-	lv_obj_add_flag(h, LV_OBJ_FLAG_CLICKABLE); /* for the hold only: no pressed colour, as a tap does nothing */
-	lv_obj_add_event_cb(h, on_head_hold, LV_EVENT_LONG_PRESSED, NULL);
-	s.art = rows_art_create(h, COVER);
-	lv_obj_set_pos(s.art, KIT_MARGIN, MOSAIC_TOP);
-	s.title = mosaic_header_label(h, type_title, ROLE_TEXT, MOSAIC_TOP, 2);
-	s.author = mosaic_header_label(h, type_secondary, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
-	s.summary = mosaic_header_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
-	return h;
-}
-
-/* The main button (sync_buttons sets its look and text), its text cut where a language's is too long for it. */
-static lv_obj_t *make_main(lv_obj_t *parent) {
-	lv_obj_t *b = kit_button(parent, KIT_BUTTON_PRIMARY, ICON_PLAY, "", KIT_MARGIN, MOSAIC_LINED_BUTTONS_Y, PLAY_W,
-		on_play, NULL);
-	lv_obj_t *l = kit_button_label(b);
-	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-	lv_obj_set_style_max_width(l, PLAY_W - 24 - 34, 0); /* the padding, and the icon with its gap */
-	lv_obj_set_height(l, lv_font_get_line_height(type_button));
-	return b;
-}
-
-/* The subscription's circle: a bare icon, as a Spotify album's save; a press dims it. */
-static lv_obj_t *make_circle(lv_obj_t *parent) {
-	lv_obj_t *b = kit_icon_button_sized(parent, ICON_PLUS_CIRCLE, SUBSCRIBE_X, MOSAIC_LINED_BUTTONS_Y, KIT_BUTTON_H,
-		on_subscribe, NULL);
-	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, LV_STATE_PRESSED);
-	lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
-	style_text(lv_obj_get_child(b, 0), &icons_r44, ROLE_TEXT);
-	return b;
+/* Under the cover and the text beside it (which take no press), the part that takes the header's hold: no pressed
+ * colour, as a tap does nothing. Also where the fast-scroll bar stays out of. */
+static lv_obj_t *make_hold_area(lv_obj_t *box) {
+	lv_obj_t *a = lv_obj_create(box);
+	lv_obj_remove_style_all(a);
+	lv_obj_set_size(a, 480, MOSAIC_TOP + PAGEHDR_ART);
+	lv_obj_remove_flag(a, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(a, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(a, on_head_hold, LV_EVENT_LONG_PRESSED, NULL);
+	lv_obj_move_to_index(a, 0); /* behind the cover and the text */
+	return a;
 }
 
 void show_page_create(void) {
@@ -813,15 +750,16 @@ void show_page_create(void) {
 		.backdrop = true,
 	};
 	s.header = nav_header(root, "", true);
-	nav_header_set_large_title(s.header, true); /* the header's title stands for it until it scrolls away */
 	lv_obj_t *body = rows_body(root);
-	s.list = vlist_create(body, KIT_ROW_H, HEAD_H, make_row, bind_row, NULL);
+	s.list = vlist_create(body, KIT_ROW_H, PAGEHDR_H, make_row, bind_row, NULL);
 	vlist_set_fastscroll(s.list, on_label, NULL);
-	lv_obj_t *h = vlist_header(s.list);
-	vlist_set_fastscroll_over(s.list, make_head(h)); /* no button: under the column, the bar's */
-	s.play = make_main(h);
-	s.subscribe = make_circle(h);
-	s.line = kit_hairline(h, KIT_MARGIN, MOSAIC_LINED_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+	pagehdr_create(&s.hdr, s.header, s.list);
+	s.author = pagehdr_label(&s.hdr, type_secondary, ROLE_TEXT_DIM, 1);
+	s.summary = pagehdr_label(&s.hdr, type_caption, ROLE_TEXT_DIM, 2); /* "12 episodes · 3 downloaded" may wrap */
+	lv_label_set_long_mode(s.summary, LV_LABEL_LONG_MODE_WRAP);
+	vlist_set_fastscroll_over(s.list, make_hold_area(s.hdr.box)); /* no button: under the column, the bar's */
+	s.play = pagehdr_button(&s.hdr, KIT_BUTTON_PRIMARY, ICON_PLAY, "", on_play, NULL);
+	s.subscribe = pagehdr_circle(&s.hdr, on_subscribe, NULL);
 	nav_header_track(s.header, vlist_scroller(s.list));
 	lv_obj_add_event_cb(vlist_scroller(s.list), on_scroll, LV_EVENT_SCROLL, NULL);
 	s.spinner = spinner_create_page(body);
