@@ -2,33 +2,29 @@
 
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/ui/focus.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
-#include "src/ui/nighttint.h"
-#include "src/ui/palette.h"
 #include "src/ui/scr_dac.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
 
-#define FRAME_MS 40 /* 25 fps: silky motion with minimal CPU load during background scan */
-#define SILK_W 420
-#define SILK_H 210
-#define SILK_SAMPLES 72
-#define SILK_STRANDS 8
+/* As the welcome: a line, the count standing where the name stood, a line under it; then the track. */
+enum { TRACK_W = 292, TRACK_X = (480 - TRACK_W) / 2, TRACK_Y = FOCUS_BASELINE + 88, TRACK_H = 5, DIGIT_W = 75, DIGIT_H = 90, SPACE_W = 24 };
 
 typedef enum { PH_STARTING, PH_SCANNING, PH_COVERS, PH_READY } phase_t;
 
 static struct {
 	nav_screen_t scr;
-	lv_obj_t *silk_img;
+	focus_t focus;
+	lv_obj_t *track, *fill;
 	lv_obj_t *count_lbl;
-	lv_obj_t *detail_lbl;
+	lv_obj_t *detail_lbl, *ready_lbl;
 	lv_obj_t *artist_lbl;
 	lv_obj_t *album_lbl;
 	lv_font_t digits;
@@ -49,170 +45,24 @@ static struct {
 	float phase_age;
 	float ready_hold;
 	float ratio_shown;
-
-	/* Wave buffer allocated on show and freed on hide. */
-	uint16_t *silk_px;
-	uint16_t last_bg_px;
-	int prev_y0, prev_y1;
-	float silk_env[SILK_SAMPLES + 1];
-	lv_image_dsc_t silk_dsc;
 } s;
 
 static inline float clampf(float x, float lo, float hi) {
 	return x < lo ? lo : x > hi ? hi : x;
 }
 
-static inline float smoothstep(float x) {
-	x = clampf(x, 0.0f, 1.0f);
-	return x * x * (3.0f - 2.0f * x);
-}
-
-static void free_buffers(void) {
-	free(s.silk_px);
-	s.silk_px = NULL;
-}
-
-static bool alloc_overtones(void) {
-	if (s.silk_px) return true;
-	s.silk_px = calloc(SILK_W * SILK_H, sizeof *s.silk_px);
-	if (!s.silk_px) return false;
-	s.last_bg_px = 0x1234; /* force full clear on first frame */
-	s.prev_y0 = 0;
-	s.prev_y1 = SILK_H - 1;
-	for (int i = 0; i <= SILK_SAMPLES; i++) {
-		float v = (float)i / (float)SILK_SAMPLES * 2.0f - 1.0f;
-		s.silk_env[i] = expf(-4.3f * v * v);
-	}
-	s.silk_dsc = (lv_image_dsc_t){
-		.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = SILK_W, .h = SILK_H, .stride = SILK_W * 2},
-		.data_size = SILK_W * SILK_H * 2,
-		.data = (const uint8_t *)s.silk_px,
-	};
-	lv_image_set_src(s.silk_img, &s.silk_dsc);
-	return true;
-}
-
-static inline void blend_px(uint16_t *dst, int r, int g, int b, int ia) {
-	if (ia <= 1) return;
-	if (ia >= 254) {
-		*dst = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-		return;
-	}
-	uint16_t p = *dst;
-	int dr = ((p >> 11) & 0x1F) * 255 / 31;
-	int dg = ((p >> 5) & 0x3F) * 255 / 63;
-	int db = (p & 0x1F) * 255 / 31;
-	int nr = dr + (((r - dr) * ia) >> 8);
-	int ng = dg + (((g - dg) * ia) >> 8);
-	int nb = db + (((b - db) * ia) >> 8);
-	*dst = (uint16_t)(((nr & 0xF8) << 8) | ((ng & 0xFC) << 3) | (nb >> 3));
-}
-
-static void mix_rgb(uint32_t a, uint32_t b, float t, int out[3]) {
-	int ar = (int)((a >> 16) & 0xFF), ag = (int)((a >> 8) & 0xFF), ab = (int)(a & 0xFF);
-	int br = (int)((b >> 16) & 0xFF), bg = (int)((b >> 8) & 0xFF), bb = (int)(b & 0xFF);
-	out[0] = ar + (int)((br - ar) * t);
-	out[1] = ag + (int)((bg - ag) * t);
-	out[2] = ab + (int)((bb - ab) * t);
-}
-
-static void fill_rows(int y0, int y1, uint16_t px) {
-	if (y0 < 0) y0 = 0;
-	if (y1 >= SILK_H) y1 = SILK_H - 1;
-	if (y0 > y1) return;
-	uint32_t pair = ((uint32_t)px << 16) | px;
-	uint32_t *dst = (uint32_t *)&s.silk_px[y0 * SILK_W];
-	size_t n = (size_t)(y1 - y0 + 1) * (SILK_W / 2);
-	for (size_t i = 0; i < n; i++) dst[i] = pair;
-}
-
-static void render_overtones(float t, float wake, float settle, float ratio, bool cover_mode) {
-	if (!alloc_overtones()) return;
-	const palette_t *pal = palette_get(style_appearance(), style_accent());
-	uint32_t bg_hex = pal->bg;
-	uint32_t fg_hex = pal->text;
-	uint32_t acc_hex = pal->accent;
-	uint32_t fill_hex = pal->accent_fill;
-	uint16_t bg_px = nighttint_px(bg_hex);
-
-	if (bg_px != s.last_bg_px) {
-		fill_rows(0, SILK_H - 1, bg_px);
-		s.last_bg_px = bg_px;
-	} else {
-		fill_rows(s.prev_y0, s.prev_y1, bg_px);
-	}
-
-	float energy = (0.44f + 0.56f * wake) * (1.0f - 0.80f * settle);
-	float theta = t * 1.18f;
-	float ya[SILK_SAMPLES + 1], yb[SILK_SAMPLES + 1];
-	const float cy = (float)SILK_H * 0.5f;
-	for (int i = 0; i <= SILK_SAMPLES; i++) {
-		float v = (float)i / (float)SILK_SAMPLES * 2.0f - 1.0f;
-		float env = s.silk_env[i] * energy;
-		ya[i] = cy + env * (76.0f * sinf(7.0f * v - theta) + 13.0f * cosf(12.0f * v + theta * 0.7f));
-		yb[i] = cy + env * (54.0f * sinf(7.0f * v - theta + 2.3f) + 17.0f * cosf(11.0f * v + theta * 0.7f));
-	}
-
-	int split_x = cover_mode ? (int)(ratio * (float)SILK_W + 0.5f) : SILK_W;
-	int min_y = SILK_H - 1, max_y = 0;
-	const float seg_scale = (float)SILK_SAMPLES / (float)(SILK_W - 1);
-
-	for (int j = 0; j < SILK_STRANDS; j++) {
-		float k = (float)j / (float)(SILK_STRANDS - 1);
-		bool edge = (j == 0 || j == SILK_STRANDS - 1);
-		float half_w = edge ? 1.45f : 0.78f;
-
-		int bright[3], dim[3];
-		if (j == 0) mix_rgb(acc_hex, fg_hex, 0.38f, bright);
-		else if (j == SILK_STRANDS - 1) mix_rgb(acc_hex, acc_hex, 0.0f, bright);
-		else mix_rgb(bg_hex, fill_hex, 0.34f + k * 0.32f, bright);
-		mix_rgb(bg_hex, fg_hex, edge ? 0.28f : 0.13f, dim);
-
-		/* Precompute y and thickness per segment (72 segments instead of 420 sqrtf calls). */
-		float ys[SILK_SAMPLES + 1], ry_seg[SILK_SAMPLES];
-		for (int i = 0; i <= SILK_SAMPLES; i++) ys[i] = ya[i] + (yb[i] - ya[i]) * k;
-		for (int i = 0; i < SILK_SAMPLES; i++) {
-			float dy = (ys[i + 1] - ys[i]) * seg_scale;
-			ry_seg[i] = half_w * sqrtf(1.0f + dy * dy);
-		}
-
-		for (int x = 0; x < SILK_W; x++) {
-			float fx = (float)x * seg_scale;
-			int i0 = (int)fx;
-			if (i0 >= SILK_SAMPLES) i0 = SILK_SAMPLES - 1;
-			float frac = fx - (float)i0;
-			float y = ys[i0] + (ys[i0 + 1] - ys[i0]) * frac;
-			float r_y = ry_seg[i0];
-			int y0 = (int)floorf(y - r_y - 0.6f);
-			int y1 = (int)ceilf(y + r_y + 0.6f);
-			if (y0 < 0) y0 = 0;
-			if (y1 >= SILK_H) y1 = SILK_H - 1;
-			if (y0 < min_y) min_y = y0;
-			if (y1 > max_y) max_y = y1;
-
-			const int *col = x <= split_x ? bright : dim;
-			float edge_r = r_y + 0.6f;
-			for (int py = y0; py <= y1; py++) {
-				float cov = edge_r - fabsf((float)py - y);
-				if (cov <= 0.0f) continue;
-				int ia = cov >= 1.0f ? 255 : (int)(cov * 255.0f);
-				blend_px(&s.silk_px[py * SILK_W + x], col[0], col[1], col[2], ia);
-			}
-		}
-	}
-	s.prev_y0 = min_y;
-	s.prev_y1 = max_y;
-	lv_obj_invalidate(s.silk_img);
-}
-
 /* ---- typography & lifecycle ------------------------------------------------- */
 
-/* Equal advances keep the leading digits still as the last ones change. */
+/* Equal advances keep the leading digits still as the last ones change; the thin space between thousands is the font's
+ * own space, narrower. */
 static bool count_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint32_t ch, uint32_t next) {
-	if (!count_regular_88.get_glyph_dsc(font, glyph, ch, next)) return false;
-	if (ch >= '0' && ch <= '9') {
-		glyph->ofs_x += (54 - (int)glyph->adv_w) / 2;
-		glyph->adv_w = 54;
+	bool thin = ch == 0x2009;
+	if (!scan_light_128.get_glyph_dsc(font, glyph, thin ? ' ' : ch, next)) return false;
+	if (thin) {
+		glyph->adv_w = SPACE_W;
+	} else if (ch >= '0' && ch <= '9') {
+		glyph->ofs_x += (DIGIT_W - (int)glyph->adv_w) / 2;
+		glyph->adv_w = DIGIT_W;
 	}
 	return true;
 }
@@ -242,16 +92,24 @@ static void refresh_copy(void) {
 		detail = tr("Preparing your library");
 	}
 	if (!num[0] || s.phase == PH_READY) {
-		kit_label_set(s.artist_lbl, s.phase == PH_READY && ui_library() ? tr("Library ready") : "");
+		kit_label_set(s.artist_lbl, "");
 		kit_label_set(s.album_lbl, "");
 	}
-	/* Use the smaller display font only for numbers wider than the screen. */
-	const lv_font_t *font = s.phase != PH_COVERS && s.files_found >= 10000000 ? type_display : &s.digits;
+	bool ready = s.phase == PH_READY && ui_library();
+	lv_obj_set_flag(s.ready_lbl, LV_OBJ_FLAG_HIDDEN, !ready);
+	/* Use the smaller fonts only for numbers wider than the screen. */
+	const lv_font_t *font = &s.digits;
+	if (s.phase != PH_COVERS && s.files_found >= 1000000)
+		font = s.files_found >= 10000000 ? type_display : &count_regular_88;
 	if (lv_obj_get_style_text_font(s.count_lbl, 0) != font)
 		lv_obj_set_style_text_font(s.count_lbl, font, 0);
 	kit_label_set(s.count_lbl, num);
 	kit_label_set(s.detail_lbl, detail);
-	lv_obj_set_y(s.detail_lbl, num[0] ? 502 : 431);
+	lv_obj_set_y(s.count_lbl, FOCUS_BASELINE - (font->line_height - font->base_line));
+	/* Over the digits, or straight over the line that has none. */
+	lv_obj_set_y(s.ready_lbl, FOCUS_BASELINE - (num[0] ? DIGIT_H + 26 : 0) - lv_font_get_line_height(type_body));
+	lv_obj_set_flag(s.track, LV_OBJ_FLAG_HIDDEN, !num[0]);
+	lv_obj_set_flag(s.fill, LV_OBJ_FLAG_HIDDEN, !num[0]);
 }
 
 /* Read actual progress between commits. Give each discovery time to be read,
@@ -286,7 +144,7 @@ static void finish_to_home(void) {
 static void on_tick(lv_timer_t *tm) {
 	(void)tm;
 	if (!s.running || s.screen_off) return;
-	float dt = (float)FRAME_MS / 1000.0f;
+	float dt = (float)FOCUS_FRAME_MS / 1000.0f;
 	s.t += dt;
 	s.phase_age += dt;
 	sample_scan();
@@ -301,9 +159,17 @@ static void on_tick(lv_timer_t *tm) {
 		return;
 	}
 
-	float wake = s.phase == PH_STARTING ? smoothstep(s.phase_age / 1.2f) : 1.0f;
-	float settle = s.phase == PH_READY ? smoothstep(s.phase_age / 0.9f) : 0.0f;
-	render_overtones(s.t, wake, settle, s.ratio_shown, s.phase == PH_COVERS);
+	focus_draw(&s.focus);
+	/* Discovery has no total. Only the cover pass can fill the track by percentage. */
+	int w = TRACK_W, x = TRACK_X;
+	if (s.phase == PH_SCANNING) {
+		w = TRACK_W / 4;
+		x += (int)((TRACK_W - w) * (0.5f - 0.5f * cosf(s.t * 3.6f)));
+	} else if (s.phase == PH_COVERS) {
+		w = TRACK_H + (int)((TRACK_W - TRACK_H) * s.ratio_shown);
+	}
+	lv_obj_set_width(s.fill, w);
+	lv_obj_set_x(s.fill, x);
 }
 
 /* ---- nav hooks & public API ------------------------------------------------- */
@@ -328,7 +194,7 @@ static void loading_show(intptr_t arg, int32_t scroll_y) {
 	dac_bar_sync(); /* hides status bar, Control Panel, mini player, Now Playing */
 	refresh_copy();
 
-	if (!s.timer) s.timer = lv_timer_create(on_tick, FRAME_MS, NULL);
+	if (!s.timer) s.timer = lv_timer_create(on_tick, FOCUS_FRAME_MS, NULL);
 	on_tick(NULL);
 
 	if (!s.preview) {
@@ -360,7 +226,7 @@ static void loading_hide(void) {
 		lv_timer_delete(s.timer);
 		s.timer = NULL;
 	}
-	free_buffers();
+	focus_free(&s.focus);
 	dac_bar_sync();
 	const ui_actions_t *a = ui_actions();
 	if (!s.preview && a && a->setup_loading) a->setup_loading(false);
@@ -428,12 +294,14 @@ void loading_library_event(const lib_event_t *ev) {
 void loading_screen(bool on) {
 	s.screen_off = !on;
 	if (s.timer) {
-		if (on) lv_timer_resume(s.timer);
-		else lv_timer_pause(s.timer);
+		if (on) {
+			focus_resume(&s.focus);
+			lv_timer_resume(s.timer);
+		} else lv_timer_pause(s.timer);
 	}
 }
 
-static lv_obj_t *center_label(lv_obj_t *root, const lv_font_t *font, role_t role, int y) {
+static lv_obj_t *line_label(lv_obj_t *root, const lv_font_t *font, role_t role, int y) {
 	lv_obj_t *label = kit_label(root, font, role, 480 - 2 * KIT_MARGIN);
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_pos(label, KIT_MARGIN, y);
@@ -455,18 +323,29 @@ void loading_create(void) {
 	};
 	style_bg(root, ROLE_BG);
 
-	s.silk_img = lv_image_create(root);
-	lv_obj_set_size(s.silk_img, SILK_W, SILK_H);
-	lv_obj_set_pos(s.silk_img, (480 - SILK_W) / 2, 168);
-	lv_obj_remove_flag(s.silk_img, LV_OBJ_FLAG_CLICKABLE);
+	focus_create(&s.focus, root, ROLE_BG, false);
+	s.track = lv_obj_create(root);
+	s.fill = lv_obj_create(root);
+	for (int i = 0; i < 2; i++) {
+		lv_obj_t *bar = i ? s.fill : s.track;
+		lv_obj_remove_style_all(bar);
+		lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+		lv_obj_set_size(bar, TRACK_W, TRACK_H);
+		lv_obj_set_pos(bar, TRACK_X, TRACK_Y);
+		lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, 0);
+		style_bg(bar, ROLE_TEXT);
+	}
+	lv_obj_set_style_bg_opa(s.track, 56, 0);
 
-	s.digits = count_regular_88;
+	s.digits = scan_light_128;
 	s.digits.get_glyph_dsc = count_glyph;
-	s.digits.fallback = type_display; /* percent sign */
-	s.count_lbl = center_label(root, &s.digits, ROLE_TEXT, 413);
-	s.detail_lbl = center_label(root, type_label, ROLE_TEXT_DIM, 502);
-	s.artist_lbl = center_label(root, type_button, ROLE_TEXT, 644);
-	s.album_lbl = center_label(root, type_label, ROLE_TEXT_DIM, 681);
+	s.count_lbl = line_label(root, &s.digits, ROLE_TEXT, 0);
+	s.detail_lbl = line_label(root, type_body, ROLE_TEXT, FOCUS_BASELINE + 24);
+	s.ready_lbl = line_label(root, type_body, ROLE_TEXT, 0);
+	lv_label_set_text(s.ready_lbl, tr("Library ready"));
+	s.artist_lbl = line_label(root, type_button, ROLE_TEXT, TRACK_Y + 34);
+	s.album_lbl = line_label(root, type_label, ROLE_TEXT, TRACK_Y + 70);
+	lv_obj_set_style_text_opa(s.album_lbl, FOCUS_SOFT_OPA, 0);
 
 	nav_register(SCR_LOADING, &s.scr);
 }

@@ -110,6 +110,11 @@ msgstr ""
 msgid "%1$s, %2$d %3$s"
 msgstr ""
 
+#. TR: weekday, day of month, month, year: "Friday, 23 October 2026".
+#, c-format
+msgid "%1$s, %2$d %3$s %4$d"
+msgstr ""
+
 #. TR: first the minutes part, then the plays part: "1,682 minutes of music, 448 plays."
 #, c-format
 msgid "%1$s, %2$s."
@@ -542,6 +547,9 @@ msgstr ""
 msgid "A change stops the sound for a moment, and is kept for this device."
 msgstr ""
 
+msgid "A few quick choices. You can change them later in Settings."
+msgstr ""
+
 msgid "A name can't contain /"
 msgstr ""
 
@@ -581,9 +589,6 @@ msgid "About koto"
 msgstr ""
 
 msgid "Accent"
-msgstr ""
-
-msgid "Accent colour"
 msgstr ""
 
 msgid "Accept"
@@ -1043,6 +1048,9 @@ msgstr ""
 msgid "Check automatically"
 msgstr ""
 
+msgid "Check the time and your time zone."
+msgstr ""
+
 #. TR: shown in the top bar while shows are checked for new episodes: "Checking 3 of 12…".
 #, c-format
 msgid "Checking %1$d of %2$d…"
@@ -1069,13 +1077,13 @@ msgstr ""
 msgid "Choose another name"
 msgstr ""
 
+msgid "Choose how to open it."
+msgstr ""
+
 msgid "Choose how your player looks."
 msgstr ""
 
 msgid "Choose network"
-msgstr ""
-
-msgid "Choose where music and audiobooks live on your card."
 msgstr ""
 
 #. TR: the button that empties the list of recent searches.
@@ -1663,11 +1671,6 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
-msgid ""
-"Files in your audiobooks folder, .m4b files, and Audiobook-tagged tracks "
-"appear in Audiobooks. You can change these anytime in Settings."
-msgstr ""
-
 #. TR: one of a parametric EQ's ten filters; %d is its number, 1 to 10
 #, c-format
 msgid "Filter %d"
@@ -1695,6 +1698,9 @@ msgstr ""
 
 #, c-format
 msgid "Filter %ld: no Q"
+msgstr ""
+
+msgid "Finish"
 msgstr ""
 
 msgid "Finished"
@@ -1734,6 +1740,9 @@ msgstr ""
 msgid ""
 "For a HiBy firmware, use Restart into stock player, then the stock player's "
 "own update."
+msgstr ""
+
+msgid "For streaming, podcasts and updates."
 msgstr ""
 
 msgid "Forget This Device"
@@ -2526,6 +2535,9 @@ msgstr ""
 
 #. TR: the equalizer setting shown is not the one chosen: the same button, which chooses it
 msgid "Not in use"
+msgstr ""
+
+msgid "Not now"
 msgstr ""
 
 msgid "Not open yet"
@@ -3454,9 +3466,6 @@ msgstr ""
 msgid "Swipe to change track"
 msgstr ""
 
-msgid "Sync your clock or set it manually."
-msgstr ""
-
 msgid "Synchronised"
 msgstr ""
 
@@ -3546,6 +3555,9 @@ msgid "The queue is full"
 msgstr ""
 
 msgid "The sender"
+msgstr ""
+
+msgid "The time is set over Wi-Fi."
 msgstr ""
 
 msgid "The update can't be read from the card."
@@ -3861,10 +3873,14 @@ msgctxt "weekday"
 msgid "Wednesday"
 msgstr ""
 
-msgid "Welcome to koto"
+#. TR: the name, koto, is written large under this line.
+msgid "Welcome to"
 msgstr ""
 
 msgid "When the screen is off"
+msgstr ""
+
+msgid "Where your music and audiobooks are."
 msgstr ""
 
 msgid "White"

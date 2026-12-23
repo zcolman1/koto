@@ -610,6 +610,10 @@ int wifi_clock_sets(void) {
 	return w.clock_sets;
 }
 
+bool wifi_clock_synced(void) {
+	return w.clock_sets > 0;
+}
+
 bool wifi_clock_setting(void) {
 	return w.clock_busy && w.clock_sets == 0;
 }

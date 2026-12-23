@@ -10,7 +10,7 @@ icons_r24 regular 24 caret-right info lightning check shuffle speaker-high speak
 icons_r28 regular 28 speaker-high speaker-low speaker-x caret-left magnifying-glass gear-six squares-four list playlist folder-simple music-note-simple music-notes books vinyl-record microphone-stage music-note funnel-simple queue circle-half minus plus moon bluetooth wifi-high sliders-horizontal timer shuffle repeat repeat-once lock-simple lock-key hand-tap hourglass-medium moon-stars waveform headphones usb broadcast spotify-logo arrows-clockwise microphone radio cloud-rain battery-full battery-high battery-medium battery-low battery-empty battery-charging chart-bar clock-counter-clockwise heart hard-drives sparkle fire file image trash
 icons_r32 regular 32 caret-down heart shuffle repeat repeat-once queue caret-left magnifying-glass squares-four list funnel-simple gear-six power music-notes books vinyl-record microphone-stage music-note playlist folder-simple bluetooth broadcast spotify-logo tidal-logo usb wifi-high download-simple folder-simple-plus clock-counter-clockwise plus arrows-clockwise microphone globe radio dots-three cloud-rain bookmark-simple chart-bar x-circle cards-three plus-circle
 icons_r56 regular 56 arrow-counter-clockwise arrow-clockwise tidal-logo
-icons_r64 regular 64 usb bluetooth download-simple radio
+icons_r64 regular 64 usb bluetooth download-simple radio wifi-high
 icons_b26 bold 26 wifi-high bluetooth cloud-rain timer speaker-simple-high caret-up
 icons_b22 bold 22 percent
 icons_f24 fill 24 play pause heart chart-bar x-circle stop arrow-fat-up subtitles tidal-logo

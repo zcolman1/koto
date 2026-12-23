@@ -50,6 +50,7 @@ void wifi_set_clock_auto(bool on);
 
 /* The network's clock sets that succeeded this run (the host check's `clockauto`). */
 int wifi_clock_sets(void);
+bool wifi_clock_synced(void); /* ... there was one (ui_actions_t's clock_synced) */
 /* The clock is being set from the network and has not been yet this run: it may be wrong until then, and HTTPS
  * (certificates checked against it) may fail. The r1net jobs wait for it (podcasts' gate; podnet_kick at its end). */
 bool wifi_clock_setting(void);

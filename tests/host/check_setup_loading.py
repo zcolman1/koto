@@ -24,7 +24,8 @@ def check(initial, change, expect_prompt):
         (udc / "state").write_text(initial + "\n")
         # The ready message alone lasts longer than this timeout. Home gets a fresh second.
         (base / "settings.ini").write_text("display.timeout=1\n")
-        commands = ["wait 250", "dump", *["tapon Continue"] * 3, "tapon Get started", "wait 150"]
+        commands = ["wait 250", "dump", "tapon Get started", "tapon Continue", "tapon Not now",
+                    *["tapon Continue"] * 2, "tapon Finish", "wait 150"]
         if change:
             commands.append("udc " + change)
         commands += ["wait 850", "dump", "wait 800", "dump", "quit"]
@@ -40,7 +41,7 @@ def check(initial, change, expect_prompt):
         out = run.stdout
         assert run.returncode == 0 and out.count("dump: end") == 3, out
         setup, loading, home, _ = out.split("dump: end")
-        assert "Continue" in setup and "USB connected" not in setup, out
+        assert "Welcome" in setup and "USB connected" not in setup, out
         assert "Library ready" in loading and "USB connected" not in loading, out
         assert "Home" in home and ("USB connected" in home) == expect_prompt, out
         print(f"ok: USB {initial} at startup, {change or 'unchanged'} during loading")

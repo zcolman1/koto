@@ -452,9 +452,10 @@ typedef struct {
 	void (*file_copy_cancel)(const char *src_abs); /* the copy of src_abs, running or queued (as file_copy took it) */
 
 	/* The clock (Setup, the Date & time page). get_clock: now, local, and the prefs.
-	 * set_clock writes clock.offset_min, clock.24h and clock.show, sets the time
+	 * set_clock writes clock.offset_min, clock.24h and clock.show, sets the time (unless c has the clock's own
+	 * minute: its seconds stay, and once the network has set it another zone moves the time shown, not the clock)
 	 * and refreshes the bar; on failure none of that happens. setup_done marks
-	 * setup.done (Setup's Get started, after its set_clock: never another page's). */
+	 * setup.done (Setup's last button: never another page's). */
 	void (*get_clock)(ui_clock_t *out);
 	bool (*set_clock)(const ui_clock_t *c); /* false: refused, nothing changed (a toast shows) */
 	void (*setup_done)(void);
@@ -567,6 +568,7 @@ typedef struct {
 	void (*wifi_forget)(const char *ssid);
 	bool (*clock_auto)(void);
 	void (*set_clock_auto)(bool on); /* saves clock.auto */
+	bool (*clock_synced)(void); /* the network has set the clock this run */
 
 	/* Last.fm (lastfm.h): lastfm_state fills the page's state; sign in (the password goes no further than the
 	 * call), send the plays that wait, sign out (the plays go), sending automatically on or off, discard the plays that

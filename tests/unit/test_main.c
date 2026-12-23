@@ -101,6 +101,7 @@ void run_otgnak_tests(void);
 void run_lsend_tests(void);
 void run_backdrop_tests(void);
 void run_flowdraw_tests(void);
+void run_focus_tests(void);
 void run_libshuffle_tests(void);
 void run_fileop_tests(void);
 void run_filemove_tests(void);
@@ -210,6 +211,7 @@ static const struct {
 	{"lsend", run_lsend_tests},
 	{"night", run_night_tests},
 	{"flowdraw", run_flowdraw_tests},
+	{"focus", run_focus_tests},
 	{"libshuffle", run_libshuffle_tests},
 	{"fileop", run_fileop_tests},
 	{"filemove", run_filemove_tests},

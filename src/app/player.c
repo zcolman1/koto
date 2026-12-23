@@ -3108,11 +3108,22 @@ static void act_get_clock(ui_clock_t *out) {
 	out->show = pref_on("clock.show");
 }
 
+/* c's date and time are the clock's (or were, up to late_s ago): read from it, not set by hand. */
+static bool clock_unchanged(const ui_clock_t *c, int late_s) {
+	struct tm tm = {.tm_year = c->year - 1900, .tm_mon = c->month - 1, .tm_mday = c->day, .tm_hour = c->hour,
+					.tm_min = c->minute, .tm_isdst = -1};
+	time_t t = mktime(&tm), now = clock_now();
+	return t != (time_t)-1 && now >= t && now < t + 60 + late_s;
+}
+
 static bool act_set_clock(const ui_clock_t *c) {
 	bool named = c->zone[0] && zones_valid(zones_root(), c->zone);
+	bool same_zone = c->offset_min == clock_pref_offset() && strcmp(prefs_get("clock.zone", ""), named ? c->zone : "") == 0;
+	/* Before the zone below changes. A synced clock only gets the zone: a second or two may have passed since c was read. */
+	bool keep = same_zone ? clock_unchanged(c, 0) : wifi_clock_synced() && clock_unchanged(c, 5);
 	if (named) clock_apply_zone(c->zone); /* before the time: it is local to this zone */
 	else clock_apply_tz(c->offset_min);
-	if (!clock_set_local(c->year, c->month, c->day, c->hour, c->minute)) {
+	if (!keep && !clock_set_local(c->year, c->month, c->day, c->hour, c->minute)) {
 		clock_apply_saved(); /* nothing changed: Setup stays open */
 		fprintf(stderr, "koto: cannot set the clock\n");
 		ui_toast(tr("Cannot set the clock"));
@@ -3333,6 +3344,7 @@ static const ui_actions_t ui_actions_impl = {
 	.wifi_forget = wifi_forget,
 	.clock_auto = wifi_clock_auto,
 	.set_clock_auto = wifi_set_clock_auto,
+	.clock_synced = wifi_clock_synced,
 	.dac_start = act_dac_start,
 	.dac_stop = system_dac_stop,
 	.dac_state = usbdac_state,
