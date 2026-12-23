@@ -36,7 +36,7 @@ static const int row_order[N_ROWS] = {ROW_LIBRARY, ROW_BOOKS, ROW_STREAMING, ROW
 
 /* The card message (no library): under the last row, the card state's text and button side by side
  * (its title is the dimmed rows' line); the mini player, with nothing to play, gives it the room
- * (minibar_set). */
+ * (minibar_set). With Now Playing a swipe away there is none: the rows fill the page, and the dimmed ones say it all. */
 #define CARD_GAP 16
 #define CARD_GUTTER 32
 #define CARD_BUTTON_W 160
@@ -44,6 +44,7 @@ static const int row_order[N_ROWS] = {ROW_LIBRARY, ROW_BOOKS, ROW_STREAMING, ROW
 static struct {
 	lv_obj_t *box, *text, *button, *button_label; /* box NULL: a library is open */
 	ui_card_t page;
+	const char *title; /* the state, as the dimmed rows' line */
 	bool says; /* a text or a button to show (home_card) */
 } card;
 
@@ -181,7 +182,23 @@ const char *home_card_text(void) {
 }
 
 void home_mini_shown(bool shown) {
-	if (card.box) lv_obj_set_flag(card.box, LV_OBJ_FLAG_HIDDEN, !card.says || shown);
+	if (card.box) lv_obj_set_flag(card.box, LV_OBJ_FLAG_HIDDEN, !card.says || shown || nav_np_swipe());
+}
+
+/* The dimmed rows (those that need the card) give the state as their line, and on the error page they are Retry: the
+ * message's button is under the mini player while Spotify's track shows (home_mini_shown), and with Now Playing a swipe
+ * away there is no message, so there the line says Retry too. */
+static void card_rows(void) {
+	char line[LINE_CAP];
+	bool error = card.page == UI_CARD_ERROR;
+	if (error && nav_np_swipe()) snprintf(line, sizeof line, "%s \xc2\xb7 %s", card.title, tr("Retry"));
+	else snprintf(line, sizeof line, "%s", card.title);
+	for (int i = 0; i < N_ROWS; i++) {
+		if (!home.dim[i]) continue;
+		lv_obj_remove_flag(home.row[i], LV_OBJ_FLAG_CLICKABLE); /* a line set on a row that takes taps is painted as an enabled one's */
+		set_line(i, line);
+		lv_obj_set_flag(home.row[i], LV_OBJ_FLAG_CLICKABLE, error);
+	}
 }
 
 void home_card(ui_card_t page, const char *detail) {
@@ -196,14 +213,8 @@ void home_card(ui_card_t page, const char *detail) {
 	}
 	snprintf(card_text, sizeof card_text, "%s", text[0] ? text : title);
 	if (!card.box) return; /* a library is open: the rows stay on */
-	/* The dimmed rows (those that need the card) give the state as their line. */
-	/* On the error page they are Retry too: the message's button is under the mini player while Spotify's track
-	 * shows (home_mini_shown). */
-	for (int i = 0; i < N_ROWS; i++) {
-		if (!home.dim[i]) continue;
-		set_line(i, title);
-		lv_obj_set_flag(home.row[i], LV_OBJ_FLAG_CLICKABLE, page == UI_CARD_ERROR);
-	}
+	card.title = title;
+	card_rows();
 	lv_label_set_text(card.text, text);
 	if (text[0]) lv_obj_remove_flag(card.text, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(card.text, LV_OBJ_FLAG_HIDDEN);
@@ -218,18 +229,19 @@ void home_card(ui_card_t page, const char *detail) {
 }
 
 /* The title, centred in its place at the top, then the rows and the card message under it. With no mini player the rows
- * share out the page to its end, unless the message needs the room. */
+ * share out the page to its end, and there is no message. */
 void home_place(void) {
 	int32_t y = nav_np_swipe() ? KIT_TOPBAR_H : MINI_TITLE_H;
-	int32_t row_h = nav_np_swipe() && !card.box ? (KIT_CONTENT_BOTTOM_BARE - KIT_STATUS_H - y) / N_ROWS : KIT_ROW_HUB_H;
+	int32_t row_h = kit_hub_row_h();
 	lv_obj_set_y(home.title, (y - lv_font_get_line_height(type_display)) / 2);
 	for (int k = 0; k < N_ROWS; k++, y += row_h) {
 		lv_obj_set_y(home.row[row_order[k]], y);
 		kit_hub_row_set_height(home.row[row_order[k]], row_h);
 	}
 	if (!card.box) return;
-	int32_t low = KIT_CONTENT_BOTTOM_BARE - KIT_STATUS_H - KIT_BUTTON_H; /* the button's lowest place */
-	lv_obj_align(card.box, LV_ALIGN_TOP_MID, 0, LV_MIN(y + CARD_GAP, low));
+	lv_obj_align(card.box, LV_ALIGN_TOP_MID, 0, y + CARD_GAP);
+	card_rows();
+	home_mini_shown(minibar_shown());
 }
 
 void home_create(void) {

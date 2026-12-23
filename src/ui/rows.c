@@ -715,7 +715,8 @@ void rows_art_restore_under(lv_obj_t *root) {
 static bool art_on_screen(const art_t *a) {
 	lv_area_t c;
 	lv_obj_get_coords(a->img, &c);
-	return c.y2 >= KIT_STATUS_H + KIT_TOPBAR_H && c.y1 < KIT_MINI_Y && c.x2 >= 0 && c.x1 < W;
+	int32_t bottom = kit_content_bottom() > KIT_CONTENT_BOTTOM ? 800 : KIT_MINI_Y; /* the mini player's top, or the screen's end */
+	return c.y2 >= KIT_STATUS_H + KIT_TOPBAR_H && c.y1 < bottom && c.x2 >= 0 && c.x1 < W;
 }
 
 void rows_art_load_under(lv_obj_t *root) {

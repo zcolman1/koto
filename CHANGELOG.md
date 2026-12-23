@@ -79,6 +79,9 @@ releases over Wi-Fi.
 - **Colour** in Display is now **Screen calibration**, so it isn't mistaken for the accent colour.
 - Menus and sheets stand out more clearly, especially in light mode. The controls at the
   top of an album poster adapt to the artwork behind each one.
+- With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the
+  folder picker use the space the mini player would have taken. Home keeps the same
+  layout without a card, with the rows that need one dimmed.
 
 ### Updates over Wi-Fi
 - **Settings > System > Updates** downloads signed releases to the SD card. You can keep

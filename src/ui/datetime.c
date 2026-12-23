@@ -17,6 +17,7 @@
 
 #define ROLLER_GAP 9
 #define ROLLER_LINE_SPACE 14 /* between a roller's rows */
+#define ROLLER_LINE_SPACE_BARE 21 /* ... of the Date and Time wheels with no mini player: they fill the page to its end */
 #define ROLLER_R 12
 #define FADE_INSET 8 /* the fades' ends short of the row's: clear of its card's round corners, past any text */
 #define ROW_FIRST 1 /* a wheel row's first roller: its band is child 0 */
@@ -106,8 +107,10 @@ static lv_obj_t *wheel_card(const char *text) {
 /* A wheel row: the rollers stand on the card with no box of their own; one band the row's width marks
  * the selected line behind all of them, and the lines above and below it fade into the card. */
 
+static int32_t line_space = ROLLER_LINE_SPACE; /* the wheels' being made */
+
 static int32_t pitch(void) { /* a roller line and the space under it */
-	return lv_font_get_line_height(type_body) + ROLLER_LINE_SPACE;
+	return lv_font_get_line_height(type_body) + line_space;
 }
 
 /* The fades' colour: the card's (or the sheet's) background, both ends of the gradient alike, so only
@@ -199,7 +202,7 @@ static lv_obj_t *roller(lv_obj_t *parent, const char *options) {
 	lv_roller_set_options(r, options, LV_ROLLER_MODE_NORMAL);
 	lv_obj_set_flex_grow(r, 1);
 	lv_obj_set_style_text_font(r, type_body, 0);
-	lv_obj_set_style_text_line_space(r, ROLLER_LINE_SPACE, LV_PART_MAIN);
+	lv_obj_set_style_text_line_space(r, line_space, LV_PART_MAIN);
 	lv_obj_set_style_border_width(r, 0, LV_PART_MAIN);
 	lv_obj_set_style_pad_all(r, 0, LV_PART_MAIN);
 	lv_roller_set_visible_row_count(r, ROLLER_ROWS);
@@ -401,6 +404,8 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	dt.offset_min = init->offset_min;
 	away = false;
 
+	/* On a page of their own with no mini player under them the wheels are taller. */
+	line_space = wheels_parent && kit_bottom_pad() < KIT_BOTTOM_INSET ? ROLLER_LINE_SPACE_BARE : ROLLER_LINE_SPACE;
 	lv_obj_t *r = row(wheel_card(tr("Date")), ROLE_PRESSED);
 	numbers(opts, sizeof opts, 1, 31, false);
 	dt.day = roller(r, opts);
@@ -426,6 +431,7 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	lv_obj_move_to_index(dt.ampm, ROW_FIRST + 2); /* hour, minute, then AM/PM */
 	row_done(r, ROLE_CARD);
 	lv_roller_set_selected(dt.minute, (uint32_t)clampi(init->minute, 0, 59), LV_ANIM_OFF);
+	line_space = ROLLER_LINE_SPACE; /* a sheet's (datetime_time_row) */
 
 	dt.clock_card = rows_card();
 	if (wheels_parent) dt.manual_value = link_row(tr("Set manually"), on_link_row, (void *)(intptr_t)SCR_DATETIME_SET);

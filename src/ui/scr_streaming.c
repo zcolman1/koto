@@ -50,6 +50,8 @@ static void on_radio(lv_event_t *e) {
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
 	(void)scroll_y;
+	kit_hub_rows_place(s.row, SVC_COUNT, ROWS_TOP);
+	kit_hub_rows_place((lv_obj_t *const[]){s.podcasts, s.radio}, 2, ROWS_TOP + SVC_COUNT * kit_hub_row_h());
 	refresh();
 	kit_hub_row_set_enabled(s.podcasts, ui_userdata() != NULL); /* the shows live in the card's user.db */
 	kit_hub_row_set_enabled(s.radio, ui_userdata() != NULL);    /* and the stations */

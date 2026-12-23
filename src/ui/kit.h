@@ -18,7 +18,8 @@
 #define KIT_MARGIN 24         /* the page's side margin */
 #define KIT_ROW_H 80          /* art rows */
 #define KIT_ROW_TEXT_H 76     /* text-only rows (Settings, sheets) */
-#define KIT_ROW_HUB_H 100     /* Home and Library rows */
+#define KIT_ROW_HUB_H 100     /* hub rows (kit_hub_row): Home, Online, More, DAC (kit_hub_row_h) */
+#define KIT_ROW_HUB_H_BARE 111 /* ... and without a mini player: Home's six share out the page to its end */
 #define KIT_ROW_BOOK_H 100
 #define KIT_BUTTON_H 64
 #define KIT_TOUCH_MIN 64      /* the smallest target anywhere in the app */
@@ -122,6 +123,10 @@ lv_obj_t *kit_hub_row(lv_obj_t *parent, const char *glyph, const char *title, in
 void kit_hub_row_set(lv_obj_t *row, const char *line, role_t line_role, const char *count);
 /* Another height than KIT_ROW_HUB_H, everything in the row centred in it. */
 void kit_hub_row_set_height(lv_obj_t *row, int32_t h);
+/* A hub page's row height: KIT_ROW_HUB_H, or KIT_ROW_HUB_H_BARE with no mini player's place (kit_set_mini_place). */
+int32_t kit_hub_row_h(void);
+/* A hub page's n rows, top to bottom from y, each kit_hub_row_h() tall: from the page's show, as the height changes. */
+void kit_hub_rows_place(lv_obj_t *const *rows, int n, int32_t y);
 /* Off: the title and the line are text_faint, the chip's glyph is text_faint on surface, the row
  * ignores presses and the chevron is hidden. kit_hub_row makes a row that is on. */
 void kit_hub_row_set_enabled(lv_obj_t *row, bool on);

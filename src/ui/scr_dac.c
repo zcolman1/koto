@@ -49,6 +49,7 @@ static void refresh(void) {
 static void on_show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
 	(void)scroll_y;
+	kit_hub_rows_place(s.row, N_ROWS, ROWS_TOP);
 	refresh();
 }
 

@@ -15,13 +15,12 @@
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
 
-/* The button ends where page content ends, above the mini player (music can play while receiving). */
-#define BTN_Y (KIT_CONTENT_BOTTOM - KIT_STATUS_H - KIT_BUTTON_H)
+#define COL_Y (KIT_TOPBAR_H + KIT_LARGE_TITLE_H) /* the ring and the lines, under the large title */
 
 static struct {
 	nav_screen_t scr;
 	dacring_t ring;
-	lv_obj_t *status, *detail, *bar, *progress, *button, *button_label;
+	lv_obj_t *col, *status, *detail, *bar, *progress, *button, *button_label;
 	ui_ls_phase_t phase;
 	bool to_wifi; /* the page is being left by its own Choose network button */
 } s;
@@ -142,6 +141,14 @@ static void on_button(lv_event_t *e) {
 	}
 }
 
+/* The button ends above the mini player (music can play while receiving), or near the screen's bottom without one; the
+ * column over it. */
+static void place(void) {
+	int32_t y = 800 - KIT_STATUS_H - kit_bottom_pad() - KIT_BUTTON_H;
+	lv_obj_set_y(s.button, y);
+	lv_obj_set_height(s.col, y - 8 - COL_Y);
+}
+
 /* Showing the page starts receiving; hiding it stops (the app decides what keeps running). to_wifi is true only
  * when the page was left by its own Choose network button, and the flag is read and cleared here. */
 static void show(intptr_t arg, int32_t scroll_y) {
@@ -149,6 +156,7 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	(void)scroll_y;
 	const ui_actions_t *a = ui_actions();
 	s.to_wifi = false;
+	place();
 	if (a && a->ls_page) a->ls_page(true, false);
 	refresh();
 }
@@ -175,11 +183,10 @@ void localsend_create(void) {
 	nav_header_set_large_title(header, true); /* no scroller is tracked: the large title is the title */
 	kit_large_title(root, "LocalSend", KIT_TOPBAR_H);
 
-	lv_obj_t *col = lv_obj_create(root);
+	lv_obj_t *col = s.col = lv_obj_create(root);
 	lv_obj_remove_style_all(col);
-	int32_t top = KIT_TOPBAR_H + KIT_LARGE_TITLE_H;
-	lv_obj_set_pos(col, 0, top);
-	lv_obj_set_size(col, 480, BTN_Y - 8 - top);
+	lv_obj_set_pos(col, 0, COL_Y);
+	lv_obj_set_width(col, 480);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_row(col, 12, 0);
@@ -193,8 +200,9 @@ void localsend_create(void) {
 	lv_obj_add_flag(s.bar, LV_OBJ_FLAG_HIDDEN);
 	s.progress = dacpage_line(col, type_secondary, ROLE_TEXT_DIM);
 
-	s.button = kit_button(root, KIT_BUTTON_PRIMARY, NULL, tr("Retry"), 16, BTN_Y, DACPAGE_CARD_W, on_button, NULL);
+	s.button = kit_button(root, KIT_BUTTON_PRIMARY, NULL, tr("Retry"), 16, 0, DACPAGE_CARD_W, on_button, NULL);
 	s.button_label = kit_button_label(s.button);
 	lv_obj_add_flag(s.button, LV_OBJ_FLAG_HIDDEN);
+	place();
 	nav_register(SCR_LOCALSEND, &s.scr);
 }

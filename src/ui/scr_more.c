@@ -92,6 +92,7 @@ static void on_files(lv_event_t *e) {
 static void show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
 	(void)scroll_y;
+	kit_hub_rows_place((lv_obj_t *const[]){s.localsend, s.ambient, s.recap, s.files}, 4, ROWS_TOP);
 	kit_hub_row_set_enabled(s.localsend, ui_library() != NULL); /* the files go to the card */
 	kit_hub_row_set_enabled(s.files, ui_library() != NULL); /* the card is what it browses */
 	kit_hub_row_set(s.recap, recap_has_new() ? tr("A new recap is ready") : "", ROLE_TEXT_DIM, NULL);

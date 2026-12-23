@@ -473,6 +473,18 @@ void kit_hub_row_set_height(lv_obj_t *row, int32_t h) {
 	hub_layout(row);
 }
 
+int32_t kit_hub_row_h(void) {
+	return no_mini_place ? KIT_ROW_HUB_H_BARE : KIT_ROW_HUB_H;
+}
+
+void kit_hub_rows_place(lv_obj_t *const *rows, int n, int32_t y) {
+	int32_t h = kit_hub_row_h();
+	for (int i = 0; i < n; i++, y += h) {
+		lv_obj_set_y(rows[i], y);
+		kit_hub_row_set_height(rows[i], h);
+	}
+}
+
 lv_obj_t *kit_hub_row_set_plain(lv_obj_t *row, bool wide) {
 	lv_obj_t *chip = hub_child(row, HUB_CHIP);
 	lv_obj_remove_style_all(chip);

@@ -218,6 +218,7 @@ static void do_show(inst_t *in, intptr_t arg, int32_t scroll_y) {
 	/* The list ends above "Save here" in the folder mode. */
 	int32_t h = 800 - KIT_STATUS_H - KIT_TOPBAR_H - PATH_H - (g.folder ? SAVE_H + SAVE_GAP : 0);
 	lv_obj_set_height(in->body, h);
+	lv_obj_set_y(in->save, 800 - KIT_STATUS_H - kit_bottom_pad() - SAVE_H); /* the list's last row ends SAVE_GAP over it */
 	if (g.folder) lv_obj_remove_flag(in->save, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(in->save, LV_OBJ_FLAG_HIDDEN);
 	if (g.folder) lv_obj_remove_flag(in->plus, LV_OBJ_FLAG_HIDDEN);
@@ -400,10 +401,9 @@ static void make_inst(int k, screen_id_t id, nav_screen_t scr) {
 	lv_obj_set_pos(in->note, 16, 24);
 	lv_obj_add_flag(in->note, LV_OBJ_FLAG_HIDDEN);
 
-	/* The folder mode's controls: "Save here" above the bottom inset and "+" in the bar (hidden in the
+	/* The folder mode's controls: "Save here" above the bottom inset (placed in do_show) and "+" in the bar (hidden in the
 	 * Equalizer's mode), then the New folder panel over the list. */
-	in->save = kit_button(scr.root, KIT_BUTTON_PRIMARY, NULL, tr("Save here"), KIT_MARGIN,
-		800 - KIT_STATUS_H - KIT_BOTTOM_INSET - SAVE_H, 480 - 2 * KIT_MARGIN, on_save, in);
+	in->save = kit_button(scr.root, KIT_BUTTON_PRIMARY, NULL, tr("Save here"), KIT_MARGIN, 0, 480 - 2 * KIT_MARGIN, on_save, in);
 	in->plus = kit_icon_button(in->header, ICON_FOLDER_SIMPLE_PLUS, 480 - KIT_BAR_TARGET, 0, on_plus, in);
 	make_namer(in);
 	nav_register(id, &in->scr);
