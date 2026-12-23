@@ -17,8 +17,12 @@
 
 /* An art row's text starts here, after the 64 px cover at x KIT_MARGIN (spec 6.4). */
 #define ROWS_TEXT_X 106
-/* A right-hand duration's width ("10:00:00" in type_secondary); it ends at the margin. */
+/* A right-hand duration's label ("10:00:00" in type_secondary is the widest); it ends at the margin. */
 #define ROWS_RIGHT_W 80
+/* What a title beside that label leaves free at the row's end: the text as set (at most ROWS_RIGHT_W) and the gap; 0
+ * with none. Every digit counts the same, so most tracks' titles end at one place and a bind while scrolling seldom
+ * changes a width. */
+int32_t rows_right_room(const char *right);
 
 /* The 480 x (800 - status bar - header) area under the header, down to the screen bottom, for a
  * vlist (its bottom pad clears the mini player). */

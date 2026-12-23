@@ -2001,6 +2001,17 @@ static void test_hilite_markup(void) {
 	CHECK(strcmp(out, "ab#112233 c#") == 0);
 }
 
+static void test_origin_is(void) {
+	CHECK(origin_is("album 42 ", SCR_ALBUM, 42, NULL));
+	CHECK(!origin_is("album 42 ", SCR_ALBUM, 4, NULL) && !origin_is("album 42 ", SCR_ARTIST, 42, NULL));
+	CHECK(origin_is("artist 5 Low Roar\x1fg", SCR_ARTIST, 5, NULL)); /* whichever view it was in */
+	CHECK(!origin_is("", SCR_PLAYLIST, 0, NULL) && origin_is("playlist 0 ", SCR_PLAYLIST, 0, NULL));
+	/* A service's list is known by its key, in either copy of the page. */
+	const char *sp = "sp_list 0 album:ab\x1f" "0123\x1f" "Title";
+	CHECK(origin_is(sp, SCR_SP_LIST, 0, "album:ab") && origin_is(sp, SCR_SP_LIST2, 0, "album:ab"));
+	CHECK(!origin_is(sp, SCR_SP_LIST, 0, "album:a") && !origin_is(sp, SCR_SP_LIST, 0, "album:abc") && !origin_is(sp, SCR_SP_LIST, 0, ""));
+}
+
 static void test_origin_parse(void) {
 	screen_id_t id;
 	intptr_t arg;
@@ -2214,6 +2225,7 @@ static void test_pagebg_smooth(void) {
 
 void run_ui_pure_tests(void) {
 	RUN(test_origin_parse);
+	RUN(test_origin_is);
 	RUN(test_np_tint);
 	RUN(test_np_mini_tint);
 	RUN(test_np_page_tint);

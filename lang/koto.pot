@@ -257,7 +257,7 @@ msgstr[1] ""
 msgid "%s in music"
 msgstr ""
 
-#. TR: first %s is the preamp in dB, e.g. "-3.1 dB"; second the name of the EQ setting that sets it
+#. TR: first %s is the preamp in dB, e.g. "-3.1 dB"; second the name of the equalizer preset that sets it
 #, c-format
 msgid "%s in use from %s"
 msgstr ""
@@ -598,8 +598,8 @@ msgstr ""
 msgid "Add a podcast"
 msgstr ""
 
-#. TR: the title of the menu that makes a new equalizer setting
-msgid "Add a setting"
+#. TR: the title of the menu that makes a new equalizer preset
+msgid "Add a preset"
 msgstr ""
 
 msgid "Add sounds to the Ambient folder on the card"
@@ -1063,7 +1063,7 @@ msgstr ""
 msgid "Checking…"
 msgstr ""
 
-msgid "Choose a setting below"
+msgid "Choose a preset below"
 msgstr ""
 
 msgid "Choose another name"
@@ -1445,7 +1445,7 @@ msgstr ""
 msgid "Delete"
 msgstr ""
 
-#. TR: the title of the confirmation; %s is the name of an EQ setting
+#. TR: the title of the confirmation; %s is the name of an equalizer preset
 #, c-format
 msgid "Delete %s?"
 msgstr ""
@@ -2268,7 +2268,7 @@ msgstr ""
 msgid "My devices"
 msgstr ""
 
-msgid "My settings"
+msgid "My presets"
 msgstr ""
 
 msgid "NOS"
@@ -3130,6 +3130,9 @@ msgstr ""
 msgid "Scheduled"
 msgstr ""
 
+msgid "Screen calibration"
+msgstr ""
+
 msgid "Screen timeout"
 msgstr ""
 
@@ -3478,7 +3481,7 @@ msgstr ""
 msgid "Tall"
 msgstr ""
 
-msgid "Tap + to add a setting"
+msgid "Tap + to add a preset"
 msgstr ""
 
 msgid "Tap left to go back"

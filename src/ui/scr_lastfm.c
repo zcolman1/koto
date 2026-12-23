@@ -137,7 +137,7 @@ static void refresh(void) {
 	lv_obj_set_flag(s.send.obj, LV_OBJ_FLAG_CLICKABLE, can_send);
 	lv_obj_set_state(s.auto_sw, LV_STATE_CHECKED, st->auto_send);
 	bool can_clear = st->waiting > 0 && !st->sending;
-	style_text(s.clear.name, NULL, can_clear ? ROLE_REMOVE : ROLE_TEXT_FAINT);
+	style_text(s.clear.name, NULL, can_clear ? ROLE_REMOVE_TEXT : ROLE_TEXT_FAINT);
 	lv_obj_set_flag(s.clear.obj, LV_OBJ_FLAG_CLICKABLE, can_clear);
 }
 
@@ -283,7 +283,7 @@ void lastfm_page_create(void) {
 	s.send = make_row(s.act_card, tr("Send now"), false, false, false, on_send);
 	s.clear = make_row(s.act_card, tr("Clear scrobbles to send"), false, false, false, on_clear);
 	s.sign_out = make_row(s.act_card, tr("Sign out"), true, false, false, on_sign_out);
-	style_text(s.sign_out.name, NULL, ROLE_REMOVE);
+	style_text(s.sign_out.name, NULL, ROLE_REMOVE_TEXT);
 	nav_register(SCR_LASTFM, &s.scr);
 }
 

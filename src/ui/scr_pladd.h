@@ -10,6 +10,13 @@ void pladd_create(void);
 /* Opens the picker for these absolute paths (copied). A tap on a playlist appends them, toasts the outcome and goes
  * back; "New playlist..." opens the namer (scr_plname.h) with them. */
 void pladd_open(const char *const *abs, size_t n);
+/* After either: the picker was opened from Now Playing, so leaving it backwards, a playlist chosen or not, opens that
+ * again. */
+void pladd_from_now_playing(void);
+/* The picker or its namer is left for another page (their hide). */
+void pladd_left(void);
+/* Right before either goes back: with Now Playing to come over the page below, that page is shown without a slide. */
+void pladd_going_back(void);
 /* Appends abs[0..n) to the playlist at playlist_abs (named name in the toast): load, add, save, the library's row.
  * Toasts "Added to <name>", "Added <k> to <name> (<s> already there)", "Already in <name>", "<name> is full" or
  * "Could not save the playlist". False only for the last (the person stays where they are). A save the library could

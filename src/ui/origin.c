@@ -66,6 +66,15 @@ bool origin_parse(const char *text, screen_id_t *id, intptr_t *arg, const char *
 	return true;
 }
 
+bool origin_is(const char *text, screen_id_t page, intptr_t arg, const char *key) {
+	screen_id_t id;
+	intptr_t from;
+	const char *state;
+	if (!origin_parse(text, &id, &from, &state) || id != pair_first(page) || from != arg) return false;
+	size_t n = key ? strlen(key) : 0;
+	return !key || (strncmp(state, key, n) == 0 && (!state[n] || state[n] == '\x1f'));
+}
+
 /* The part of a page's state that makes it the same page: Search's is its text (from state + 2),
  * not its keyboard. */
 static const char *same_part(screen_id_t id, const char *state) {

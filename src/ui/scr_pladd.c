@@ -9,6 +9,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/nowplaying.h"
 #include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_plname.h"
@@ -31,6 +32,7 @@ static struct {
 	char **paths; /* what the tap adds: kept until the next open, so a swipe back and forward still has them */
 	size_t n;
 	bool spotify;
+	size_t np_depth; /* opened from Now Playing: the history's depth there, 0 when it was not */
 } s;
 
 typedef struct {
@@ -214,10 +216,37 @@ static bool available(intptr_t arg, const char *state) {
 	return s.spotify ? sp.path[0] != '\0' : ui_library() && s.n;
 }
 
+void pladd_from_now_playing(void) {
+	if (nav_current_id() == SCR_PLAYLIST_ADD) s.np_depth = nav_depth() - 1; /* else it did not open */
+}
+
+void pladd_going_back(void) {
+	if (s.np_depth) nav_jump_next();
+}
+
+/* On the loop's next turn: nav is done with the page below by then. */
+static void reopen_np(void *ud) {
+	(void)ud;
+	nowplaying_open();
+}
+
+void pladd_left(void) {
+	screen_id_t now = nav_current_id();
+	if (!s.np_depth || now == SCR_PLAYLIST_ADD || now == SCR_PLAYLIST_NAME) return;
+	if (nav_depth() == s.np_depth) lv_async_call(reopen_np, NULL); /* back, not on to another page */
+	s.np_depth = 0;
+}
+
+static bool up(void) {
+	pladd_going_back();
+	return false;
+}
+
 void sp_pladd_open(const char *path) {
 	if (!path || strlen(path) >= sizeof sp.path) return;
 	snprintf(sp.path, sizeof sp.path, "%s", path);
 	s.spotify = true;
+	s.np_depth = 0;
 	nav_go(SCR_PLAYLIST_ADD, 0);
 }
 
@@ -228,6 +257,7 @@ void pladd_open(const char *const *abs, size_t n) {
 	}
 	paths_free();
 	s.spotify = false;
+	s.np_depth = 0;
 	s.paths = calloc(n, sizeof *s.paths);
 	if (!s.paths) return;
 	for (size_t i = 0; i < n; i++) {
@@ -242,7 +272,8 @@ void pladd_open(const char *const *abs, size_t n) {
 
 void pladd_create(void) {
 	lv_obj_t *root = nav_make_root();
-	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .library_changed = library_changed, .available = available};
+	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .library_changed = library_changed, .available = available,
+		.up = up, .hide = pladd_left};
 	s.header = nav_header(root, tr("Add to playlist"), true);
 	s.cache = rowcache_create(sizeof(lib_playlist_t), 32, 4, fetch, NULL);
 	s.list = vlist_create(rows_body(root), KIT_ROW_H, 0, make_row, bind_row, NULL);

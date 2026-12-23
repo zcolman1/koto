@@ -15,6 +15,9 @@ void origin_now(char *out, size_t cap);
 /* Parses an origin; false for "" or an unknown name. folders maps to SCR_FOLDERS. state points
  * into text. */
 bool origin_parse(const char *text, screen_id_t *id, intptr_t *arg, const char **state);
+/* Whether text names this page: arg is its route's, key its state's part before any \x1f (a service's list: the list's
+ * key), NULL where the arg alone tells the page. */
+bool origin_is(const char *text, screen_id_t page, intptr_t arg, const char *key);
 /* Opens it: false when it has none or its screen's available() says no. */
 bool origin_open(const char *text);
 

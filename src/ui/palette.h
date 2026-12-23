@@ -16,7 +16,7 @@ typedef uint16_t accent_t;
 typedef struct {
 	uint32_t bg, bg_grouped, panel, surface, card, pressed, sep, sep_card,
 		pop, pop_line, pop_pressed, /* a sheet or a pop-up menu over the dimmed page: its colour, the line round a pop-up, a row or pill on it */
-		text, text_dim, text_faint, accent, accent_fill, accent_chip, accent_pressed,
+		text, text_dim, text_faint, remove, /* remove: the text of a destructive choice or a warning */ accent, accent_fill, accent_chip, accent_pressed,
 		on_accent, /* text and glyphs on accent_fill and accent_pressed */
 		key, key_special, key_down, /* the on-screen keyboard's keys (on panel): characters, the others, any pressed */
 		plain_fill, plain_pressed, on_plain, /* controls without the accent: the fill, pressed, and text and glyphs on them */
@@ -30,7 +30,7 @@ typedef struct {
 #define PAL_WHITE 0xFFFFFF
 #define PAL_BLACK 0x000000
 #define PAL_HEART 0xE73831
-#define PAL_REMOVE 0xBD3829
+#define PAL_REMOVE 0xBD3829 /* the red on white, and as a fill; as text on a page: palette_t.remove */
 #define PAL_REMOVE_PRESSED 0x9C2C21
 #define PAL_SPOTIFY 0x21D763 /* Spotify's green, 0x1ED760, as the panel can show it */
 #define PAL_SPOTIFY_PRESSED 0x18AC4D /* pressed: a darker green */

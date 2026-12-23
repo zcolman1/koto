@@ -388,7 +388,7 @@ void podcasts_create(void) {
 		.now_playing_changed = now_playing_changed,
 		.art_ready = art_ready,
 		.book_saved = book_saved,
-		.shows_play_state = true, /* the card's play button */
+		.play_state_changed = now_playing_changed, /* the card's play button */
 	};
 	s.header = nav_header(root, tr("Podcasts"), true);
 	nav_header_set_large_title(s.header, true);

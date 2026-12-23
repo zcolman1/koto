@@ -508,7 +508,7 @@ static int32_t build_row(lv_obj_t *list, int32_t y, const sheet_row_t *rows, siz
 		row_h = text_band = SHEET_ROW_H + lv_font_get_line_height(type_body);
 		lv_obj_set_height(row, row_h);
 	}
-	role_t text_role = r->dim ? ROLE_TEXT_DIM : r->red ? ROLE_REMOVE : ROLE_TEXT;
+	role_t text_role = r->dim ? ROLE_TEXT_DIM : r->red ? ROLE_REMOVE_TEXT : ROLE_TEXT;
 	sh.row_role[i] = text_role;
 	if (r->kind == SHEET_ROW_CHECK && r->checked) text_role = ROLE_ACCENT; /* the choice in force reads at a glance */
 	sh.row_text[i] = line(row, type_body, text_role, text_x, 0, text_band, ROW_TEXT_W - reserved, r->text);
@@ -739,7 +739,7 @@ static lv_obj_t *step_pill(lv_obj_t *row, int32_t x, int32_t w) {
 
 static void hint_set(const char *text, bool warn) {
 	lv_label_set_text(val.hint, text);
-	set_text(val.hint, NULL, warn ? ROLE_REMOVE : ROLE_TEXT_DIM);
+	set_text(val.hint, NULL, warn ? ROLE_REMOVE_TEXT : ROLE_TEXT_DIM);
 }
 
 /* "From 20 Hz to 20 kHz", in the value's own words. */

@@ -541,7 +541,6 @@ typedef enum { LEAD_FOLDER = 1, LEAD_FILE, LEAD_PLAYING, LEAD_LIST, LEAD_IMAGE, 
 
 #define CHIP_SIZE 48
 #define CHIP_X 90 /* the title and the hairline start after the chip at x KIT_MARGIN */
-#define TITLE_GAP 8 /* between a title and the duration beside it */
 
 static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_numbered(NULL, parent);
@@ -552,7 +551,6 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_set_pos(chip, KIT_MARGIN, (KIT_ROW_H - CHIP_SIZE) / 2);
 	lv_obj_set_user_data(chip, (void *)(intptr_t)LEAD_FOLDER);
 	rows_text_inset(r, CHIP_X);
-	lv_obj_set_width(lv_obj_get_child(r, 1), 480 - KIT_MARGIN - ROWS_RIGHT_W - TITLE_GAP - CHIP_X); /* clear of the duration */
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, ud);
 	rows_on_long_press(r, on_long);
 	return r;

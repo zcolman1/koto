@@ -390,7 +390,7 @@ static bool blank(const char *s) {
 
 static void set_hint(const char *text, bool warn) {
 	kit_label_set(ed.hint, text);
-	style_text(ed.hint, NULL, warn ? ROLE_REMOVE : ROLE_TEXT_DIM);
+	style_text(ed.hint, NULL, warn ? ROLE_REMOVE_TEXT : ROLE_TEXT_DIM);
 }
 
 /* "From 20 Hz to 20 kHz", in the value's own words. */
@@ -518,7 +518,7 @@ static void on_more_choice(void *ud, int choice) {
 	} else if (choice == M_DELETE) {
 		const char *const options[] = {tr("Delete"), tr("Cancel")};
 		char title[UI_EQ_NAME_MAX + 64];
-		/* TR: the title of the confirmation; %s is the name of an EQ setting */
+		/* TR: the title of the confirmation; %s is the name of an equalizer preset */
 		snprintf(title, sizeof title, tr("Delete %s?"), ed.name);
 		sheet_open(title, options, 2, on_delete_choice, NULL);
 	}

@@ -16,6 +16,7 @@
 #include "src/ui/nav.h"
 #include "src/ui/nighttint.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/playbtn.h"
 #include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_album.h"
@@ -29,7 +30,7 @@
  * grid's is built the first time it is shown: its cells' covers are most of a megabyte. */
 typedef struct {
 	vlist_t *list;
-	lv_obj_t *body, *mosaic, *name_label, *all_link, *counts, *line;
+	lv_obj_t *body, *mosaic, *name_label, *all_link, *counts, *play, *line;
 	uint32_t behind; /* its rows' backdrop colour (rows_set_over_backdrop): the whole page's average, else 0 */
 } view_t;
 
@@ -155,10 +156,15 @@ static void source_label(char *out, size_t cap) {
 /* Every track of the artist, in the Tracks page's order, from the first. */
 static void on_play(lv_event_t *e) {
 	(void)e;
+	if (playbtn_toggle(SCR_ARTIST, (intptr_t)s.artist, NULL)) return;
 	char label[160];
 	source_label(label, sizeof label);
 	lib_track_query_t q = artist_query();
 	rows_play(&q, 0, 0, label);
+}
+
+static void sync_play(void) {
+	playbtn_set(active()->play, playbtn_state(SCR_ARTIST, (intptr_t)s.artist, NULL));
 }
 
 /* The same, shuffled. */
@@ -340,6 +346,7 @@ static void on_toggle(lv_event_t *e) {
 		lv_async_call(save_view, NULL);
 	}
 	show_view();
+	sync_play();
 	refresh();
 	vlist_scroll_to(active()->list, 0);
 	refresh_bg();
@@ -414,6 +421,7 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	if (s.scroll_view && (s.scroll_view == 'g') != grid) scroll_y = 0;
 	s.scroll_view = 0;
 	show_view();
+	sync_play();
 	char shown[128];
 	rows_header_title(s.header, fmt_shown_name(s.name, shown, sizeof shown));
 	bool same = s.loaded && s.loaded_artist == s.artist && s.loaded_grid == s.grid_shown &&
@@ -435,6 +443,10 @@ static void library_changed(void) {
 	}
 	refresh();
 	refresh_bg();
+}
+
+static void play_changed(void) {
+	if (shown()) sync_play();
 }
 
 static void art_ready(void) {
@@ -488,7 +500,7 @@ static void make_view(view_t *v, lv_obj_t *root, int32_t row_h, lv_obj_t *(*make
 	lv_obj_set_style_opa(v->all_link, LV_OPA_50, LV_STATE_PRESSED);
 	lv_obj_add_event_cb(v->all_link, on_all, LV_EVENT_SHORT_CLICKED, NULL);
 	v->counts = mosaic_page_label(h, type_caption, ROLE_TEXT_DIM, MOSAIC_TOP, 1);
-	kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_play, NULL);
+	v->play = kit_button(h, KIT_BUTTON_PRIMARY, ICON_PLAY, tr("Play"), KIT_MARGIN, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_play, NULL);
 	kit_button(h, KIT_BUTTON_SECONDARY, ICON_SHUFFLE, tr("Shuffle"), MOSAIC_BUTTON2_X, PAGEHDR_BUTTONS_Y, MOSAIC_BUTTON_W, on_shuffle, NULL);
 	v->line = kit_hairline(h, KIT_MARGIN, PAGEHDR_LINE_Y, 480 - 2 * KIT_MARGIN, ROLE_SEP);
 	lv_obj_add_event_cb(vlist_scroller(v->list), on_scroll, LV_EVENT_SCROLL, NULL);
@@ -502,7 +514,8 @@ static bool available(intptr_t arg, const char *state) {
 void artist_create(void) {
 	lv_obj_t *root = nav_make_root();
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y,
-		.library_changed = library_changed, .art_ready = art_ready,
+		.library_changed = library_changed, .now_playing_changed = play_changed, .play_state_changed = play_changed,
+		.art_ready = art_ready,
 		.save_state = save_state, .restore_state = restore_state, .available = available, .hide = hide,
 		.swipe_cancelled = swipe_cancelled, .backdrop = true};
 	s.header = nav_header(root, "", true);

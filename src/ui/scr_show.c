@@ -788,7 +788,7 @@ void show_page_create(void) {
 		.hide = hide,
 		.available = available,
 		.swipe_cancelled = swipe_cancelled,
-		.shows_play_state = true, /* the main button is Pause while its episode plays */
+		.play_state_changed = now_playing_changed, /* the main button is Pause while its episode plays */
 		.backdrop = true,
 	};
 	s.header = nav_header(root, "", true);

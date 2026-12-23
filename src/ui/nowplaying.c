@@ -603,8 +603,8 @@ static void on_heart(lv_event_t *e) {
 	ui_favourites_changed();
 }
 
-/* A long press on the heart: the picker for the playing track (a library track; not a book or a service's stream). */
-/* A hold on the heart: the playlist picker for the track (a Spotify song's: its playlists on Spotify). */
+/* A hold on the heart: the playlist picker for the track (a Spotify song's: its playlists on Spotify), and back here
+ * after it. Not for a book, or a stream that is not a service's. */
 static void on_heart_long(lv_event_t *e) {
 	(void)e;
 	if (sp_service_of(np.path) != SVC_COUNT) {
@@ -612,12 +612,14 @@ static void on_heart_long(lv_event_t *e) {
 		snprintf(path, sizeof path, "%s", np.path);
 		nowplaying_close();
 		sp_pladd_open(path);
+		pladd_from_now_playing();
 		return;
 	}
 	if (!np.fav_known || np.book || ui_is_stream(np.path)) return;
 	const char *p = np.path;
 	nowplaying_close();
 	pladd_open(&p, 1);
+	pladd_from_now_playing();
 }
 
 /* Where the hold sheet's rows go, kept from its opening: a track that follows while it is up does not move them. */
@@ -648,6 +650,7 @@ static void on_stream_chosen(void *ud, int choice) {
 	if (choice == 0) {
 		nowplaying_close();
 		sp_pladd_open(stream_song.path);
+		pladd_from_now_playing();
 	} else if (choice == 1 && stream_song.svc == SVC_SPOTIFY) {
 		sp_radio_open(stream_song.path + strlen(sp_track_prefix(stream_song.svc)), stream_song.title, true);
 	} else if (choice >= 0 && choice == stream_song.artist_row) {

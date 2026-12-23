@@ -47,9 +47,9 @@ Choose a band and slide the scale for fine adjustments. Tap the value to enter i
 
 ## Equalizer presets
 
-Compare the curves in the list and see the active one in detail. Tap + to add or import a setting.
+Compare the curves in the list and see the active one in detail. Tap + to add or import a preset.
 
-![The active Studio curve appears above the list, with smaller curves beside each saved setting.](presets.png)
+![The active Studio curve appears above the list, with smaller curves beside each saved preset.](presets.png)
 
 ## Lyrics
 

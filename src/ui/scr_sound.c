@@ -242,7 +242,7 @@ static void preamp_note(char *out, size_t cap, int set_tdb) {
 	if (tdb >= set_tdb) return;
 	char g[24];
 	preamp_text(g, sizeof g, tdb);
-	/* TR: first %s is the preamp in dB, e.g. "-3.1 dB"; second the name of the EQ setting that sets it */
+	/* TR: first %s is the preamp in dB, e.g. "-3.1 dB"; second the name of the equalizer preset that sets it */
 	snprintf(out, cap, tr("%s in use from %s"), g, st.name);
 }
 

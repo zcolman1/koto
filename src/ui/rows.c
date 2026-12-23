@@ -113,6 +113,16 @@ static void show(lv_obj_t *o, bool on) {
 	}
 }
 
+int32_t rows_right_room(const char *right) {
+	char t[24];
+	size_t n = 0;
+	for (; right && right[n] && n + 1 < sizeof t; n++) t[n] = right[n] >= '0' && right[n] <= '9' ? '0' : right[n];
+	if (!n) return 0;
+	t[n] = '\0'; /* LVGL looks one letter past the length for kerning */
+	int32_t w = lv_text_get_width(t, (uint32_t)n, type_secondary, 0);
+	return (w < ROWS_RIGHT_W ? w : ROWS_RIGHT_W) + GAP;
+}
+
 /* Sets a width only when it is not that already (the value set, which a pending layout has not
  * applied yet), so a bind that keeps the form invalidates nothing. */
 static void set_w(lv_obj_t *o, int32_t w) {
@@ -871,12 +881,18 @@ void rows_text_inset(lv_obj_t *row, int32_t x) {
 	line_at(row, x);
 }
 
+/* A track or numbered row's title runs to what its right-hand label shows. */
+static void fit_title(lv_obj_t *r) {
+	lv_obj_t *title = lv_obj_get_child(r, 1), *right = lv_obj_get_child(r, 3);
+	set_w(title, END(lv_obj_get_width(r)) - rows_right_room(lv_label_get_text(right)) - lv_obj_get_style_x(title, 0));
+}
+
 /* A track row's title, line and duration follow the row's width (the A-Z strip or the fast-scroll bar narrows it);
  * so do a numbered row's title and duration (its child 2 is a stand-in). */
 static void track_size(lv_event_t *e) {
 	lv_obj_t *r = lv_event_get_target(e);
 	int32_t end = END(lv_obj_get_width(r)), x = lv_obj_get_style_x(lv_obj_get_child(r, 1), 0);
-	set_w(lv_obj_get_child(r, 1), end - ROWS_RIGHT_W - GAP - x);
+	fit_title(r);
 	set_w(lv_obj_get_child(r, 2), end - x);
 	lv_obj_t *right = lv_obj_get_child(r, 3);
 	if (lv_obj_get_style_x(right, 0) != end - ROWS_RIGHT_W) lv_obj_set_x(right, end - ROWS_RIGHT_W);
@@ -959,16 +975,18 @@ static void set_right(lv_obj_t *row, const char *text) {
 	}
 }
 
+static bool has_event(lv_obj_t *row, lv_event_cb_t cb) {
+	uint32_t n = lv_obj_get_event_count(row);
+	for (uint32_t i = 0; i < n; i++)
+		if (lv_event_dsc_get_cb(lv_obj_get_event_dsc(row, i)) == cb) return true;
+	return false;
+}
+
 /* A row of a title over a line (rows_make_text, _album, _track, _track_art), by its size handler, as row_line finds the
  * hairline. The numbered row shares the track's, but its child 2 is a stand-in; book and grouped rows have their own. */
 static bool two_lines(lv_obj_t *row) {
 	if (!lv_obj_check_type(lv_obj_get_child(row, 2), &lv_label_class)) return false;
-	uint32_t n = lv_obj_get_event_count(row);
-	for (uint32_t i = 0; i < n; i++) {
-		lv_event_cb_t cb = lv_event_dsc_get_cb(lv_obj_get_event_dsc(row, i));
-		if (cb == text_size || cb == track_size || cb == album_size) return true;
-	}
-	return false;
+	return has_event(row, text_size) || has_event(row, track_size) || has_event(row, album_size);
 }
 
 static void set_y(lv_obj_t *o, int32_t y) {
@@ -995,6 +1013,7 @@ void rows_bind(lv_obj_t *row, const char *lead, const char *title, role_t title_
 	if (title) style_apply(lv_obj_get_child(row, 1), PROP_TEXT, title_role, 0);
 	set_text(row, 2, sub);
 	set_right(row, right);
+	if (has_event(row, track_size)) fit_title(row);
 	fit_lines(row);
 }
 
@@ -1126,7 +1145,7 @@ void rows_bind_group_track(lv_obj_t *row, const char *title, role_t title_role, 
 	show(lv_obj_get_child(row, G_LINE), true);
 	lv_obj_t *r = lv_obj_get_child(row, G_RIGHT);
 	show(r, true);
-	place(lv_obj_get_child(row, G_TITLE), KIT_MARGIN, title_y(KIT_ROW_H), end - ROWS_RIGHT_W - GAP - KIT_MARGIN);
+	place(lv_obj_get_child(row, G_TITLE), KIT_MARGIN, title_y(KIT_ROW_H), end - rows_right_room(right) - KIT_MARGIN);
 	place(lv_obj_get_child(row, G_SUB), KIT_MARGIN, sub_y(KIT_ROW_H), end - KIT_MARGIN);
 	place(r, end - ROWS_RIGHT_W, beside_y(KIT_ROW_H), ROWS_RIGHT_W);
 	line_at(row, KIT_MARGIN);
@@ -1145,7 +1164,7 @@ void rows_bind_group_numbered(lv_obj_t *row, const char *number, const char *tit
 	show(r, true);
 	lv_obj_set_x(n, KIT_MARGIN); /* its y: bind_number keeps it centred for its font */
 	lv_obj_set_width(n, NUM_W);
-	place(lv_obj_get_child(row, G_TITLE), NUM_TEXT_X, alone_y(KIT_ROW_H, type_body), end - ROWS_RIGHT_W - GAP - NUM_TEXT_X);
+	place(lv_obj_get_child(row, G_TITLE), NUM_TEXT_X, alone_y(KIT_ROW_H, type_body), end - rows_right_room(right) - NUM_TEXT_X);
 	place(r, end - ROWS_RIGHT_W, alone_y(KIT_ROW_H, type_secondary), ROWS_RIGHT_W);
 	line_at(row, NUM_TEXT_X);
 	group_bg(row, false);

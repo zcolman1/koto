@@ -646,6 +646,27 @@ static void test_album_rows_fit_strip_and_reclaim_width(void) {
 	lv_obj_delete(text);
 }
 
+/* A title gives a duration the room its text takes, whatever its digits, and has the whole row without one. */
+static void test_title_room_follows_duration(void) {
+	ui_init();
+	CHECK(rows_right_room("") == 0 && rows_right_room(NULL) == 0);
+	CHECK(rows_right_room("1:11") == rows_right_room("4:08"));
+	CHECK(rows_right_room("4:08") < rows_right_room("14:08") && rows_right_room("14:08") < rows_right_room("1:14:08"));
+	CHECK(rows_right_room("10:00:00") <= ROWS_RIGHT_W + 8 && rows_right_room("1000000:00:00") == ROWS_RIGHT_W + 8);
+	lv_obj_t *row = rows_make_track(NULL, lv_screen_active()), *title = lv_obj_get_child(row, 1);
+	for (int width = 440; width <= 480; width += 40) {
+		static const char *const dur[] = {"3:41", "1:02:03", "", "3:41"}; /* a recycled row, each after the last */
+		lv_obj_set_size(row, width, KIT_ROW_H);
+		lv_obj_update_layout(row);
+		for (size_t i = 0; i < sizeof dur / sizeof dur[0]; i++) {
+			rows_bind(row, NULL, "Track", ROLE_TEXT, "Artist", dur[i]);
+			lv_obj_update_layout(row);
+			CHECK(lv_obj_get_width(title) == width - 2 * KIT_MARGIN - rows_right_room(dur[i]));
+		}
+	}
+	lv_obj_delete(row);
+}
+
 static void test_grouped_rows_follow_available_width(void) {
 	ui_init();
 	lv_obj_t *row = rows_make_grouped(NULL, lv_screen_active());
@@ -653,12 +674,12 @@ static void test_grouped_rows_follow_available_width(void) {
 	for (int width = 440; width <= 480; width += 40) {
 		lv_obj_set_size(row, width, KIT_ROW_H);
 		lv_obj_update_layout(row);
-		/* Text ends at the margin; the duration (ROWS_RIGHT_W) too, 8 px after the title. */
+		/* Text ends at the margin; the duration too, the title clear of it (rows_right_room). */
 		int end = width - KIT_MARGIN;
 		rows_bind_group_track(row, "Track", ROLE_TEXT, "Artist", "0:01");
 		lv_obj_update_layout(row);
 		CHECK(lv_obj_get_x(lv_obj_get_child(row, 1)) == KIT_MARGIN);
-		CHECK(lv_obj_get_width(lv_obj_get_child(row, 1)) == end - ROWS_RIGHT_W - 8 - KIT_MARGIN);
+		CHECK(lv_obj_get_width(lv_obj_get_child(row, 1)) == end - rows_right_room("0:01") - KIT_MARGIN);
 		CHECK(lv_obj_get_x(lv_obj_get_child(row, 3)) == end - ROWS_RIGHT_W);
 		CHECK(lv_obj_get_x(lv_obj_get_child(row, 4)) == KIT_MARGIN); /* the hairline */
 		rows_bind_group_header(row, &album, "1 track");
@@ -670,7 +691,7 @@ static void test_grouped_rows_follow_available_width(void) {
 		lv_obj_update_layout(row);
 		lv_obj_t *title = lv_obj_get_child(row, 1);
 		CHECK(lv_obj_get_x(title) == KIT_MARGIN + 44);
-		CHECK(lv_obj_get_x(title) + lv_obj_get_width(title) == end - ROWS_RIGHT_W - 8);
+		CHECK(lv_obj_get_x(title) + lv_obj_get_width(title) == end - rows_right_room("0:01"));
 		CHECK(lv_obj_get_x(lv_obj_get_child(row, 3)) == end - ROWS_RIGHT_W);
 		CHECK(lv_obj_get_x(lv_obj_get_child(row, 4)) == KIT_MARGIN + 44);
 	}
@@ -1008,6 +1029,7 @@ void run_vlist_tests(void) {
 	RUN(test_vlist_fastscroll_column);
 	RUN(test_vlist_rebind_all);
 	RUN(test_vlist_parent_deleted);
+	RUN(test_title_room_follows_duration);
 	RUN(test_grouped_rows_follow_available_width);
 	RUN(test_grouped_row_rebound_before_layout);
 	RUN(test_vlist_grid_jump_and_inset);

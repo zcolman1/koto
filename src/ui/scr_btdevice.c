@@ -414,7 +414,7 @@ static void make_page(void) {
 	s.forget_gap = spacer(col, GROUP_GAP);
 	s.forget_card = kit_card_group(col);
 	lv_obj_t *r = kit_setting_row(s.forget_card, tr("Forget This Device"), true);
-	style_text(lv_obj_get_child(r, 0), NULL, ROLE_REMOVE);
+	style_text(lv_obj_get_child(r, 0), NULL, ROLE_REMOVE_TEXT);
 	lv_obj_add_event_cb(r, on_forget, LV_EVENT_CLICKED, NULL);
 	nav_register(SCR_BT_DEVICE, &s.page);
 }

@@ -23,6 +23,7 @@
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/pagehdr.h"
+#include "src/ui/playbtn.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_plname.h"
 #include "src/ui/sheet.h"
@@ -153,7 +154,13 @@ static void on_tap(lv_event_t *e) {
 
 static void on_play(lv_event_t *e) {
 	(void)e;
-	request(PLAY, 0);
+	if (!playbtn_toggle(SCR_PLAYLIST, (intptr_t)s.id, NULL)) request(PLAY, 0);
+}
+
+static void sync_play(void) {
+	playbtn_t st = playbtn_state(SCR_PLAYLIST, (intptr_t)s.id, NULL);
+	playbtn_set(s.play, st);
+	playbtn_set(s.wall.play, st);
 }
 
 static void on_shuffle(lv_event_t *e) {
@@ -203,12 +210,13 @@ static void set_width(lv_obj_t *o, int32_t w) {
 	if (w > 0 && lv_obj_get_style_width(o, 0) != w) lv_obj_set_width(o, w);
 }
 
-/* A row's title and artist end before the duration, or in Edit before the remove button. */
+/* In Edit a row's title and artist end before the remove button; else the title before its duration, as rows_bind has
+ * it, and the artist at the margin. After the bind, which knows nothing of Edit. */
 static void fit_text(lv_obj_t *row, int32_t row_w) {
 	if (row_w <= 0) return; /* not laid out yet: its size event comes back here */
-	int32_t end = row_w - KIT_MARGIN, edit_end = row_w - HANDLE_W - REMOVE_W - TEXT_GAP;
-	set_width(lv_obj_get_child(row, 1), (s.editing ? edit_end : end - ROWS_RIGHT_W - TEXT_GAP) - ROWS_TEXT_X);
-	set_width(lv_obj_get_child(row, 2), (s.editing ? edit_end : end) - ROWS_TEXT_X);
+	int32_t edit_end = row_w - HANDLE_W - REMOVE_W - TEXT_GAP;
+	if (s.editing) set_width(lv_obj_get_child(row, 1), edit_end - ROWS_TEXT_X);
+	set_width(lv_obj_get_child(row, 2), (s.editing ? edit_end : row_w - KIT_MARGIN) - ROWS_TEXT_X);
 }
 
 /* After the row's own size handler (rows.c), which knows nothing of Edit. */
@@ -227,7 +235,7 @@ static void make_remove(lv_obj_t *row) {
 	lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
 	lv_obj_add_event_cb(b, on_remove, LV_EVENT_SHORT_CLICKED, NULL);
 	kit_press_fade(b);
-	lv_obj_center(kit_icon(b, &icons_f24, ICON_X_CIRCLE, ROLE_REMOVE));
+	lv_obj_center(kit_icon(b, &icons_f24, ICON_X_CIRCLE, ROLE_REMOVE_TEXT));
 }
 
 static void make_handle(lv_obj_t *row) {
@@ -283,7 +291,6 @@ static void bind_entry(lv_obj_t *row, size_t i) {
 static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 	(void)ud;
 	rows_set_over_backdrop(row, s.hdr.behind);
-	fit_text(row, lv_obj_get_width(row));
 	/* In Edit the handle shows (its glyph not in the gap a lifted row leaves; the handle itself stays, a finger is on it);
 	 * while a row is lifted the others show the positions np_drag_map gives. */
 	lv_obj_t *h = lv_obj_get_child(row, HANDLE_CHILD);
@@ -297,6 +304,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t i) {
 		return;
 	}
 	bind_entry(row, s.lifting ? np_drag_map(i, s.from, s.slot) : i);
+	fit_text(row, lv_obj_get_width(row));
 }
 
 /* Whether two tracks are of one album: the same cover, else (one has none) the same album title. */
@@ -942,8 +950,8 @@ static void on_handle_press(lv_event_t *e) {
 	s.grab = pt.y - (LIST_TOP + PAGEHDR_H + (int32_t)pos * KIT_ROW_H - vlist_scroll_y(s.list));
 	lv_obj_remove_flag(vlist_scroller(s.list), LV_OBJ_FLAG_SCROLLABLE); /* the finger moves the row, not the list */
 	lv_obj_set_width(s.flt, s.row_w); /* its grip where the row's handle was */
-	fit_text(s.flt, s.row_w);
 	bind_entry(s.flt, pos);
+	fit_text(s.flt, s.row_w);
 	lv_obj_remove_flag(s.flt, LV_OBJ_FLAG_HIDDEN);
 	vlist_rebind(s.list); /* the lifted row leaves its gap */
 	follow();
@@ -1073,6 +1081,7 @@ static void show(intptr_t arg, int32_t scroll_y) {
 		vlist_set_count(s.list, s.n);
 	}
 	sync_bar();
+	sync_play();
 	vlist_scroll_to(s.list, scroll_y);
 	refresh_bg(); /* and the mosaic */
 }
@@ -1113,8 +1122,13 @@ static bool mark_moved(void *ud, size_t i) {
 
 static void now_playing_changed(void) {
 	if (!visible()) return;
+	sync_play();
 	if (s.lifting) vlist_rebind(s.list); /* the rows show other positions than their own */
 	else vlist_rebind_if(s.list, mark_moved);
+}
+
+static void play_state_changed(void) {
+	if (visible()) sync_play();
 }
 
 static void art_ready(void) {
@@ -1139,7 +1153,7 @@ static bool available(intptr_t arg, const char *state) {
 void playlist_create(void) {
 	lv_obj_t *root = nav_make_root();
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .library_changed = library_changed,
-						   .now_playing_changed = now_playing_changed, .art_ready = art_ready, .available = available,
+						   .now_playing_changed = now_playing_changed, .play_state_changed = play_state_changed, .art_ready = art_ready, .available = available,
 						   .hide = hide, .owns_touch = owns_touch, .swipe_cancelled = swipe_cancelled, .backdrop = true};
 	s.header = nav_header(root, tr("Playlist"), true);
 	s.list = vlist_create(rows_body(root), KIT_ROW_H, PAGEHDR_H, make_row, bind_row, NULL);

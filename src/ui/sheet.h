@@ -31,7 +31,7 @@ typedef struct {
 	bool checked;      /* CHECK rows */
 	uint32_t dot;      /* CHECK rows: 0 none, else 0x1000000 | rgb */
 	bool dim;          /* the whole row ROLE_TEXT_DIM and inert (a tap does nothing, the sheet stays) */
-	bool red;          /* ACTION rows: the text in ROLE_REMOVE (a destructive choice) */
+	bool red;          /* ACTION rows: the text in ROLE_REMOVE_TEXT (a destructive choice) */
 	bool stack;        /* VALUE rows: a value too wide for the right goes under the text (a taller row) */
 	bool no_caret;     /* VALUE rows: no chevron, and inert as dim is (a value shown, nothing to open) */
 } sheet_row_t;

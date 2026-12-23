@@ -55,7 +55,7 @@ From comparing the 2.0 and 1.6 images. koto runs on it on an X1600E R1 (Broadcom
 
 - Two panels exist (`lcd_lg35583.ko` reads ADC channel 3 at load, also readable at `/dev/jz_adc_aux_3` in mV): `< 1000 mV` is **LG35583** (`lcd_id:0`, 0 mV on test unit; shows neutral greys ~25% low in red / cyan cast), otherwise **ST7701S**.
 - On LG35583, gamma tables `E0..E5` (18 values each, BGR order because `MADCTL 3600=08`: E0/E1 blue, E2/E3 green, E4/E5 red; higher value = weaker channel) can be written from user space via bit-banged SPI over `/dev/mem` Port A (`0x10010000`, `PAT0S 0x44` / `PAT0C 0x48`: CS `PA30`, SCK `PA00`, MOSI `PA01`; 16-bit words `0x20hh`, `0x00ll`, `0x40vv`, write-only). Stock's `/proc/lcd_reg` only reaches `C700`.
-- Writing all 108 registers takes ~8 ms (`src/device/panelcal.c`); a long spin delays wake backlight. Every unblank resets the panel, so koto rewrites the tables at start-up and on the wake thread right after unblank, before backlight-on. Written while lit, the panel flashes, so Settings > Display > Colour previews a moving slider in the rendered pixels and writes the tables with the backlight off (`display_commit_panel_cal`). Live tuning tool: `tools/paneltune.py`.
+- Writing all 108 registers takes ~8 ms (`src/device/panelcal.c`); a long spin delays wake backlight. Every unblank resets the panel, so koto rewrites the tables at start-up and on the wake thread right after unblank, before backlight-on. Written while lit, the panel flashes, so Settings > Display > Screen calibration previews a moving slider in the rendered pixels and writes the tables with the backlight off (`display_commit_panel_cal`). Live tuning tool: `tools/paneltune.py`.
 
 ## Touch and keys
 

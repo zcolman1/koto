@@ -440,8 +440,8 @@ static void place(lv_obj_t *o, int x, int y, int w) {
 typedef enum { LEAD_NONE, LEAD_ART, LEAD_PLAYLIST, LEAD_RECENT } lead_t;
 
 /* A row's layout: what leads it, the text's left edge and width, a second line or not (without one the title is
- * centred), a right-hand label or not. */
-static void form(lv_obj_t *row, lead_t lead, bool two, bool right) {
+ * centred), the right-hand label's text or none. */
+static void form(lv_obj_t *row, lead_t lead, bool two, const char *right) {
 	int body = lv_font_get_line_height(type_body), sec = lv_font_get_line_height(type_secondary);
 	int w = (int)lv_obj_get_width(row); /* less than 480 beside the fast-scroll bar */
 	int end = (w > 0 ? w : 480) - KIT_MARGIN, y = (ROW_H - body - (two ? sec : 0)) / 2;
@@ -449,12 +449,12 @@ static void form(lv_obj_t *row, lead_t lead, bool two, bool right) {
 	show_obj(lv_obj_get_child(row, C_ART), lead == LEAD_ART);
 	show_obj(lv_obj_get_child(row, C_TITLE), true);
 	show_obj(lv_obj_get_child(row, C_SUB), two);
-	show_obj(lv_obj_get_child(row, C_RIGHT), right);
+	show_obj(lv_obj_get_child(row, C_RIGHT), right != NULL);
 	show_obj(lv_obj_get_child(row, C_LINE), true);
 	show_obj(lv_obj_get_child(row, C_SECTION), false);
 	show_obj(lv_obj_get_child(row, C_CLOCK), lead == LEAD_RECENT);
 	if (lead != LEAD_PLAYLIST) playlists_lead(lv_obj_get_child(row, C_MOSAIC), lv_obj_get_child(row, C_CHIP), NULL);
-	place(lv_obj_get_child(row, C_TITLE), x, y, (right ? end - ROWS_RIGHT_W - 8 : end) - x);
+	place(lv_obj_get_child(row, C_TITLE), x, y, end - rows_right_room(right) - x);
 	place(lv_obj_get_child(row, C_SUB), x, y + body, end - x);
 	if (right) place(lv_obj_get_child(row, C_RIGHT), end - ROWS_RIGHT_W, y + (body - sec) / 2, ROWS_RIGHT_W);
 	lv_obj_t *line = lv_obj_get_child(row, C_LINE);
@@ -499,7 +499,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 			heading(row, NULL);
 			return;
 		}
-		form(row, LEAD_RECENT, false, false);
+		form(row, LEAD_RECENT, false, NULL);
 		lv_label_set_recolor(lv_obj_get_child(row, C_TITLE), false);
 		rows_bind(row, NULL, s.recents.q[index], ROLE_TEXT, NULL, NULL);
 		return;
@@ -513,7 +513,7 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 		heading(row, tr(group_names[g]));
 	} else if (g == G_ARTISTS) {
 		const lib_artist_t *a = &s.res.artists[i];
-		form(row, LEAD_NONE, true, false);
+		form(row, LEAD_NONE, true, NULL);
 		char na[64], nt[64];
 		fmt_albums(na, sizeof na, (size_t)a->albums);
 		fmt_tracks(nt, sizeof nt, (size_t)a->tracks);
@@ -524,20 +524,20 @@ static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 		rows_bind(row, NULL, name, ROLE_TEXT, line, NULL);
 	} else if (g == G_ALBUMS) {
 		const lib_album_t *a = &s.res.albums[i];
-		form(row, LEAD_ART, true, false);
+		form(row, LEAD_ART, true, NULL);
 		rows_art_bind(lv_obj_get_child(row, C_ART), a);
 		rows_bind(row, NULL, title_text(row, a->title, marked, sizeof marked), ROLE_TEXT,
 				  fmt_shown_name(a->artist, shown, sizeof shown), "");
 	} else if (g == G_PLAYLISTS) {
 		const lib_playlist_t *p = &s.res.playlists[i];
 		playlists_folder(p->path, line, sizeof line);
-		form(row, LEAD_PLAYLIST, line[0] != '\0', false);
+		form(row, LEAD_PLAYLIST, line[0] != '\0', NULL);
 		playlists_lead(lv_obj_get_child(row, C_MOSAIC), lv_obj_get_child(row, C_CHIP), p);
 		rows_bind(row, NULL, title_text(row, p->name, marked, sizeof marked), ROLE_TEXT, line, NULL);
 	} else {
 		const lib_track_t *t = &s.res.tracks[i];
-		form(row, LEAD_NONE, true, true);
 		fmt_duration(dur, sizeof dur, t->duration_ms);
+		form(row, LEAD_NONE, true, dur);
 		snprintf(line, sizeof line, "%s \xc2\xb7 %s", fmt_shown_name(t->artist, shown, sizeof shown), t->album);
 		rows_bind(row, NULL, title_text(row, t->title, marked, sizeof marked),
 				  strcmp(t->path, ui_playing_path()) == 0 ? ROLE_ACCENT : ROLE_TEXT, line, dur);

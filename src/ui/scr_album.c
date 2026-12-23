@@ -16,6 +16,7 @@
 #include "src/ui/nav.h"
 #include "src/ui/nighttint.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/playbtn.h"
 #include "src/ui/rowcache.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_artist.h"
@@ -69,7 +70,11 @@ static void on_tap(lv_event_t *e) {
 
 static void on_play(lv_event_t *e) {
 	(void)e;
-	rows_play(&s.q, 0, 0, s.label);
+	if (!playbtn_toggle(SCR_ALBUM, (intptr_t)s.q.id, NULL)) rows_play(&s.q, 0, 0, s.label);
+}
+
+static void sync_play(void) {
+	albumhdr_set_play(&s.hdr, playbtn_state(SCR_ALBUM, (intptr_t)s.q.id, NULL));
 }
 
 /* A tap on the artist line: that artist's page, when the album has one artist. Come from that page, it is Back, so
@@ -227,6 +232,7 @@ static void refresh(void) {
 	albumhdr_set(&s.hdr, &(albumhdr_text_t){.album = known ? a : NULL, .artist = artist, .meta = meta, .brief = year, .own = true});
 	lv_obj_set_flag(s.hdr.artist, LV_OBJ_FLAG_CLICKABLE, s.artist_id != 0);
 	bind_heart();
+	sync_play();
 	rowcache_clear(s.cache);
 	s.n = lib ? library_track_count(lib, &s.q) : 0;
 	vlist_set_count(s.list, build_rows(lib));
@@ -274,7 +280,13 @@ static void library_changed(void) {
 }
 
 static void now_playing_changed(void) {
-	if (!lv_obj_has_flag(s.scr.root, LV_OBJ_FLAG_HIDDEN)) vlist_rebind(s.list);
+	if (!shown()) return;
+	sync_play();
+	vlist_rebind(s.list);
+}
+
+static void play_state_changed(void) {
+	if (shown()) sync_play();
 }
 
 /* Only the header has art. */
@@ -306,7 +318,7 @@ static void hero_end(void) {
 void album_create(void) {
 	lv_obj_t *root = nav_make_root();
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .library_changed = library_changed,
-		.now_playing_changed = now_playing_changed, .art_ready = art_ready, .hide = hide, .available = available,
+		.now_playing_changed = now_playing_changed, .play_state_changed = play_state_changed, .art_ready = art_ready, .hide = hide, .available = available,
 		.swipe_cancelled = swipe_cancelled, .backdrop = true, .hero_begin = hero_begin, .hero_end = hero_end};
 	s.q = (lib_track_query_t){.scope = LIB_TRACKS_ALBUM};
 	lv_obj_t *bar = nav_header(root, "", true);

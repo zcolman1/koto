@@ -53,7 +53,7 @@ static void refresh_marks(void) {
 	lv_obj_set_flag(s.now, LV_OBJ_FLAG_HIDDEN, !shown);
 	char t[96] = "";
 	kit_label_set(s.name, shown ? st.name : tr("Equalizer"));
-	kit_label_set(s.now_kind, s.count ? tr("Choose a setting below") : tr("Tap + to add a setting"));
+	kit_label_set(s.now_kind, s.count ? tr("Choose a preset below") : tr("Tap + to add a preset"));
 	if (shown) {
 		eqcurve_refit(s.curve);
 		eqcurve_set(s.curve, &eq, -1, st.on);
@@ -142,8 +142,8 @@ static void on_add(lv_event_t *e) {
 	}
 	const char *const options[] = {tr("New graphic"), tr("New parametric"), tr("Import from card\xe2\x80\xa6")};
 	sheet_pop_from(lv_event_get_current_target_obj(e));
-	/* TR: the title of the menu that makes a new equalizer setting */
-	sheet_open(tr("Add a setting"), options, 3, on_add_choice, NULL);
+	/* TR: the title of the menu that makes a new equalizer preset */
+	sheet_open(tr("Add a preset"), options, 3, on_add_choice, NULL);
 }
 
 /* ---- the page -------------------------------------------------------------- */
@@ -237,7 +237,7 @@ static void rebuild(void) {
 	}
 	make_now(card);
 	if (s.count) {
-		card = section(s.col, tr("My settings"));
+		card = section(s.col, tr("My presets"));
 		for (size_t i = 0; i < s.count; i++) make_setting(card, i, i + 1 == s.count);
 	}
 	spacer(s.col, GROUP_GAP);

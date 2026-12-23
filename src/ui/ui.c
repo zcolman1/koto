@@ -146,6 +146,7 @@ static struct {
 	char playing_path[512];
 	char playing_book[512];
 	char playing_was[512]; /* the path before playing_path */
+	char playing_origin[600]; /* the page its queue came from (origin.h), "" for none */
 	bool playing;
 	ui_start_t start; /* ui_play_start */
 	bool ring;		  /* the play buttons' ring is due (ui_play_ring) */
@@ -209,6 +210,10 @@ const ui_actions_t *ui_actions(void) {
 
 const char *ui_playing_path(void) {
 	return ui.playing_path;
+}
+
+const char *ui_playing_origin(void) {
+	return ui.playing_origin;
 }
 
 const char *ui_playing_was(void) {
@@ -1289,19 +1294,22 @@ static void notify_now_playing(const nav_screen_t *s) {
 }
 
 static void notify_play_state(const nav_screen_t *s) {
-	if (s->now_playing_changed && s->shows_play_state) s->now_playing_changed();
+	if (s->play_state_changed) s->play_state_changed();
 }
 
-/* The pages mark the track loaded (by its path, a book by its key), and two show play or pause; nothing else they show
- * comes from here. So a call that changes none of that (a format or a duration coming in, shuffle, repeat, the
- * Bluetooth codec) leaves them alone, and a pause or a resume reaches only those two: a list binding its rows again lays
- * them out and draws them in the frame. */
+/* The pages mark the track loaded (by its path, a book by its key), and some have a play button, which also goes by the
+ * page the queue came from; nothing else they show comes from here. So a call that changes none of that (a format or a
+ * duration coming in, shuffle, repeat, the Bluetooth codec) leaves them alone, and a pause or a resume reaches only the
+ * buttons: a list binding its rows again lays them out and draws them in the frame. */
 void ui_now_playing(const ui_np_t *np) {
 	const char *path = np->path;
 	char was_path[sizeof ui.playing_path], was_book[sizeof ui.playing_book];
 	memcpy(was_path, ui.playing_path, sizeof was_path);
 	memcpy(was_book, ui.playing_book, sizeof was_book);
 	bool was_playing = ui.playing;
+	const char *origin = path && np->origin ? np->origin : "";
+	bool other_page = strcmp(ui.playing_origin, origin) != 0;
+	snprintf(ui.playing_origin, sizeof ui.playing_origin, "%s", origin);
 	snprintf(ui.playing_path, sizeof ui.playing_path, "%s", path ? path : "");
 	snprintf(ui.playing_book, sizeof ui.playing_book, "%s", path && *path && np->book ? np->book : "");
 	ui.playing = np->playing;
@@ -1314,7 +1322,7 @@ void ui_now_playing(const ui_np_t *np) {
 	if (moved) memcpy(ui.playing_was, was_path, sizeof ui.playing_was);
 	if (moved && ui.playing_path[0]) mem_log("a track change", false);
 	if (moved || strcmp(was_book, ui.playing_book) != 0) nav_foreach(notify_now_playing);
-	else if (was_playing != ui.playing) nav_foreach(notify_play_state);
+	else if (other_page || was_playing != ui.playing) nav_foreach(notify_play_state);
 }
 
 /* Most skips and resumes are heard well within RING_AFTER_MS: no ring for those, and none that only blinks. */
@@ -1353,6 +1361,7 @@ void ui_play_start(ui_start_t s) {
 		ui.ring = false;
 	}
 	start_paint();
+	nav_foreach(notify_play_state);
 }
 
 bool ui_play_ring(void) {

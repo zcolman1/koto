@@ -20,6 +20,7 @@
 #include "src/ui/origin.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/pagehdr.h"
+#include "src/ui/playbtn.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_pladd.h"
 #include "src/ui/scr_spotify.h"
@@ -589,7 +590,16 @@ static void tl_play(tlist_t *t, size_t start, int shuffle) {
 }
 
 static void tl_on_play(lv_event_t *e) {
-	tl_play(lv_event_get_user_data(e), 0, 0);
+	tlist_t *t = lv_event_get_user_data(e);
+	if (!playbtn_toggle(SCR_SP_LIST, 0, t->key)) tl_play(t, 0, 0);
+}
+
+/* Play, in whichever header the list has. */
+static void tl_sync_play(tlist_t *t) {
+	playbtn_t st = playbtn_state(SCR_SP_LIST, 0, t->key);
+	playbtn_set(t->play, st);
+	playbtn_set(t->wall.play, st);
+	albumhdr_set_play(&t->ahdr, st);
 }
 
 /* Shuffle keeps the track it starts on first: one of the playable ones, at random. */
@@ -850,10 +860,7 @@ static void tl_row_form(const tlist_t *t, lv_obj_t *row, bool heading) {
 /* The title, its line and the hairline start after the cover, or after an album's number. */
 static void tl_text_x(lv_obj_t *row, int32_t x) {
 	lv_obj_t *title = lv_obj_get_child(row, TL_TITLE);
-	if (lv_obj_get_style_x(title, 0) == x) return;
-	rows_text_inset(row, x);
-	int32_t w = lv_obj_get_width(row) - KIT_MARGIN - ROWS_RIGHT_W - 8 - x; /* rows_text_inset knows of no duration */
-	if (w > 0) lv_obj_set_width(title, w);
+	if (lv_obj_get_style_x(title, 0) != x) rows_text_inset(row, x); /* the bind that follows fits the title to its duration */
 }
 
 /* An album's number, or the level bars on the track that plays, as rows_make_numbered's. */
@@ -1139,6 +1146,7 @@ static void tl_refresh(tlist_t *t) {
 	size_t n;
 	ui_sp_list_t st = read_list(t->key, &it, &n);
 	tl_bind_header(t, st, it, n);
+	tl_sync_play(t);
 	t->v.top = t->album ? albumhdr_wait_y(&t->ahdr) : t->wall.on ? wallhdr_wait_y() : PAGEHDR_BUTTONS_Y - PAGEHDR_GAP; /* no buttons while there are no songs */
 	set_status(&t->v, st);
 	size_t rows = st == UI_SP_READY ? n - t->skip : 0;
@@ -1234,7 +1242,13 @@ static bool tl_available(intptr_t arg, const char *state) {
 	static int32_t tl_scroll_y##k(void) { return vlist_scroll_y(tls[k].v.list); }                                \
 	static void tl_hide##k(void) { tl_hide(&tls[k]); }                                                           \
 	static void tl_art##k(void) { tl_reread(&tls[k]); }                                                          \
-	static void tl_playing##k(void) { rebind(&tls[k].v); }                                                       \
+	static void tl_play_state##k(void) {                                                                         \
+		if (visible(&tls[k].v)) tl_sync_play(&tls[k]);                                                       \
+	}                                                                                                            \
+	static void tl_playing##k(void) {                                                                            \
+		rebind(&tls[k].v);                                                                                   \
+		tl_play_state##k();                                                                                  \
+	}                                                                                                            \
 	static void tl_restore##k(const char *state) { tl_restore(&tls[k], state); }                                 \
 	static void tl_cancelled##k(void) { tl_swipe_cancelled(&tls[k]); }                                           \
 	static bool tl_hero_begin##k(hero_target_t *out) { return tl_hero_begin(&tls[k], out); }                     \
@@ -1254,7 +1268,7 @@ static void tl_create(int k) {
 	} hooks[2] = {
 #define H(k)                                                                                                         \
 	{{.show = tl_show##k, .scroll_y = tl_scroll_y##k, .hide = tl_hide##k, .art_ready = tl_art##k,                   \
-		.now_playing_changed = tl_playing##k, .restore_state = tl_restore##k, .available = tl_available,        \
+		.now_playing_changed = tl_playing##k, .play_state_changed = tl_play_state##k, .restore_state = tl_restore##k, .available = tl_available,        \
 		.swipe_cancelled = tl_cancelled##k, .backdrop = true, .hero_begin = tl_hero_begin##k,                   \
 		.hero_end = tl_hero_end##k},                                                                            \
 		tl_retry##k}

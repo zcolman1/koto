@@ -359,6 +359,10 @@ void albumhdr_set(albumhdr_t *h, const albumhdr_text_t *t) {
 	if (h->art) rows_art_bind(h->art, h->known ? &h->album : NULL);
 }
 
+void albumhdr_set_play(albumhdr_t *h, playbtn_t st) {
+	if (h->play) playbtn_set(h->play, st);
+}
+
 void albumhdr_show_buttons(albumhdr_t *h, bool on) {
 	lv_obj_set_flag(h->play, LV_OBJ_FLAG_HIDDEN, !on);
 	lv_obj_set_flag(h->shuffle, LV_OBJ_FLAG_HIDDEN, !on);

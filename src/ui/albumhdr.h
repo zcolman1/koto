@@ -15,6 +15,7 @@
 #include "src/library/library.h"
 #include "src/ui/heromorph.h"
 #include "src/ui/pagebg.h"
+#include "src/ui/playbtn.h"
 #include "src/ui/style.h"
 #include "src/ui/vlist.h"
 
@@ -72,6 +73,8 @@ typedef struct {
 void albumhdr_set(albumhdr_t *h, const albumhdr_text_t *t);
 /* Takes everything out again, the bar's icons too: another header is shown in the list's. */
 void albumhdr_clear(albumhdr_t *h);
+/* Play, as the page's queue has it (playbtn_state): after albumhdr_set, which may have made it anew, and as it changes. */
+void albumhdr_set_play(albumhdr_t *h, playbtn_t st);
 /* The buttons, shown or not (songs still on their way); more in the bar stays. */
 void albumhdr_show_buttons(albumhdr_t *h, bool on);
 /* The first row under what is known before the songs are: a ring or a line stands below it. */

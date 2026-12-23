@@ -29,7 +29,7 @@ typedef struct {
 	bool grouped; /* the page is on bg_grouped (Settings): the status bar and the strip under the mini player follow; false at first */
 	bool (*owns_touch)(int32_t x, int32_t y); /* a press here belongs to a control that drags (a slider): no back swipe from it; may be NULL */
 	bool (*available)(intptr_t arg, const char *state); /* the route can be opened now (its album still exists); NULL = always */
-	bool shows_play_state; /* now_playing_changed also hears a play or a pause of the same track (a play button) */
+	void (*play_state_changed)(void); /* what is loaded was paused or resumed (a page with a play button); may be NULL */
 	/* A swipe away from the page was cancelled: the bars have followed it again (the status bar back to its colour),
 	 * so it lays on them again what its show did (the album and artist pages' backdrop); may be NULL. */
 	void (*swipe_cancelled)(void);

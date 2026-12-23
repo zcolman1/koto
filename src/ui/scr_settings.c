@@ -254,8 +254,9 @@ static void refresh_display(void) {
 	appearance_shown();
 	accent_shown();
 	night_shown();
-	lv_label_set_text(s.value[ROW_COLOUR], !s.sys.panel_cal_available ? tr("Unavailable") :
-	                  s.sys.panel_cal ? trc("switch", "On") : trc("switch", "Off"));
+	/* "Off" on a panel without it too: "Unavailable", which the page says, doesn't fit beside the name. */
+	lv_label_set_text(s.value[ROW_COLOUR], s.sys.panel_cal && s.sys.panel_cal_available ?
+	                  trc("switch", "On") : trc("switch", "Off"));
 	lv_label_set_text(s.value[ROW_NP], tr(np_bg_label(np_bg_parse(prefs_get("ui.np", NULL)))));
 	np_open_shown();
 	lv_obj_set_state(s.sw[ROW_NP_ON_PLAY], LV_STATE_CHECKED, ui_np_on_play());
@@ -894,7 +895,7 @@ static void make_row(lv_obj_t *group, row_id_t id, const char *name, bool stacke
 	}
 	lv_obj_t *n = lv_obj_get_child(r, 0);
 	lv_obj_set_width(n, name_w);
-	if (id == ROW_CLEAR_HISTORY) style_text(n, NULL, ROLE_REMOVE);
+	if (id == ROW_CLEAR_HISTORY) style_text(n, NULL, ROLE_REMOVE_TEXT);
 	int32_t top = 0, nh = lv_font_get_line_height(type_body);
 	if (stacked) { /* both lines, centred together */
 		top = (KIT_ROW_TEXT_H - nh - lv_font_get_line_height(type_secondary)) / 2;
@@ -1113,7 +1114,7 @@ void settings_create(void) {
 	picker_appearance_create(&s.app_picker, g, true);
 	make_row(g, ROW_ACCENT, tr("Accent"), false, true, true, false);
 	make_row(g, ROW_NIGHT, tr("Night mode"), false, true, true, false);
-	make_row(g, ROW_COLOUR, tr("Colour"), false, true, true, true);
+	make_row(g, ROW_COLOUR, tr("Screen calibration"), false, true, true, true);
 	gap(col);
 	g = group(col, tr("Open Now Playing"));
 	picker_np_open_create(&s.np_picker, g, true, NULL, NULL);
@@ -1125,7 +1126,7 @@ void settings_create(void) {
 	make_row(g, ROW_PLAYLISTS, tr("Playlists"), false, true, true, true);
 	nav_register(SCR_SET_DISPLAY, &s.scr[PG_DISPLAY]);
 
-	col = make_page(PG_COLOUR, tr("Colour"), show_colour, scroll_colour);
+	col = make_page(PG_COLOUR, tr("Screen calibration"), show_colour, scroll_colour);
 	spacer(col, TOP_GAP);
 	make_row(kit_card_group(col), ROW_PANEL_CAL, tr("Colour calibration"), false, false, false, true);
 	gap(col);

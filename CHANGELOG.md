@@ -30,6 +30,7 @@ releases over Wi-Fi.
 - Open the queue's **…** menu to save local tracks as a playlist or clear everything
   except the song playing. Saved playlists leave out streamed songs.
 - Swiping across the title or artist no longer skips a track.
+- Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 
 ### Spotify and TIDAL
 - Tap the heart in Now Playing to like or unlike a song. Hold it to add the song to a
@@ -53,11 +54,15 @@ releases over Wi-Fi.
   credit the whole album to the first song's artist.
 - Search finds playlists by name and remembers recent searches. Tap one to repeat it or
   tap Clear to forget them.
+- **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
+  while it is paused, instead of starting again from the first track. Spotify and TIDAL
+  lists do the same.
+- Track titles use the space beside short durations.
 - Missing covers load before the album grid reappears. Empty lists hide the A–Z strip.
 
 ### Equalizer
-- See the active curve and a preview beside each saved setting. Tap **+** to create or
-  import one. Opening a setting to edit it leaves the sound as it was.
+- See the active curve and a preview beside each saved preset. Tap **+** to create or
+  import one. Opening a preset to edit it leaves the sound as it was.
 - Pick a band, then slide the scale, use **−** and **+**, or tap the value to type it.
   The scale pauses at 0 dB. Switch the EQ off and on in the editor to compare.
 
@@ -70,6 +75,8 @@ releases over Wi-Fi.
 - Books, podcasts and the sleep timer show time remaining in the same format.
 - Search for a city in **Time zone** and see its UTC offset. Settings pages keep your
   scroll position when you return.
+- Delete, Clear and other red choices are easier to read in dark mode.
+- **Colour** in Display is now **Screen calibration**, so it isn't mistaken for the accent colour.
 - Menus and sheets stand out more clearly, especially in light mode. The controls at the
   top of an album poster adapt to the artwork behind each one.
 

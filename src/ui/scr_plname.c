@@ -117,6 +117,11 @@ static void toast_err(pl_err_t err, const char *name, const char *failed) {
 	}
 }
 
+static void back_past_picker(void) {
+	pladd_going_back();
+	nav_back_past(SCR_PLAYLIST_NAME, SCR_PLAYLIST_ADD);
+}
+
 static void on_action(void *ud) {
 	(void)ud;
 	library_t *lib = ui_library();
@@ -125,7 +130,7 @@ static void on_action(void *ud) {
 	if (s.sp_path[0]) {
 		const ui_actions_t *a = ui_actions();
 		if (name[0] && a && a->sp_pl_create && a->sp_pl_create(s.sp_path, name)) /* toasts */
-			nav_back_past(SCR_PLAYLIST_NAME, SCR_PLAYLIST_ADD);
+			back_past_picker();
 		return;
 	}
 	if (!lib || plname_check(name) != PL_OK || name_taken(name)) return;
@@ -144,7 +149,7 @@ static void on_action(void *ud) {
 	if (library_playlist_saved(lib, path) == 0) fprintf(stderr, "playlist row not saved: %s\n", path);
 	/* Should the add fail, the empty playlist stays (pladd_append says why); the person is back where they were. */
 	if (s.n) pladd_append(path, name, (const char *const *)s.paths, s.n);
-	nav_back_past(SCR_PLAYLIST_NAME, SCR_PLAYLIST_ADD);
+	back_past_picker();
 }
 
 static bool owns_touch(int32_t x, int32_t y) {
@@ -178,6 +183,7 @@ static void hide(void) {
 	keyboard_show(s.kb, false);
 	lv_obj_remove_state(s.ta, LV_STATE_FOCUSED);
 	s.fresh = true;
+	pladd_left();
 }
 
 static int32_t no_scroll(void) {

@@ -937,6 +937,8 @@ typedef enum { UI_JOIN_LIST, UI_JOIN_PAGE } ui_join_from_t;
 void ui_wifi_join_from(ui_join_from_t from, const char *ssid);
 /* The path now playing (empty string when none). */
 const char *ui_playing_path(void);
+/* The page its queue came from (origin.h); "" when it has none. */
+const char *ui_playing_origin(void);
 /* The path that played before it (empty string when none): with it, the rows whose mark moved. */
 const char *ui_playing_was(void);
 /* Current book queue's key (empty for music or nothing loaded), and playback state. */
