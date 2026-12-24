@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "build/host/koto"
@@ -77,9 +78,33 @@ def wifi():
     assert "HomeNet" in joined and "Connected" in joined and "Continue" in joined and "Not now" not in joined, joined
     assert "Set manually" not in clock and "Time zone" in clock, clock
     before, after = shown_clock(out)
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    assert near(before, now + timedelta(hours=11)) and near(after, now), out
+    now = datetime.now(timezone.utc)
+    assert near(before, now.astimezone(ZoneInfo("Australia/Sydney")).replace(tzinfo=None)), out
+    assert near(after, now.replace(tzinfo=None)), out
     assert "wifi.on=1" in ini and "clock.zone=UTC" in ini, ini
+
+
+def zone_summary():
+    """Settings updates the manual time summary as soon as a synced clock changes zone."""
+    out, _ = run(["go wifi", "wait 1200", "tapon HomeNet", "wait 2300", "go datetime", "wait 550",
+                  "tapon Time zone", "wait 500", "tapon UTC", "wait 550", "dump", "dtread"],
+                 SYDNEY + "setup.done=1\nwifi.on=1\nclock.24h=1\n")
+    now, = shown_clock(out)
+    assert near(now, datetime.now(timezone.utc).replace(tzinfo=None)), out
+    # The summary was drawn just before dtread, possibly in the preceding minute.
+    times = tuple(t.strftime(", %H:%M") for t in (now, now - timedelta(minutes=1)))
+    assert any(label.endswith(times) for label in pages(out)[0]), out
+
+
+def late_sync():
+    """A Wi-Fi sync while the wheels are open supersedes the pending manual edit."""
+    out, _ = run(["wifi-fake slow-clock 4000", "tapon Get started", "tapon Continue", "wait 350",
+                  "tapon Choose network", "wait 1200", "tapon HomeNet", "wait 1300", "tapon Continue",
+                  "wait 400", "tapon Set manually", "wait 500", "drag 420 300 420 200 300", "wait 700",
+                  "dtread", "wait 2500", "tapon Setup", "wait 700", "dump", "dtread"], "clock.zone=UTC\n")
+    edited, saved = shown_clock(out)
+    assert edited.year > saved.year and near(saved, datetime.now(timezone.utc).replace(tzinfo=None)), out
+    assert "The time is set over Wi-Fi." in pages(out)[0] and "Set manually" not in pages(out)[0], out
 
 
 def by_hand():
@@ -95,7 +120,7 @@ def by_hand():
 
 
 if __name__ == "__main__":
-    cases = [steps, quick_taps, wifi, by_hand]
+    cases = [steps, quick_taps, wifi, zone_summary, late_sync, by_hand]
     with ThreadPoolExecutor(len(cases)) as pool:
         for case, done in [(c, pool.submit(c)) for c in cases]:
             done.result()

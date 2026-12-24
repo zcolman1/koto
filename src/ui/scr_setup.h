@@ -10,6 +10,8 @@ void setup_create(void);
 /* Setup has been shown and not yet handed off to the loading screen: the mini
  * player stays hidden (dac_bar_sync). */
 bool setup_running(void);
+/* Setup uses network time instead of manual input once automatic sync succeeds. */
+bool setup_clock_synced(void);
 /* ui_wifi_changed: the Wi-Fi step reads the state again, and a network joined from it leads back to it. */
 void setup_wifi_changed(void);
 /* Display power changed: the step's animation or clock stops while dark. */

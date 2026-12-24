@@ -229,6 +229,11 @@ static void on_choose_wifi(lv_event_t *e) {
 
 /* ---- Date & time ------------------------------------------------------------- */
 
+bool setup_clock_synced(void) {
+	const ui_actions_t *a = ui_actions();
+	return a && a->clock_synced && a->clock_synced() && (!a->clock_auto || a->clock_auto());
+}
+
 static void refresh_clock(void) {
 	if (!s.dt_col) return;
 	ui_clock_t c;
@@ -245,8 +250,7 @@ static void refresh_clock(void) {
 			 lang_month_in_date(c.month - 1, false), c.year);
 	kit_label_set(s.clock_date, date);
 
-	const ui_actions_t *a = ui_actions();
-	bool synced = a && a->clock_synced && a->clock_synced() && (!a->clock_auto || a->clock_auto());
+	bool synced = setup_clock_synced();
 	datetime_show_manual(!synced);
 	kit_label_set(s.clock_sub, synced ? tr("The time is set over Wi-Fi.") : tr("Check the time and your time zone."));
 }
@@ -286,7 +290,9 @@ static void draw_welcome(void) {
 	enum { START = 200, STAGGER = 170, RISE_MS = 640, RISE = 22 };
 	focus_draw(&s.focus);
 	for (int i = 0; i < s.n_greet; i++) {
-		int32_t left = 256 - LV_CLAMP(0, ((int32_t)s.focus.elapsed - START - i * STAGGER) * 256 / RISE_MS, 256);
+		uint32_t start = START + i * STAGGER;
+		uint32_t age = s.focus.elapsed > start ? s.focus.elapsed - start : 0;
+		int32_t left = age >= RISE_MS ? 0 : 256 - (int32_t)age * 256 / RISE_MS;
 		left = left * left / 256 * left / 256; /* fast, then settling */
 		int32_t full = i == s.n_greet - 1 ? FOCUS_SOFT_OPA : LV_OPA_COVER;
 		lv_opa_t opa = (lv_opa_t)(full * (256 - left) / 256);

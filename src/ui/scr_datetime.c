@@ -4,6 +4,7 @@
 #include "src/ui/datetime.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/scr_setup.h"
 #include "src/ui/style.h"
 #include "src/ui/ui.h"
 
@@ -23,6 +24,7 @@ bool datetime_page_save(void) {
 	if (!a || !a->set_clock) return true;
 	if (!a->set_clock(&c)) return false;
 	datetime_saved();
+	datetime_wheels_now(); /* a zone change can shift the displayed date and time */
 	return true;
 }
 
@@ -115,7 +117,13 @@ static int32_t set_scroll_y(void) {
 
 /* Set manually is left (back, a swipe, a jump elsewhere): a wheel moved, the clock is set to them. */
 static void set_hide(void) {
-	if (datetime_wheels_touched()) save();
+	if (datetime_wheels_touched()) {
+		/* A late sync can supersede the manual step while its wheels are open. */
+		if (setup_running() && setup_clock_synced()) {
+			datetime_saved();
+			datetime_wheels_now();
+		} else save();
+	}
 	datetime_hidden();
 }
 
