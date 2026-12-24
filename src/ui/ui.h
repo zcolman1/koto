@@ -288,6 +288,8 @@ typedef enum {
 	UI_SP_OFFLINE, /* Wi-Fi is up but the helper cannot reach Spotify: a request (the page's retry) reconnects */
 	UI_SP_NOT_PREMIUM, /* signed in, but Spotify plays only Premium accounts; TIDAL never has it */
 } ui_sp_account_t;
+/* Signed out because Spotify refused the login: for want of Premium, or for another reason. */
+typedef enum { UI_SP_LOGIN_OK, UI_SP_LOGIN_REFUSED, UI_SP_LOGIN_NEEDS_PREMIUM } ui_sp_login_t;
 typedef struct {
 	ui_sp_account_t state;
 	char user[64];
@@ -295,6 +297,7 @@ typedef struct {
 	int liked; /* -1 unknown */
 	int quality;
 	char code[16], url[48]; /* TIDAL, signed out: the code to enter on the phone and where; "" none yet */
+	ui_sp_login_t login;    /* signed out: whether the last login was refused */
 	bool saved;             /* a login is saved locally, even when Wi-Fi is off */
 	bool code_failed;       /* no code could be had, or the last ran out: sp_signin(true) asks again */
 } ui_sp_state_t;

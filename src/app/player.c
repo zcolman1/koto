@@ -41,6 +41,7 @@
 #include "src/app/radio.h"
 #include "src/app/recapsound.h"
 #include "src/app/spotify.h"
+#include "src/app/spstream.h"
 #include "src/app/state.h"
 #include "src/app/system.h"
 #include "src/app/update.h"
@@ -101,6 +102,7 @@ typedef struct {
 	 * been given it (engine_play / engine_restore). */
 	const char *state_dir;
 	bool queued; /* the live queue fields below are authoritative */
+	bool sp_stopping; /* CMD_STOP sent for songs the service won't play: what else fails before its EV_STATE is not said */
 	bool restoring; /* engine_restore sent, no track loaded yet: keep the loaded state */
 	app_state_t loaded; /* what was read at start-up; owns the paths */
 	playcount_t pc; /* when the current track counts as played */
@@ -1060,8 +1062,16 @@ static const char *engine_error_shown(const char *msg, char *out, size_t cap) {
 
 static void park_engine(void);
 
+/* (on the engine thread, which only opens what app.engine was asked for) */
+static bool open_moot(void) {
+	return engine_open_moot(app.engine);
+}
+
 static void handle_event(const engine_event_t *ev) {
 	app.ep_fresh = false;
+	/* Of the queue before the one now asked for: its indices are not this one's, and its songs are no longer wanted. */
+	bool stale = engine_event_stale(app.engine, ev);
+	if (stale && ev->type == EV_ERROR) return;
 	bool went_back = ev->type == EV_TRACK && episode_leave(ev->index);
 	/* A position from before the seek (sent ahead of a pause in flight):
 	 * neither its place nor the end of the seek's wait. */
@@ -1090,11 +1100,15 @@ static void handle_event(const engine_event_t *ev) {
 		if (ev->state != ENGINE_PAUSED) app.resume_queued = false;
 		/* Stopped or paused, nothing is on its way: a play paused before its
 		 * output opened announces its track only at the resume. */
-		if (ev->state != ENGINE_PLAYING) app.open_pending = false;
+		if (ev->state != ENGINE_PLAYING && !stale) app.open_pending = false;
+		if (ev->state == ENGINE_STOPPED && app.sp_stopping) { /* (no EV_QUEUE_END comes) */
+			app.sp_stopping = app.restoring = false;
+			app.pt.resumable = true; /* Play tries again from the song asked for, or the last heard, not the queue's top */
+		}
 		if (ev->state == ENGINE_PLAYING && app.book[0] && !app.mark_guard) app.book_played = true;
 		/* The mark's own PAUSED (the restore's comes before the resume: one is still queued then). */
 		if (ev->state != ENGINE_PLAYING && !app.resume_queued) app.mark_guard = false;
-		if (app.coming >= 0 && ev->state == ENGINE_STOPPED) set_current(ev->index); /* given up: no EV_TRACK comes */
+		if (app.coming >= 0 && ev->state == ENGINE_STOPPED && !stale) set_current(ev->index); /* given up: no EV_TRACK comes */
 		else if (shown_track() >= 0) show_now_playing();
 		/* A Spotify track paused or released (a lost source, a restore without the helper): the place heard shows. */
 		if (ev->state == ENGINE_PAUSED && ev->index == app.current && app.current >= 0 && app.coming < 0 &&
@@ -1143,7 +1157,10 @@ static void handle_event(const engine_event_t *ev) {
 		if (went_back) listen_flush();
 		listen_sync(app.state == ENGINE_PLAYING);
 		q_sync_pos();
-		if (app.current >= 0 && spotify_path(app.paths[app.current])) spotify_track_started(app.paths[app.current]);
+		if (app.current >= 0 && spotify_path(app.paths[app.current])) {
+			/* (lost as it opened: PAUSED, its length unknown) */
+			spotify_track_started(app.paths[app.current], ev->state == ENGINE_PLAYING || ev->duration_ms > 0);
+		}
 		if (app.current >= 0 && ev->state == ENGINE_PLAYING && radio_path(app.paths[app.current]))
 			radio_track_started(app.paths[app.current]);
 		if (app.current >= 0) {
@@ -1181,8 +1198,9 @@ static void handle_event(const engine_event_t *ev) {
 			const char *epath = ev->index >= 0 && (size_t)ev->index < app.n ? app.paths[ev->index] : NULL;
 			if (radio_engine_error(epath, ev->message)) break;
 			if (spotify_path(epath) || strcmp(ev->message, "source gone") == 0) {
+				if (app.sp_stopping) break;
 				sp_err_t r = spotify_engine_error(epath, ev->message);
-				if (r == SP_ERR_STOP) send_cmd(CMD_STOP);
+				if (r == SP_ERR_STOP) app.sp_stopping = send_cmd(CMD_STOP);
 				if (r != SP_ERR_DEFAULT) break;
 			}
 		}
@@ -1391,6 +1409,7 @@ static void take_paths(char **paths, size_t n) {
 	app.n = n;
 	app.current = app.coming = -1;
 	app.track_index = -1;
+	app.sp_stopping = false;
 }
 
 /* Back to the saved place after an error stop: restored there (paused, as at
@@ -2022,6 +2041,7 @@ static bool queue_book(const char *key, const char *label, char **paths, size_t 
 	app.n = n;
 	app.current = app.coming = -1;
 	app.track_index = -1;
+	app.sp_stopping = false;
 	snprintf(app.folder, sizeof app.folder, "%s", label);
 	snprintf(app.book, sizeof app.book, "%s", key);
 	app.ep_stranger = false;
@@ -3809,6 +3829,7 @@ bool player_start_engine(loop_t *loop) {
 	 * beside a UI frame (docs/device-notes.md, "Scrolling smoothness"). */
 	engine_config_t cfg = {.pause_close_ms = PAUSE_CLOSE_MS, .position_event_ms = POSITION_SLOW_MS, .pass_frames = 1024};
 	app.engine = app.out ? engine_create(app.out, &cfg) : NULL;
+	spstream_set_moot(open_moot);
 	sound_init(app.engine);
 	ambient_init(app.engine);
 	recapsound_init(app.engine);

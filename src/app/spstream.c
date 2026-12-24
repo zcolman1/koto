@@ -27,6 +27,7 @@
 #define CLOSE_LIMIT_MS 1000
 /* Opens remembered for gain and kbps (the track playing, the next, a reload). */
 #define RECENT 4
+#define MOOT_MS 100 /* how often an open that waits asks whether it is still wanted */
 #define RX_MIN (64 * 1024)
 
 /* The READ replies a stream keeps. glibc's fseek on a cookie FILE always
@@ -91,6 +92,8 @@ static chan_t chans[SVC_COUNT] = {
 	[SVC_TIDAL] = {.log = "tidal", .io_mu = PTHREAD_MUTEX_INITIALIZER, .st_mu = PTHREAD_MUTEX_INITIALIZER, .fd = -1},
 };
 
+static bool (*open_moot)(void);
+
 typedef enum { X_OK, X_ERR, X_LOST } xres_t;
 
 static int64_t now_ms(void) {
@@ -129,7 +132,7 @@ static void rx_drop(chan_t *c, size_t n) {
 /* Sends a request of n text fields on the channel of generation g and waits
  * for the reply with its id, at most `limit` ms; io_mu is held. X_OK and X_ERR give the reply in
  * *rep (its payload in c->rx, valid until the next exchange). X_LOST: no channel,
- * one of a later generation, closed or c->broken, or the limit passed. Replies
+ * one of a later generation, closed or c->broken, the limit passed, or an OPEN no longer wanted (spstream_set_moot). Replies
  * to earlier requests (one that timed out) are skipped. */
 static xres_t exchange(chan_t *c, unsigned g, uint8_t type, const char *const *fields, size_t n, int limit, sp_frame_t *rep) {
 	pthread_mutex_lock(&c->st_mu);
@@ -180,8 +183,13 @@ static xres_t exchange(chan_t *c, unsigned g, uint8_t type, const char *const *f
 			fprintf(stderr, "%s: stream: no reply in %d ms\n", c->log, limit);
 			return X_LOST;
 		}
+		bool ask = type == SP_OPEN && open_moot;
+		if (ask && open_moot()) {
+			fprintf(stderr, "%s: stream: an open given up, no longer wanted\n", c->log);
+			return X_LOST;
+		}
 		struct pollfd p = {.fd = fd, .events = POLLIN};
-		int r = poll(&p, 1, (int)left);
+		int r = poll(&p, 1, (int)(ask && left > MOOT_MS ? MOOT_MS : left));
 		if (r < 0 && errno == EINTR) continue;
 		if (r == 0) continue; /* the deadline, next time round */
 		ssize_t got = r > 0 ? recv(fd, c->rx + c->rx_len, c->rx_cap - c->rx_len, 0) : -1;
@@ -489,6 +497,10 @@ int spstream_kbps(const char *path) {
 
 bool spstream_no_premium(sp_service_t svc) {
 	return atomic_load(&chans[svc].no_premium);
+}
+
+void spstream_set_moot(bool (*moot)(void)) {
+	open_moot = moot;
 }
 
 void spstream_set_away(sp_service_t svc, bool away) {

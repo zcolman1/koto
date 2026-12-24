@@ -42,6 +42,12 @@ releases over Wi-Fi.
   and Up next show which service each song comes from.
 - On Spotify, tap **+** on an album to save it. Hold a song in a list or its title in
   Now Playing and choose **Go to song radio** to hear similar tracks.
+- Spotify blocks some accounts, mostly newer ones, from playing in koto, even with paid Premium.
+  koto now tells you when that happens, or when Spotify refuses the sign-in, instead of skipping
+  every song.
+- When Spotify limits how fast songs can load, koto waits and tries again before it skips one.
+- Spotify's sign-in page says what you need, and that your phone only signs you in: you choose
+  the music on the R1.
 - Online shows saved account names and waits until you open a service to connect.
 
 ### Library and playlists
@@ -149,7 +155,7 @@ development.
 ### Online and connections
 - Wi-Fi, with a keyboard for passwords. Wi-Fi rests when the screen has been off for a while and
   nothing needs it.
-- Spotify Connect (Premium): play Liked Songs, playlists and albums on the R1.
+- Spotify (paid Premium): play Liked Songs, playlists and albums on the R1.
   A refresh button on the Spotify pages shows songs you added or removed on another device.
 - TIDAL: sign in with a code on your phone, then play your mixes, playlists, albums and saved tracks,
   in lossless FLAC or AAC.

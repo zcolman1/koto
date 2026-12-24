@@ -24,6 +24,8 @@ pub enum Account {
     /// Signed in (as that name), but without Premium: nothing can be played. The login is kept.
     NotPremium(String),
     Rejected,
+    /// The login itself was refused for want of Premium: nothing is saved.
+    NeedsPremium,
     Offline,
 }
 
@@ -65,6 +67,8 @@ fn profile_name(body: &[u8]) -> Option<String> {
 enum Failure {
     /// The account's credentials are refused.
     Rejected,
+    /// The login is refused because the account has no Premium.
+    NeedsPremium,
     /// Anything else: no network, no access point.
     Network,
 }
@@ -73,7 +77,11 @@ enum Failure {
 fn classify(e: &Error) -> Failure {
     let msg = e.to_string();
     if e.kind == ErrorKind::PermissionDenied && msg.contains("Login failed") && !msg.contains("Try another access point") {
-        Failure::Rejected
+        if msg.contains("Premium account required") {
+            Failure::NeedsPremium
+        } else {
+            Failure::Rejected
+        }
     } else {
         Failure::Network
     }
@@ -242,10 +250,10 @@ impl Sessions {
                     return;
                 }
                 Err(e) => match classify(&e) {
-                    Failure::Rejected => {
+                    why @ (Failure::Rejected | Failure::NeedsPremium) => {
                         log::warn!("login refused: {e}");
                         let _ = fs::remove_file(self.creds_path());
-                        self.set(Account::Rejected);
+                        self.set(if why == Failure::NeedsPremium { Account::NeedsPremium } else { Account::Rejected });
                         return;
                     }
                     Failure::Network => log::warn!("connect try {} failed: {e}", i + 1),
@@ -269,9 +277,13 @@ impl Sessions {
         }
         let premium = is_premium(&kind.borrow_and_update());
         *self.0.session.lock().unwrap() = Some(s.clone());
-        if !premium {
-            log::warn!("the account has no Premium");
-        }
+        // In every log (the filter passes warnings only): what a plan that signs in but cannot play, as a free trial, calls
+        // itself is not documented.
+        log::warn!(
+            "account type {:?}, catalogue {:?}",
+            kind.borrow().as_deref().unwrap_or("not told"),
+            s.get_user_attribute("catalogue").as_deref().unwrap_or("not told")
+        );
         self.set(if premium { Account::SignedIn(name) } else { Account::NotPremium(name) });
         let this = self.clone();
         tokio::spawn(async move {
@@ -353,7 +365,7 @@ impl Sessions {
                 }
                 Account::SignedOut => return Err(ErrCode::SignedOut),
                 Account::Rejected => return Err(ErrCode::Rejected),
-                Account::NotPremium(_) => return Err(ErrCode::NotPremium),
+                Account::NotPremium(_) | Account::NeedsPremium => return Err(ErrCode::NotPremium),
                 Account::Offline => {
                     if retried {
                         return Err(ErrCode::Offline);
@@ -402,6 +414,7 @@ pub fn account_frame(a: &Account) -> Frame {
         Account::SignedIn(u) => ("signed_in", u.as_str()),
         Account::NotPremium(u) => ("not_premium", u.as_str()),
         Account::Rejected => ("rejected", ""),
+        Account::NeedsPremium => ("needs_premium", ""),
         Account::Offline => ("offline", ""),
     };
     Frame { ty: proto::Type::Account as u8, id: 0, payload: proto::join_fields(&[state, user]) }
@@ -525,6 +538,10 @@ mod tests {
     fn login_errors_map() {
         use librespot_core::Error;
         assert_eq!(classify(&Error::permission_denied("Login failed with reason: Bad credentials")), Failure::Rejected);
+        assert_eq!(
+            classify(&Error::permission_denied("Login failed with reason: Premium account required")),
+            Failure::NeedsPremium
+        );
         assert_eq!(classify(&Error::permission_denied("Login failed with reason: Try another access point")), Failure::Network);
         assert_eq!(classify(&Error::unavailable("connection refused")), Failure::Network);
     }

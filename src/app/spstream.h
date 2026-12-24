@@ -31,6 +31,9 @@ void spstream_detach(sp_service_t svc);
  * read ahead comes at once, and the rest will not come, so the engine is soon free for a pause. */
 void spstream_set_away(sp_service_t svc, bool away);
 
+/* Before the first open: asked every 100 ms by the thread an open waits on; once true the open is given up, as lost. */
+void spstream_set_moot(bool (*moot)(void));
+
 /* The service's source, to give decoder_add_source. */
 const decoder_source_t *spstream_source(sp_service_t svc);
 

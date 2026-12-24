@@ -12,8 +12,9 @@ pub struct AudioKey(pub [u8; 16]);
 
 #[derive(Debug, Error)]
 pub enum AudioKeyError {
-    #[error("audio key error")]
-    AesKey,
+    /// r1player: carries Spotify's code.
+    #[error("audio key error {0}")]
+    AesKey(u16),
     #[error("other end of channel disconnected")]
     Channel,
     #[error("unexpected packet type {0}")]
@@ -27,7 +28,7 @@ pub enum AudioKeyError {
 impl From<AudioKeyError> for Error {
     fn from(err: AudioKeyError) -> Self {
         match err {
-            AudioKeyError::AesKey => Error::unavailable(err),
+            AudioKeyError::AesKey(_) => Error::unavailable(err),
             AudioKeyError::Channel => Error::aborted(err),
             AudioKeyError::Sequence(_) => Error::aborted(err),
             AudioKeyError::Packet(_) => Error::unimplemented(err),
@@ -66,7 +67,7 @@ impl AudioKeyManager {
                     data.as_ref()[1]
                 );
                 sender
-                    .send(Err(AudioKeyError::AesKey.into()))
+                    .send(Err(AudioKeyError::AesKey(BigEndian::read_u16(data.as_ref())).into()))
                     .map_err(|_| AudioKeyError::Channel)?
             }
             _ => {

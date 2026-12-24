@@ -1,6 +1,6 @@
 //! `--fake` streams: fake.rs's track ids map to files in the fake directory, served as the bytes after the
-//! header. Script lines (FAKE, via app.rs): `refuse <id>`, `unplayable <id>`, `drop-after <bytes>`, `net-back`,
-//! `slow-read <ms>`, `crash`, `blocking <ms>`. stream.rs calls `open` and `read` on the runtime's one thread.
+//! header. Script lines (FAKE, via app.rs): `refuse <id>`, `block <id>`, `busy <id>`, `unplayable <id>`, `drop-after <bytes>`, `net-back`,
+//! `slow-open <ms>`, `slow-read <ms>`, `crash`, `blocking <ms>`. stream.rs calls `open` and `read` on the runtime's one thread.
 use std::{
     collections::HashSet,
     fs,
@@ -32,7 +32,10 @@ pub struct State {
 #[derive(Default)]
 struct Script {
     refused: HashSet<String>,
+    blocked: HashSet<String>,
+    busy: HashSet<String>,
     unplayable: HashSet<String>,
+    open_ms: u64,
     slow_ms: u64,
 }
 
@@ -56,6 +59,12 @@ pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
         ["refuse", id] => {
             st.script.lock().unwrap().refused.insert(id.to_string());
         }
+        ["block", id] => {
+            st.script.lock().unwrap().blocked.insert(id.to_string());
+        }
+        ["busy", id] => {
+            st.script.lock().unwrap().busy.insert(id.to_string());
+        }
         ["unplayable", id] => {
             st.script.lock().unwrap().unplayable.insert(id.to_string());
         }
@@ -68,6 +77,10 @@ pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
         ["net-back"] => {
             st.drop_after.send_replace(None);
         }
+        ["slow-open", ms] => match ms.parse() {
+            Ok(ms) => st.script.lock().unwrap().open_ms = ms,
+            Err(_) => return false,
+        },
         ["slow-read", ms] => match ms.parse() {
             Ok(ms) => st.script.lock().unwrap().slow_ms = ms,
             Err(_) => return false,
@@ -83,13 +96,25 @@ pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
     true
 }
 
-/// The file for track `id`, or why it cannot be opened (an account not signed in answers as the real one).
-pub fn open(ctx: &Ctx, id: &str) -> Result<File, ErrCode> {
+/// The file for track `id`, or why it cannot be opened (an account not signed in answers as the real one), after `slow-open`.
+pub async fn open(ctx: &Ctx, id: &str) -> Result<File, ErrCode> {
+    // Host checks count these.
+    log::warn!("open {id}");
+    let slow = ctx.fake_stream.script.lock().unwrap().open_ms;
+    if slow > 0 {
+        tokio::time::sleep(Duration::from_millis(slow)).await;
+    }
     fake_account::check(ctx)?;
     {
         let s = ctx.fake_stream.script.lock().unwrap();
         if s.refused.contains(id) {
             return Err(ErrCode::Refused);
+        }
+        if s.blocked.contains(id) {
+            return Err(ErrCode::Blocked);
+        }
+        if s.busy.contains(id) {
+            return Err(ErrCode::RateLimited);
         }
         if s.unplayable.contains(id) {
             return Err(ErrCode::Unplayable);

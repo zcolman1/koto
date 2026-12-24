@@ -13,7 +13,7 @@ the state file headers) still use the old name. Measured device facts are in
 |---|---|
 | `build/target/koto` | koto itself (C + LVGL 9). The image installs it as `/usr/bin/koto`. |
 | `build/target/r1helper` | The network helpers in one binary (Rust), which runs as the name it is started under: |
-| `build/target/r1spot` | - Spotify Connect (vendored librespot); a link to it, as the next three |
+| `build/target/r1spot` | - Spotify (vendored librespot); a link to it, as the next three |
 | `build/target/r1tidal` | - TIDAL, over r1spot's protocol (`spotify/src/tidal/`) |
 | `build/target/r1send` | - LocalSend receiver |
 | `build/target/r1net` | - Fetcher for podcasts, radio search, covers and Last.fm |

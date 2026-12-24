@@ -267,6 +267,16 @@ msgstr ""
 msgid "%s in use from %s"
 msgstr ""
 
+#. TR: %s is the service's name: Spotify or TIDAL. It limits how fast songs load: this one is skipped.
+#, c-format
+msgid "%s is busy"
+msgstr ""
+
+#. TR: %s is the service's name: Spotify or TIDAL.
+#, c-format
+msgid "%s is busy. Wait a minute, then try again"
+msgstr ""
+
 #. TR: %s is the playlist's name (library data).
 #, c-format
 msgid "%s is full"
@@ -3399,7 +3409,26 @@ msgstr ""
 msgid "Speed"
 msgstr ""
 
+msgid "Spotify is blocking koto"
+msgstr ""
+
 msgid "Spotify needs Premium"
+msgstr ""
+
+msgid "Spotify refused the sign-in. Try again"
+msgstr ""
+
+msgid "Spotify refused the sign-in: that account doesn't have Premium"
+msgstr ""
+
+msgid ""
+"Spotify won't let koto play music on this account (audio key error 1). This "
+"mostly happens to newer accounts, even with paid Premium.\n"
+"\n"
+"koto can't fix this. Another Spotify account may still work."
+msgstr ""
+
+msgid "Spotify won't play"
 msgstr ""
 
 msgid "Start USB DAC"
@@ -3603,6 +3632,11 @@ msgstr ""
 #. TR: %1$s is the number of hours or minutes, %2$s its unit letter: "The whole year · 120 h".
 #, c-format
 msgid "The whole year · %1$s %2$s"
+msgstr ""
+
+msgid ""
+"This account doesn't have a paid Premium plan. Upgrade it and tap Retry, or "
+"sign out and use another account."
 msgstr ""
 
 msgid ""
@@ -3953,6 +3987,13 @@ msgstr[1] ""
 msgid "You will need to pair it again to use it with the R1."
 msgstr ""
 
+msgid ""
+"You're signed in, but Spotify wouldn't play these songs. It needs a paid "
+"Premium plan. Free accounts don't work, and free trials may not.\n"
+"\n"
+"If you already pay for Premium, please report it on koto's GitHub page."
+msgstr ""
+
 msgid "Your #1 song each month"
 msgstr ""
 
@@ -3977,6 +4018,13 @@ msgstr[0] ""
 msgstr[1] ""
 
 msgid "Your only play"
+msgstr ""
+
+msgid ""
+"Your phone only signs you in. Then choose what to play here on the R1.\n"
+"\n"
+"Needs paid Premium; a free trial may not work. Spotify blocks some accounts, "
+"mostly newer ones."
 msgstr ""
 
 msgid "Your phone or computer streams to the R1 like a pair of headphones."

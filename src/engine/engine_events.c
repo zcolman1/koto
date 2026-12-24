@@ -17,6 +17,7 @@ engine_event_t make_event(engine_t *e, engine_event_type_t type) {
 	memset(&ev, 0, sizeof ev);
 	ev.type = type;
 	ev.index = e->index;
+	ev.gen = atomic_load(&e->gen);
 	return ev;
 }
 
@@ -97,6 +98,7 @@ void emit_error(engine_t *e, long index, const char *what, const char *detail) {
 /* Carries the position (a released engine's is the place kept), so that a
  * paused or stopped state can be saved from it alone. */
 void emit_state(engine_t *e) {
+	e->unsaid = false;
 	engine_event_t ev = make_event(e, EV_STATE);
 	if (e->dec || e->released) ev.ms = frames_to_ms(played_frames(e), e->afmt.rate);
 	ev.opening = e->state == ENGINE_PLAYING && e->track_event;

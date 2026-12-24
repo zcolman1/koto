@@ -5257,8 +5257,10 @@ static void test_engine_dop_speed_change_restarts_as_pcm(void) {
 /* test:<fixture>: the fixture through a fopencookie FILE that reads at most
  * 2 KiB at a time, as a stream does. While src_lost_open is set, opens fail
  * lost; while src_lost_read is, reads do. test:refused:<anything> fails as a
- * refused Spotify track does (not lost). */
+ * refused Spotify track does (not lost); test:slow:<anything> too, after
+ * 150 ms, and src_slow counts them. */
 static atomic_bool src_lost_open, src_lost_read;
+static atomic_int src_slow;
 
 typedef struct {
 	FILE *f;  /* the fixture */
@@ -5305,7 +5307,12 @@ static FILE *tsrc_open(const char *path, bool *lost, char *err, size_t errlen) {
 		snprintf(err, errlen, "test: gone");
 		return NULL;
 	}
-	if (strncmp(path, "test:refused:", 13) == 0) {
+	bool slow = strncmp(path, "test:slow:", 10) == 0;
+	if (slow) {
+		atomic_fetch_add(&src_slow, 1);
+		sleep_ms(150);
+	}
+	if (slow || strncmp(path, "test:refused:", 13) == 0) {
 		snprintf(err, errlen, "spotify: refused");
 		return NULL;
 	}
@@ -5527,6 +5534,71 @@ static void test_engine_refused_skips(void) {
 	CHECK(strcmp(c.last_error, "cannot open: spotify: refused") == 0);
 	CHECK(c.ntracks == 1 && c.tracks[0] == 1);
 	CHECK(captured(&c) == 44100 * 4);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
+/* CMD_STOP while the queue's tracks fail to open one after another: the one
+ * being opened is the last tried, and not reported; the queue has not ended,
+ * and a resume tries that track again. */
+static void test_engine_stop_while_failing(void) {
+	source_on();
+	atomic_store(&src_slow, 0);
+	ctx_t c;
+	ctx_init(&c, NULL);
+	const char *paths[] = {"test:slow:a", "test:slow:b", "test:slow:c", "test:slow:d", SRC_4S};
+	engine_event_t ev;
+	CHECK(play(&c, paths, 5, 0));
+	CHECK(wait_for(&c, EV_ERROR, 2000, &ev));
+	CHECK(ev.index == 0);
+	CHECK(cmd(&c, CMD_STOP, 0, 0));
+	sleep_ms(700);
+	drain(&c);
+	CHECK(atomic_load(&src_slow) == 2 && c.nerrors == 1);
+	CHECK(c.count[EV_QUEUE_END] == 0 && c.ntracks == 0 && c.last_state[1] == ENGINE_STOPPED);
+	CHECK(captured(&c) == 0);
+
+	CHECK(cmd(&c, CMD_RESUME, 0, 0));
+	CHECK(wait_for(&c, EV_ERROR, 2000, &ev));
+	CHECK(ev.index == 1);
+	CHECK(wait_for(&c, EV_QUEUE_END, 5000, &ev)); /* the stop is spent: on to the one that plays */
+	CHECK(ev.played_out && c.nerrors == 4 && c.ntracks == 1 && c.tracks[0] == 4);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
+/* A new queue asked for while the old one's tracks fail to open: no more of
+ * them are tried, the one that failed meanwhile is not reported, no STOPPED
+ * comes between, and the old queue's events are told from the new one's. */
+static void test_engine_play_while_failing(void) {
+	source_on();
+	atomic_store(&src_slow, 0);
+	ctx_t c;
+	ctx_init(&c, NULL);
+	const char *old[] = {"test:slow:a", "test:slow:b", "test:slow:c", "test:slow:d", "test:slow:e"}, *new[] = {SRC_4S};
+	engine_event_t ev;
+	CHECK(play(&c, old, 5, 0));
+	CHECK(wait_for(&c, EV_ERROR, 2000, &ev));
+	CHECK(!engine_event_stale(c.e, &ev));
+	CHECK(!engine_open_moot(c.e));
+	CHECK(play(&c, new, 1, 0));
+	CHECK(engine_open_moot(c.e));
+	CHECK(engine_event_stale(c.e, &ev));
+	CHECK(wait_for(&c, EV_STATE, 2000, &ev));
+	CHECK(ev.state == ENGINE_PLAYING && !engine_event_stale(c.e, &ev));
+	CHECK(wait_for(&c, EV_QUEUE_END, 5000, &ev));
+	CHECK(ev.played_out && !engine_event_stale(c.e, &ev));
+	CHECK(atomic_load(&src_slow) == 2 && c.nerrors == 1);
+	CHECK(c.ntracks == 1 && captured(&c) == 44100 * 4);
+
+	/* An empty one says that it stopped, though the engine had already. */
+	CHECK(play(&c, old, 5, 0));
+	CHECK(wait_for(&c, EV_ERROR, 2000, &ev));
+	int states = c.count[EV_STATE];
+	CHECK(play(&c, NULL, 0, 0));
+	sleep_ms(400);
+	drain(&c);
+	CHECK(c.count[EV_STATE] == states + 1 && c.last_state[1] == ENGINE_STOPPED);
 	ctx_free(&c);
 	decoder_add_source(NULL);
 }
@@ -7578,6 +7650,8 @@ void run_engine_tests(void) {
 	RUN(test_engine_source_lost_open);
 	RUN(test_engine_restore_source_lost);
 	RUN(test_engine_refused_skips);
+	RUN(test_engine_stop_while_failing);
+	RUN(test_engine_play_while_failing);
 	RUN(test_engine_tail_reload_source_lost);
 	RUN(test_engine_live_restore_opens_at_0);
 	RUN(test_engine_live_restore_lost_resumes_at_0);

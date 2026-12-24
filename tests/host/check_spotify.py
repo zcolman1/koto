@@ -46,6 +46,14 @@ SP_ROWS = {"recent": 236, "mixes": 336, "liked": 436, "playlists": 536, "albums"
 BACK = "tap 36 86"
 REFRESH = "tap 444 86"  # the service home page's refresh button
 INSTRUCTION = "On your phone, open Spotify, tap the devices icon and choose HiBy R1"
+NO_PLAY = "Spotify won't play"
+BLOCKED = "Spotify is blocking koto"
+
+
+def played(d):
+    """setup: a saved login whose account has played a song before (with no login the app forgets that it has)."""
+    (d / "spotify").mkdir()
+    (d / "spotify/credentials.json").write_text("{}")
 
 
 def sp_tap(name):
@@ -713,16 +721,157 @@ def check_seek_spotify(rig):
     return f"a seek to 60 % lands there with {extra} READs"
 
 
+def opens(out):
+    """The tracks the helper was asked to open or prepare, once each."""
+    return set(re.findall(r"open (0000000000000000000t\d\d)", out))
+
+
+def five(what, *ns, slow=250):
+    """A queue of five songs, `ns` of them failing as `what`, each open taking `slow` ms: a stop has songs left to spare."""
+    return [*PAGE, "spfake like-all", f"spfake slow-open {slow}", *(f"spfake {what} {T(n)}" for n in ns), *listed("liked"),
+            "spplay liked 0"]
+
+
 def check_refused(rig):
     out, _ = rig.play("refused", [*PAGE, f"spfake refuse {T(1)}", *listed("liked"), "spplay liked 0", "wait 1200",
                                   "dump", "playing"], paced=True)
     assert "Spotify refused this song" in dumps(out)[-1], f"refused: no toast\n{out}"
     assert playings(out)[-1] == 1 and 1 in tracks(out), f"refused: the next track did not play ({tracks(out)})\n{out}"
-    out, _ = rig.play("refused3", [*PAGE, *(f"spfake refuse {T(n)}" for n in (1, 3, 5)), *listed("liked"),
-                                   "spplay liked 0", "wait 1500", "dump", "playing"], paced=True)
+    three = [*five("refuse", 1, 2, 3), "wait 1100", "dump", "wait 1500", "playing"]
+    out, _ = rig.play("refused3", three, settings="spotify.played=1\n", setup=played, paced=True)
     assert "Spotify refused this account" in dumps(out)[-1], f"refused x3: no toast\n{out}"
-    assert playings(out)[-1] == 0, f"refused x3: still playing\n{out}"
+    assert playings(out)[-1] == 0 and not tracks(out), f"refused x3: went on to {tracks(out)}\n{out}"
     return "a refused song is skipped with a toast; three in a row stop with the account toast"
+
+
+def check_leave_failing(rig):
+    """Other music chosen while Spotify's songs fail one after another, each slowly, plays at once; Play after the stop
+    tries again from the song asked for."""
+    paid = dict(settings="spotify.played=1\n", setup=played, paced=True, env={"R1_SPOTIFY_READ_MS": "10000"})
+    slow = lambda ms, *ns: five("busy", *ns, slow=ms)
+
+    def local():
+        out, _ = rig.play("leave_local", [*slow(2000, 1, 2, 3, 4, 5)[:-1], "go tracks", "wait 600", "spplay liked 0", "wait 2600",
+                                          "tapon One 1", "wait 900", "dump", "playing", "queue"], **paid)
+        assert playings(out)[-1] == 1 and tracks(out), f"leave: the local album did not play\n{out}"
+        assert "an open given up" in out and len(opens(out)) <= 3, f"leave: {opens(out)}\n{out}"
+        assert not [t for t in dumps(out)[-1] if "cannot open" in t or "rate_limited" in t], f"leave: a local file blamed\n{out}"
+
+    def other():
+        # Two busy, a third being opened: it is not the third of the queue chosen since.
+        road = slow(1000, 1, 2, 3)
+        out, _ = rig.play("leave_other", [*road[:-1], *listed(f"playlist:{P01}"), road[-1], "wait 2300", f"spplay playlist:{P01} 2",
+                                          "wait 1800", "dump"], **paid)
+        # (a short song: it may have ended by now)
+        assert tracks(out) == [2] and "(3 in a row)" not in out, f"leave: the playlist chosen did not play\n{out}"
+        assert "Spotify is busy. Wait a minute, then try again" not in dumps(out)[-1], f"leave: stopped\n{out}"
+
+    def again():
+        out, _ = rig.play("again", [*slow(200, 2, 3, 4)[:-1], "spplay liked 1", "wait 1500", "dump", "playing", "spfake slow-open 0",
+                                    "key play down", "key play up", "wait 900", "playing"], **paid)
+        asked = re.findall(r"open (0000000000000000000t\d\d)", out)
+        assert "Spotify is busy. Wait a minute, then try again" in dumps(out)[-1] and playings(out)[0] == 0, f"again: no stop\n{out}"
+        assert T(1) not in asked and asked.count(T(2)) == 2, f"again: Play asked for {asked}\n{out}"
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for f in [pool.submit(c) for c in (local, other, again)]:
+            f.result()
+    return "other music chosen while Spotify's songs fail plays at once; Play after a stop tries the same song again"
+
+
+def check_blocked(rig):
+    """Spotify gives the account no audio keys (code 1): said at the first song, or at the third in a row on an account
+    that has played. Its rate limit (code 2) is not put on the account."""
+    script = lambda what, *ns: [*PAGE, *(f"spfake {what} {T(n)}" for n in ns), *listed("liked"), "spplay liked 0", "wait 1500",
+                                "dump", "playing"]
+    paid = dict(settings="spotify.played=1\n", setup=played)
+
+    def new():
+        # Songs 2 to 5 would play: the stop, not the queue's end, is what ends it. The notice closed, no other comes.
+        out, d = rig.play("blocked", [*five("block", 1), "wait 800", "dump", "tap 240 100", "wait 1500", "dump", "playing"], paced=True)
+        first, last = dumps(out)
+        assert BLOCKED in first and BLOCKED not in last and playings(out)[-1] == 0, f"blocked: the notice\n{out}"
+        assert out.count("a song was refused") == 1 and not tracks(out), f"blocked: went on to {tracks(out)}\n{out}"
+        assert setting(d, "spotify.played") != "1", "blocked: counted as played"
+
+    def all_blocked():
+        out, _ = rig.play("blocked_all", [*five("block", 1, 2, 3, 4, 5), "wait 800", "dump", "tap 240 100", "wait 2000", "dump",
+                                          "playing"], paced=True)
+        first, last = dumps(out)
+        # (the second was being opened as the stop came, and the third is that one's PREPARE)
+        assert BLOCKED in first and BLOCKED not in last, f"all blocked: the notice\n{out}"
+        assert out.count("a song was refused") == 1 and len(opens(out)) <= 3, f"all blocked: {opens(out)}\n{out}"
+
+    def one():
+        out, _ = rig.play("blocked_one", script("block", 1), paced=True, **paid)
+        assert BLOCKED not in dumps(out)[-1] and playings(out)[-1] == 1, f"blocked, one song of a paid account\n{out}"
+
+    def three():
+        out, _ = rig.play("blocked_three", [*five("block", 1, 2, 3), "wait 2500", "dump", "playing"], paced=True, **paid)
+        assert BLOCKED in dumps(out)[-1] and playings(out)[-1] == 0 and not tracks(out), f"blocked x3: no notice\n{out}"
+
+    def mixed():
+        # Not three blocked in a row: not put on the account.
+        out, _ = rig.play("blocked_mixed", [*five("busy", 1, 2)[:-1], f"spfake block {T(3)}", "spplay liked 0", "wait 1100", "dump",
+                                            "wait 1500", "playing"], paced=True, **paid)
+        assert BLOCKED not in dumps(out)[-1] and "Spotify is busy. Wait a minute, then try again" in dumps(out)[-1], f"mixed\n{out}"
+        assert playings(out)[-1] == 0 and not tracks(out), f"mixed: went on to {tracks(out)}\n{out}"
+
+    def busy_one():
+        out, _ = rig.play("busy_one", script("busy", 1), paced=True)
+        last = dumps(out)[-1]
+        assert "Spotify is busy" in last and "Spotify refused this song" not in last, f"busy, one song: {last}\n{out}"
+        assert playings(out)[-1] == 1, f"busy, one song: the next did not play\n{out}"
+
+    def busy():
+        out, _ = rig.play("busy", [*five("busy", 1, 2, 3), "wait 1100", "dump", "wait 1500", "playing"], paced=True)
+        assert "Spotify is busy. Wait a minute, then try again" in dumps(out)[-1], f"busy: no toast\n{out}"
+        assert BLOCKED not in dumps(out)[-1] and playings(out)[-1] == 0 and not tracks(out), f"busy: {dumps(out)[-1]}\n{out}"
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for f in [pool.submit(c) for c in (new, all_blocked, one, three, mixed, busy_one, busy)]:
+            f.result()
+    return "a blocked account is told so at its first song; one bad song of a working account and the rate limit are not that"
+
+
+def check_plays_nothing(rig):
+    """An account that signs in as Premium but plays nothing (a free trial): the third song says so. One that has played
+    skips unavailable songs as before."""
+    script = lambda *ns: [*PAGE, *(f"spfake unplayable {T(n)}" for n in ns), *listed("liked"), "spplay liked 0", "wait 1500",
+                          "dump", "playing"]
+    out, d = rig.play("nothing", [*five("unplayable", 1, 2, 3), "wait 2500", "dump", "playing"], setup=played, paced=True)
+    assert NO_PLAY in dumps(out)[-1] and playings(out)[-1] == 0 and not tracks(out), f"nothing plays: no notice\n{out}"
+    assert setting(d, "spotify.played") != "1", "nothing plays: counted as played"
+    # Nor by a restart, whose queue waits for the helper, nor by a song whose source cannot be reached.
+    again = lambda x: shutil.copytree(d, x, dirs_exist_ok=True, ignore=shutil.ignore_patterns("verify.txt", "pcm.fifo", "*.sock"))
+    out, r = rig.play("nothing_restart", ["wait 1500"], setup=again, paced=True)
+    assert "waits for the helper" in out, f"nothing plays, restarted: no Spotify queue restored\n{out}"
+    assert setting(r, "spotify.played") != "1", f"nothing plays, restarted: counted as played\n{out}"
+    out, r = rig.play("nothing_offline", [*PAGE, *listed("liked"), "spfake offline", "wait 300", "spplay liked 0", "wait 800",
+                                          "spfake online", "wait 300", *script(1, 3, 5)[len(PAGE):]], setup=played, paced=True)
+    assert NO_PLAY in dumps(out)[-1], f"nothing plays, offline first: no notice\n{out}"
+    out, d = rig.play("nothing_one", script(1), paced=True)
+    assert "Couldn't play this song" in dumps(out)[-1] and playings(out)[-1] == 1, f"one unavailable song: {dumps(out)[-1]}\n{out}"
+    assert setting(d, "spotify.played") == "1", "a song played: not kept"
+    out, _ = rig.play("nothing_paid", script(1, 3, 5), settings="spotify.played=1\n", setup=played, paced=True)
+    assert NO_PLAY not in dumps(out)[-1] and "Couldn't play this song" not in dumps(out)[-1], f"a paid account's: not quiet\n{out}"
+    assert out.count("an unplayable song was skipped") == 3, f"a paid account's: not skipped\n{out}"
+    return "an account none of whose songs play is told why; a paid one skips unavailable songs quietly"
+
+
+def check_login_refused(rig):
+    """A login Spotify refuses: the sign-in card says so, and why when it is for want of Premium; the next one clears it."""
+    out, _ = rig.play("login_refused", [*WIFI, "go spotify", "wait 600", "spfake signed-out", "wait 300", "dump",
+                                        "spfake reject", "wait 300", "dump", "spfake reject-free", "wait 300", "dump", "spstate",
+                                        "spfake phone-signin", "wait 600", "spstate", "spfake signed-out", "wait 300", "dump"], paced=True)
+    first, refused, free, last = dumps(out)
+    says = lambda t: [x for x in t if x.startswith("Spotify refused the sign-in")]
+    assert all(INSTRUCTION in t for t in (first, refused, free, last)), f"login: no sign-in card\n{out}"
+    assert not says(first) and not says(last), f"login: a refusal shown without one\n{out}"
+    assert says(refused) == ["Spotify refused the sign-in. Try again"], f"login: {refused}\n{out}"
+    assert says(free) == ["Spotify refused the sign-in: that account doesn't have Premium"], f"login: {free}\n{out}"
+    assert [s["account"] for s in spstates(out)] == ["signed_out", "signed_in"], f"login: {spstates(out)}\n{out}"
+    return "a refused login is said on the sign-in card, with Premium as the reason when it is"
 
 
 def check_lost_source(rig):
@@ -944,7 +1093,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
         cases = [check_online, check_cached_names, check_wifi_states, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_album_zoom, check_likes, check_playlist_edits, check_playlist_create, check_lists, check_play_album_gapless, check_shuffle_start,
-                 check_seek_spotify, check_refused,
+                 check_seek_spotify, check_refused, check_leave_failing, check_blocked, check_plays_nothing, check_login_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]
         if sys.argv[1:]:  # run only the cases named (check_spotify.py check_lists ...)

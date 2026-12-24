@@ -7,9 +7,10 @@ use futures_util::StreamExt;
 use http::header;
 use http_body_util::BodyExt;
 use librespot_core::{
-    audio_key::AudioKey, cdn_url::CdnUrl, error::ErrorKind, session::Session, Error, FileId, SpotifyId, SpotifyUri,
+    audio_key::{AudioKey, AudioKeyError}, cdn_url::CdnUrl, error::ErrorKind, session::Session, Error, FileId, SpotifyId, SpotifyUri,
 };
 use librespot_metadata::audio::AudioItem;
+use tokio::time::Instant;
 
 use crate::spot::{
     proto::ErrCode,
@@ -23,6 +24,12 @@ const AUDIO_AESIV: [u8; 16] = [
 ];
 /// One range request's limit (the R1 measured 731 ms at worst).
 const RANGE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Waits before a key is asked for again after Spotify's code 2, its rate limit (librespot PR 1844).
+const KEY_WAITS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(4)];
+/// No wait ends later than this after the open began: koto gives an open 10 s, and the key's answer (1.5 s at most),
+/// the CDN's address and the file's header are still to come.
+const KEY_WAITS_END: Duration = Duration::from_millis(7500);
 
 /// An opened file on the CDN.
 pub struct Remote {
@@ -50,10 +57,11 @@ struct Cdn {
     good: usize,
 }
 
-/// Metadata failures: the track does not exist or is not available; anything else is the network.
+/// Metadata failures: the track does not exist or is not available; too many requests; anything else is the network.
 fn meta_err(e: &Error) -> ErrCode {
     match e.kind {
         ErrorKind::Unavailable | ErrorKind::NotFound | ErrorKind::InvalidArgument => ErrCode::Unplayable,
+        ErrorKind::ResourceExhausted => ErrCode::RateLimited,
         _ => ErrCode::Offline,
     }
 }
@@ -67,27 +75,23 @@ async fn playable(s: &Session, id: SpotifyId) -> Result<Option<AudioItem>, ErrCo
     if !item.files.is_empty() {
         return Ok(Some(item));
     }
-    let mut net = false;
+    let mut unknown = None;
     for alt in item.alternatives.map(|a| a.0).unwrap_or_default() {
         match AudioItem::get_file(s, alt).await {
             Ok(x) if x.availability.is_ok() && !x.files.is_empty() => return Ok(Some(x)),
             Ok(_) => {}
-            Err(e) => net |= meta_err(&e) == ErrCode::Offline,
+            Err(e) => unknown = Some(meta_err(&e)).filter(|c| *c != ErrCode::Unplayable).or(unknown),
         }
     }
     // An alternative we could not ask about may be the one that plays.
-    if net {
-        Err(ErrCode::Offline)
-    } else {
-        Ok(None)
-    }
+    unknown.map_or(Ok(None), Err)
 }
 
 async fn resolve(s: &Session, file: FileId) -> Result<CdnUrl, ErrCode> {
     CdnUrl::new(file).resolve_audio(s).await.map_err(|e| {
         // The kind only: never a URL (they carry a token).
         log::warn!("cdn resolve failed: {:?}", e.kind);
-        ErrCode::Offline
+        if e.kind == ErrorKind::ResourceExhausted { ErrCode::RateLimited } else { ErrCode::Offline }
     })
 }
 
@@ -188,6 +192,7 @@ pub async fn open_remote(
     sessions: &Sessions,
     id: SpotifyId,
     kbps: u32,
+    began: Instant,
 ) -> Result<(Remote, u32, Option<[f32; 4]>), ErrCode> {
     let item = playable(s, id).await?.ok_or(ErrCode::Unplayable)?;
     let files: Vec<_> = item.files.iter().map(|(f, id)| (*f, *id)).collect();
@@ -196,17 +201,8 @@ pub async fn open_remote(
     // The key for the track the file belongs to (an alternative's own id); then the id listed, as
     // librespot's player asks.
     let own = SpotifyId::try_from(&item.track_id).unwrap_or(id);
-    let key = match s.audio_key().request(own, file).await {
-        Ok(k) => k,
-        Err(e) if own == id => {
-            log::warn!("audio key refused: {e}");
-            return Err(ErrCode::Refused);
-        }
-        Err(_) => s.audio_key().request(id, file).await.map_err(|e| {
-            log::warn!("audio key refused: {e}");
-            ErrCode::Refused
-        })?,
-    };
+    let ids = if own == id { vec![id] } else { vec![own, id] };
+    let key = audio_key(&ids, &KEY_WAITS, began + KEY_WAITS_END, |id| async move { s.audio_key().request(id, file).await }).await?;
     let cdn = resolve(s, file).await?;
     let cdn = Mutex::new(Cdn { urls: cdn, good: 0 });
     let mut r = Remote { http: s.clone(), sessions: sessions.clone(), file, cdn, key, size: 0 };
@@ -217,6 +213,37 @@ pub async fn open_remote(
     }
     r.decrypt(0, &mut head);
     Ok((r, opened, cache::gain(&head)))
+}
+
+/// The key from the first of `ids` that `ask` has one for. Spotify's code 1 is the account's for good (Blocked) and code 2
+/// passes, so it is waited out, but never past `by` (else RateLimited). No answer is the network's, not the account's: asked once more, then
+/// Offline.
+async fn audio_key<F, R>(ids: &[SpotifyId], waits: &[Duration], by: Instant, ask: F) -> Result<AudioKey, ErrCode>
+where
+    F: Fn(SpotifyId) -> R,
+    R: Future<Output = Result<AudioKey, Error>>,
+{
+    let mut waits = waits.iter();
+    let mut unanswered = false;
+    let mut i = 0;
+    loop {
+        let e = match ask(ids[i]).await {
+            Ok(k) => return Ok(k),
+            Err(e) => e,
+        };
+        log::warn!("audio key refused: {e}");
+        match e.error.downcast_ref::<AudioKeyError>() {
+            Some(AudioKeyError::AesKey(2)) => match waits.next().filter(|w| Instant::now() + **w <= by) {
+                Some(w) => tokio::time::sleep(*w).await,
+                None => return Err(ErrCode::RateLimited),
+            },
+            Some(AudioKeyError::AesKey(_)) if i + 1 < ids.len() => i += 1,
+            Some(AudioKeyError::AesKey(1)) => return Err(ErrCode::Blocked),
+            Some(AudioKeyError::AesKey(_)) => return Err(ErrCode::Refused),
+            _ if unanswered => return Err(ErrCode::Offline),
+            _ => unanswered = true,
+        }
+    }
 }
 
 /// Block `block` of the bytes after the header, decrypted.
@@ -266,6 +293,55 @@ mod tests {
         assert_eq!(first_ok(&urls, 0, none).await, None);
         assert_eq!(n.load(Ordering::Relaxed), 3);
         assert_eq!(first_ok(&[], 0, |_u: String| async { Some(()) }).await, None);
+    }
+
+    /// What audio_key makes of these answers in turn, and the ids it asked for.
+    async fn keyed(ids: &[u128], answers: Vec<Result<AudioKey, AudioKeyError>>) -> (Result<AudioKey, ErrCode>, Vec<u128>) {
+        keyed_by(ids, Duration::from_secs(60), answers).await
+    }
+
+    /// The same, with no wait to end later than `by` from now.
+    async fn keyed_by(ids: &[u128], by: Duration, answers: Vec<Result<AudioKey, AudioKeyError>>) -> (Result<AudioKey, ErrCode>, Vec<u128>) {
+        let ids: Vec<SpotifyId> = ids.iter().map(|id| SpotifyId { id: *id }).collect();
+        let answers = Mutex::new(answers.into_iter());
+        let asked = Mutex::new(Vec::new());
+        let r = audio_key(&ids, &[Duration::from_millis(20); 2], Instant::now() + by, |id| {
+            asked.lock().unwrap().push(id.id);
+            let a = answers.lock().unwrap().next().expect("asked too often");
+            async move { a.map_err(Error::from) }
+        })
+        .await;
+        (r, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn audio_key_codes() {
+        use AudioKeyError::{AesKey, Timeout};
+        let key = AudioKey([7; 16]);
+        // 1: the account's, at once, after the other id.
+        assert_eq!(keyed(&[1], vec![Err(AesKey(1))]).await, (Err(ErrCode::Blocked), vec![1]));
+        assert_eq!(keyed(&[1, 2], vec![Err(AesKey(1)), Err(AesKey(1))]).await, (Err(ErrCode::Blocked), vec![1, 2]));
+        assert_eq!(keyed(&[1, 2], vec![Err(AesKey(1)), Ok(key)]).await, (Ok(key), vec![1, 2]));
+        // 2: the rate limit, waited out.
+        let t = std::time::Instant::now();
+        assert_eq!(keyed(&[1], vec![Err(AesKey(2)), Err(AesKey(2)), Ok(key)]).await, (Ok(key), vec![1, 1, 1]));
+        assert!(t.elapsed() >= Duration::from_millis(40));
+        let busy = vec![Err(AesKey(2)), Err(AesKey(2)), Err(AesKey(2))];
+        assert_eq!(keyed(&[1], busy).await, (Err(ErrCode::RateLimited), vec![1, 1, 1]));
+        // A wait that would end too late is not begun.
+        assert_eq!(keyed_by(&[1], Duration::from_millis(5), vec![Err(AesKey(2))]).await, (Err(ErrCode::RateLimited), vec![1]));
+        // No answer: the network's.
+        assert_eq!(keyed(&[1], vec![Err(Timeout), Ok(key)]).await, (Ok(key), vec![1, 1]));
+        assert_eq!(keyed(&[1], vec![Err(Timeout), Err(Timeout)]).await, (Err(ErrCode::Offline), vec![1, 1]));
+        // Any other code.
+        assert_eq!(keyed(&[1], vec![Err(AesKey(5))]).await, (Err(ErrCode::Refused), vec![1]));
+    }
+
+    #[test]
+    fn metadata_errors() {
+        assert_eq!(meta_err(&Error::resource_exhausted("429")), ErrCode::RateLimited);
+        assert_eq!(meta_err(&Error::not_found("404")), ErrCode::Unplayable);
+        assert_eq!(meta_err(&Error::deadline_exceeded("slow")), ErrCode::Offline);
     }
 
     #[test]

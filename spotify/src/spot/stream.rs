@@ -343,7 +343,7 @@ async fn run(ctx: Arc<Ctx>, id: String, kbps: u32, tx: watch::Sender<Ready>) {
 
 async fn open_src(ctx: &Ctx, id: &str, kbps: u32) -> Result<(Arc<Open>, Option<watch::Sender<u64>>), ErrCode> {
     if ctx.fake.is_some() {
-        let f = fake_stream::open(ctx, id)?;
+        let f = fake_stream::open(ctx, id).await?;
         let o = Open { kbps, gain: Some(fake_stream::GAIN), size: f.size, src: Src::Fake(f) };
         return Ok((Arc::new(o), None));
     }
@@ -354,8 +354,9 @@ async fn open_src(ctx: &Ctx, id: &str, kbps: u32) -> Result<(Arc<Open>, Option<w
         (Remote::Tidal(r), size, opened, gain, ends)
     } else {
         let sid = SpotifyId::from_base62(id).map_err(|_| ErrCode::BadRequest)?;
+        let began = Instant::now();
         let s = ctx.sessions.session().await?;
-        let (r, opened, gain) = fetch::open_remote(&s, &ctx.sessions, sid, kbps).await?;
+        let (r, opened, gain) = fetch::open_remote(&s, &ctx.sessions, sid, kbps, began).await?;
         let size = r.size();
         (Remote::Spotify(r), size, opened, gain, true)
     };
