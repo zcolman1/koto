@@ -14,6 +14,7 @@
 void lockscreen_create(lv_obj_t *parent); /* the active screen, after the Control Panel; hidden */
 void lockscreen_raise(void);              /* at screen off: when lock.on, closes the sheet and panel, shows */
 bool lockscreen_is_up(void);
+void lockscreen_dismiss(void);            /* gone at once, with no slide (a button opened a page) */
 /* The row under its last (a swipe up lifts it), or -1 while it is not up: nav cuts redraws there, so that nothing under
  * it is drawn above. */
 int32_t lockscreen_opaque_bottom(void);

@@ -40,10 +40,22 @@ typedef struct {
 	loop_t *loop;
 	int fd;
 	key_src_t src;
+	bool own_clock; /* its events are stamped with CLOCK_REALTIME, which jumps when the clock is set: not used */
 	void (*on_key)(const key_event_t *, void *);
 	void *ud;
 	bool down[KEY_ACT_COUNT]; /* by action: pressed and not yet released */
 } node_t;
+
+#ifndef input_event_sec /* headers older than the 64-bit time_t */
+#define input_event_sec time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
+
+uint64_t keys_event_ms(int64_t sec, int64_t usec, uint64_t now) {
+	if (sec < 0 || usec < 0 || (sec == 0 && usec == 0)) return now;
+	uint64_t at = (uint64_t)sec * 1000u + (uint64_t)usec / 1000u;
+	return at < now ? at : now;
+}
 
 /* The loops below run to KEY_ACT_POWER, the last action. */
 _Static_assert(KEY_ACT_POWER + 1 == KEY_ACT_COUNT, "KEY_ACT_POWER is the last key_action_t");
@@ -55,10 +67,12 @@ static int nnodes;
 static void drop(node_t *n, int fd) {
 	loop_remove(n->loop, fd);
 	close(fd);
+	n->fd = -1;
 	for (int a = KEY_ACT_NONE + 1; a <= KEY_ACT_POWER; a++) {
 		if (!n->down[a]) continue;
 		n->down[a] = false;
 		key_event_t k = {.action = (key_action_t)a, .pressed = false, .src = n->src, .ms = mono_ms()};
+		k.at = k.ms;
 		n->on_key(&k, n->ud);
 	}
 }
@@ -86,12 +100,17 @@ static void on_readable(int fd, short revents, void *ud) {
 			if (ev[i].type != EV_KEY || ev[i].value == 2) continue;
 			key_action_t a = keys_map(ev[i].code);
 			if (a == KEY_ACT_NONE) continue;
-			/* input_event's time is CLOCK_REALTIME and jumps when the clock is set. */
 			n->down[a] = ev[i].value != 0;
 			key_event_t k = {.action = a, .pressed = ev[i].value != 0, .src = n->src, .ms = mono_ms()};
+			k.at = n->own_clock ? k.ms : keys_event_ms((int64_t)ev[i].input_event_sec, (int64_t)ev[i].input_event_usec, k.ms);
 			n->on_key(&k, n->ud);
 		}
 	}
+}
+
+void keys_read_pending(void) {
+	for (int i = 0; i < nnodes; i++)
+		if (nodes[i].fd >= 0) on_readable(nodes[i].fd, POLLIN, &nodes[i]);
 }
 
 bool keys_open(loop_t *l, void (*on_key)(const key_event_t *, void *), void *ud) {
@@ -114,9 +133,16 @@ bool keys_open(loop_t *l, void (*on_key)(const key_event_t *, void *), void *ud)
 		if (ioctl(fd, EVIOCGNAME(sizeof name - 1), name) < 0) name[0] = 0;
 		node_t *n = &nodes[nnodes];
 		*n = (node_t){.loop = l, .fd = fd, .src = keys_source_for(name), .on_key = on_key, .ud = ud};
+		int clock = CLOCK_MONOTONIC;
+		/* A FIFO in a check (ENOTTY) stamps its events itself. */
+		if (ioctl(fd, EVIOCSCLOCKID, &clock) < 0 && errno != ENOTTY) {
+			fprintf(stderr, "keys: %s keeps its own clock: %s\n", path, strerror(errno));
+			n->own_clock = true;
+		}
 		if (!loop_add(l, fd, POLLIN, on_readable, n)) {
 			fprintf(stderr, "keys: cannot watch %s\n", path);
 			close(fd);
+			n->fd = -1;
 			continue;
 		}
 		nnodes++;

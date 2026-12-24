@@ -557,14 +557,24 @@ msgstr ""
 msgid "A change stops the sound for a moment, and is kept for this device."
 msgstr ""
 
+msgid "A genre"
+msgstr ""
+
 msgid "A name can't contain /"
 msgstr ""
 
 msgid "A new recap is ready"
 msgstr ""
 
+#. TR: "A playlist" to "A radio station": rows that open a list to pick one from, for a button to play or open
+msgid "A playlist"
+msgstr ""
+
 #, c-format
 msgid "A playlist called %s exists"
+msgstr ""
+
+msgid "A radio station"
 msgstr ""
 
 #, c-format
@@ -614,7 +624,14 @@ msgstr ""
 msgid "Add a preset"
 msgstr ""
 
+msgid "Add an equalizer preset first"
+msgstr ""
+
 msgid "Add sounds to the Ambient folder on the card"
+msgstr ""
+
+#, c-format
+msgid "Add to %s"
 msgstr ""
 
 msgid "Add to Favourites"
@@ -624,6 +641,10 @@ msgid "Add to Liked Songs"
 msgstr ""
 
 msgid "Add to Tracks"
+msgstr ""
+
+#. TR: a row that opens the playlists, for a button that puts the song playing into one of them
+msgid "Add to a playlist"
 msgstr ""
 
 msgid "Add to playlist"
@@ -746,6 +767,18 @@ msgstr ""
 msgid "Ambient"
 msgstr ""
 
+msgid "Ambient off"
+msgstr ""
+
+msgid "Ambient on"
+msgstr ""
+
+msgid "An album"
+msgstr ""
+
+msgid "An artist"
+msgstr ""
+
 msgid ""
 "Anyone with a USB cable and a computer can get full access to the R1, "
 "including saved passwords and logins, until you switch it off."
@@ -822,6 +855,9 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
+msgid "Back 15 seconds"
+msgstr ""
+
 msgid "Background"
 msgstr ""
 
@@ -883,6 +919,12 @@ msgstr ""
 msgid "Bluetooth is off"
 msgstr ""
 
+msgid "Bluetooth off"
+msgstr ""
+
+msgid "Bluetooth on"
+msgstr ""
+
 msgid "Bluetooth stopped"
 msgstr ""
 
@@ -921,6 +963,9 @@ msgstr ""
 msgid "Busy"
 msgstr ""
 
+msgid "Button actions"
+msgstr ""
+
 msgid "Buttons"
 msgstr ""
 
@@ -953,6 +998,11 @@ msgid "Can't delete that"
 msgstr ""
 
 msgid "Can't delete what's playing"
+msgstr ""
+
+#. TR: a toast: a button's playlist, album, artist, genre or station is no longer there; %s is its name
+#, c-format
+msgid "Can't find %s"
 msgstr ""
 
 msgid "Can't move a folder into itself"
@@ -1179,6 +1229,13 @@ msgid "Continue in background"
 msgstr ""
 
 msgid "Continue listening"
+msgstr ""
+
+#. TR: what a button does: the audiobook heard last plays on
+msgid "Continue my book"
+msgstr ""
+
+msgid "Continue my podcast"
 msgstr ""
 
 msgid "Contrast"
@@ -1529,6 +1586,9 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
+msgid "Double press"
+msgstr ""
+
 msgid "Download"
 msgstr ""
 
@@ -1607,6 +1667,14 @@ msgstr ""
 msgid "Equalizer list full"
 msgstr ""
 
+msgid "Equalizer off"
+msgstr ""
+
+#. TR: a toast; %s is the name of an equalizer preset, now on
+#, c-format
+msgid "Equalizer: %s"
+msgstr ""
+
 msgid "FILE"
 msgstr ""
 
@@ -1635,6 +1703,10 @@ msgid "Favourite"
 msgstr ""
 
 msgid "Favourite albums"
+msgstr ""
+
+#. TR: what a button does: the song in or out of Favourites, or a bookmark in an audiobook
+msgid "Favourite or bookmark"
 msgstr ""
 
 msgid "Favourite tracks"
@@ -1772,6 +1844,9 @@ msgstr ""
 msgid "Format not supported"
 msgstr ""
 
+msgid "Forward 30 seconds"
+msgstr ""
+
 msgid "Frequency"
 msgstr ""
 
@@ -1849,6 +1924,9 @@ msgstr ""
 msgid "Header buttons"
 msgstr ""
 
+msgid "Headphone remote"
+msgstr ""
+
 msgid "Headphones"
 msgstr ""
 
@@ -1876,6 +1954,9 @@ msgid "High shelf"
 msgstr ""
 
 msgid "History"
+msgstr ""
+
+msgid "Hold"
 msgstr ""
 
 msgid "Hold the format badge on Now Playing to switch between profiles."
@@ -1999,6 +2080,10 @@ msgstr ""
 msgid "Keep both"
 msgstr ""
 
+#. TR: what holding a volume button does: as long as it is held, the volume goes on changing
+msgid "Keep changing volume"
+msgstr ""
+
 #. TR: balance towards the left channel, in dB: L for left
 #, c-format
 msgid "L %d dB"
@@ -2082,6 +2167,9 @@ msgstr ""
 msgid "Light"
 msgstr ""
 
+msgid "Light or dark"
+msgstr ""
+
 msgid "Liked Songs"
 msgstr ""
 
@@ -2153,6 +2241,9 @@ msgid "Low-pass Filter Low latency"
 msgstr ""
 
 msgid "Low-pass Filter Phase compensated"
+msgstr ""
+
+msgid "Lyrics"
 msgstr ""
 
 msgid "Lyrics button"
@@ -2334,7 +2425,19 @@ msgstr ""
 msgid "New playlist…"
 msgstr ""
 
+msgid "Newest album"
+msgstr ""
+
+msgid "Newest episode"
+msgstr ""
+
 msgid "Next"
+msgstr ""
+
+msgid "Next equalizer preset"
+msgstr ""
+
+msgid "Next track"
 msgstr ""
 
 #, c-format
@@ -2373,6 +2476,9 @@ msgstr ""
 msgid "No audiobooks in your library"
 msgstr ""
 
+msgid "No book to continue"
+msgstr ""
+
 msgid "No bookmarks yet"
 msgstr ""
 
@@ -2383,6 +2489,9 @@ msgid "No connection"
 msgstr ""
 
 msgid "No disc number"
+msgstr ""
+
+msgid "No double press"
 msgstr ""
 
 #. TR: A podcast whose feed lists no episodes.
@@ -2438,7 +2547,13 @@ msgid ""
 "onto it. It's added when you disconnect."
 msgstr ""
 
+msgid "No music yet"
+msgstr ""
+
 msgid "No new episodes"
+msgstr ""
+
+msgid "No new episodes downloaded"
 msgstr ""
 
 msgid "No output"
@@ -2453,6 +2568,9 @@ msgid "No playlists yet"
 msgstr ""
 
 msgid "No playlists yet. Tap + to make one."
+msgstr ""
+
+msgid "No podcast to continue"
 msgstr ""
 
 msgid "No profiles saved"
@@ -2590,6 +2708,10 @@ msgstr ""
 msgid "Not yet"
 msgstr ""
 
+#. TR: what a button does: no action
+msgid "Nothing"
+msgstr ""
+
 msgid "Nothing older than 30 days"
 msgstr ""
 
@@ -2676,10 +2798,16 @@ msgstr ""
 msgid "On your phone, open Spotify, tap the devices icon and choose HiBy R1"
 msgstr ""
 
+msgid "One click"
+msgstr ""
+
 msgid "One volume"
 msgstr ""
 
 msgid "Online"
+msgstr ""
+
+msgid "Only for books and podcasts"
 msgstr ""
 
 msgid "Only the song playing stays."
@@ -2691,12 +2819,21 @@ msgstr ""
 msgid "Opacity"
 msgstr ""
 
+#. TR: what a button does: opens a page; %s is its name, "Spotify", "Favourites"
+#, c-format
+msgid "Open %s"
+msgstr ""
+
 #. TR: %s is a web address (link.tidal.com); the code is shown under this line.
 #, c-format
 msgid "Open %s and enter this code"
 msgstr ""
 
 msgid "Open Now Playing"
+msgstr ""
+
+#. TR: the actions a button can have that open a page: Spotify, the queue
+msgid "Open a page"
 msgstr ""
 
 msgid "Open automatically"
@@ -2778,10 +2915,18 @@ msgstr ""
 msgid "Play"
 msgstr ""
 
+#. TR: what a button does to a playlist, an album, an artist, a genre or a station; %s is its name
+#, c-format
+msgid "Play %s"
+msgstr ""
+
 msgid "Play latest"
 msgstr ""
 
 msgid "Play next"
+msgstr ""
+
+msgid "Play or pause"
 msgstr ""
 
 msgid "Play something to customise Now Playing"
@@ -2794,6 +2939,10 @@ msgid "Play time in the future"
 msgstr ""
 
 msgid "Playback"
+msgstr ""
+
+#. TR: what a button does: a book or a podcast plays faster, through a few speeds and back to normal
+msgid "Playback speed"
 msgstr ""
 
 msgid "Playing"
@@ -2861,6 +3010,10 @@ msgstr ""
 msgid "Power off"
 msgstr ""
 
+#. TR: what a button does: opens the page that turns the R1 off or restarts it
+msgid "Power off or restart"
+msgstr ""
+
 msgid "Powering off"
 msgstr ""
 
@@ -2873,6 +3026,9 @@ msgstr ""
 msgid "Preparing your library"
 msgstr ""
 
+msgid "Press"
+msgstr ""
+
 msgid "Press and hold"
 msgstr ""
 
@@ -2880,6 +3036,9 @@ msgid "Prevents clipping"
 msgstr ""
 
 msgid "Preview"
+msgstr ""
+
+msgid "Previous track"
 msgstr ""
 
 msgid "Processing"
@@ -3038,10 +3197,14 @@ msgstr ""
 msgid "Renaming…"
 msgstr ""
 
+#. TR: what a button does: steps repeat through off, all and one
 msgid "Repeat"
 msgstr ""
 
 msgid "Repeat all"
+msgstr ""
+
+msgid "Repeat off"
 msgstr ""
 
 msgid "Repeat one"
@@ -3079,6 +3242,9 @@ msgid "Reset listening stats"
 msgstr ""
 
 msgid "Reset listening stats?"
+msgstr ""
+
+msgid "Reset the buttons?"
 msgstr ""
 
 msgid "Reset to flat"
@@ -3178,6 +3344,9 @@ msgid "Scheduled"
 msgstr ""
 
 msgid "Screen calibration"
+msgstr ""
+
+msgid "Screen on or off"
 msgstr ""
 
 msgid "Screen timeout"
@@ -3307,6 +3476,56 @@ msgstr ""
 msgid "Shuffle"
 msgstr ""
 
+#, c-format
+msgid "Shuffle %s"
+msgstr ""
+
+#. TR: what a button does: plays whole albums, in a random order
+msgid "Shuffle albums"
+msgstr ""
+
+msgid "Shuffle all songs"
+msgstr ""
+
+msgid "Shuffle favourite albums"
+msgstr ""
+
+msgid "Shuffle favourites"
+msgstr ""
+
+msgid "Shuffle most played"
+msgstr ""
+
+msgid "Shuffle off"
+msgstr ""
+
+msgid "Shuffle on"
+msgstr ""
+
+#. TR: what a button does: the queue shuffled, or back in order
+msgid "Shuffle on or off"
+msgstr ""
+
+#. TR: a toast; %s is a playlist, an album, an artist or a genre
+#, c-format
+msgid "Shuffling %s"
+msgstr ""
+
+msgid "Shuffling albums"
+msgstr ""
+
+msgid "Shuffling all songs"
+msgstr ""
+
+msgid "Shuffling favourite albums"
+msgstr ""
+
+msgid "Shuffling favourites"
+msgstr ""
+
+msgid "Shuffling your most played"
+msgstr ""
+
 msgid "Side buttons"
 msgstr ""
 
@@ -3364,6 +3583,16 @@ msgstr ""
 msgid "Sleep timer"
 msgstr ""
 
+msgid "Sleep timer off"
+msgstr ""
+
+#. TR: a toast: the minutes the sleep timer now has
+#, c-format
+msgid "Sleep timer: %d minute"
+msgid_plural "Sleep timer: %d minutes"
+msgstr[0] ""
+msgstr[1] ""
+
 #. TR: a toast when a side key, pressed in the sleep timer's last minute, adds 15 minutes to it.
 msgid "Sleep timer: 15 more minutes"
 msgstr ""
@@ -3418,6 +3647,11 @@ msgstr ""
 msgid "Speed"
 msgstr ""
 
+#. TR: a toast; %s is how fast a book now plays: "1.5x"
+#, c-format
+msgid "Speed: %s"
+msgstr ""
+
 msgid "Spotify is blocking koto"
 msgstr ""
 
@@ -3447,6 +3681,10 @@ msgid "Start again"
 msgstr ""
 
 msgid "Start again?"
+msgstr ""
+
+#. TR: the actions a button can have that start something playing: a book, a shuffle
+msgid "Start listening"
 msgstr ""
 
 msgid "Start mass storage"
@@ -3502,6 +3740,10 @@ msgctxt "weekday"
 msgid "Sunday"
 msgstr ""
 
+#. TR: what a button does: plays one album, picked at random
+msgid "Surprise me"
+msgstr ""
+
 msgid "Swipe left"
 msgstr ""
 
@@ -3518,6 +3760,10 @@ msgid "Swipe to change track"
 msgstr ""
 
 msgid "Swipe tracks in lists"
+msgstr ""
+
+#. TR: the actions a button can have that turn something on or off: night mode, repeat
+msgid "Switches"
 msgstr ""
 
 msgid "Synchronised"
@@ -3665,10 +3911,20 @@ msgstr ""
 msgid "This playlist is gone"
 msgstr ""
 
+#. TR: what a button does: opens the album (the artist) of the song playing
+msgid "This song's album"
+msgstr ""
+
+msgid "This song's artist"
+msgstr ""
+
 msgid "This week"
 msgstr ""
 
 msgid "This year"
+msgstr ""
+
+msgid "Three clicks"
 msgstr ""
 
 msgctxt "weekday short"
@@ -3780,6 +4036,9 @@ msgid "Turning on Wi-Fi…"
 msgstr ""
 
 msgid "Turning on…"
+msgstr ""
+
+msgid "Two clicks"
 msgstr ""
 
 msgid "Type"
@@ -3897,6 +4156,9 @@ msgstr ""
 msgid "Volume control unavailable"
 msgstr ""
 
+msgid "Volume down"
+msgstr ""
+
 msgid "Volume limit"
 msgstr ""
 
@@ -3907,6 +4169,9 @@ msgid "Volume pop-up size"
 msgstr ""
 
 msgid "Volume slider"
+msgstr ""
+
+msgid "Volume up"
 msgstr ""
 
 msgid "Wait for the scan to finish"
@@ -3960,6 +4225,12 @@ msgid "Wi-Fi didn't start"
 msgstr ""
 
 msgid "Wi-Fi is off"
+msgstr ""
+
+msgid "Wi-Fi off"
+msgstr ""
+
+msgid "Wi-Fi on"
 msgstr ""
 
 msgid "Wi-Fi stopped"

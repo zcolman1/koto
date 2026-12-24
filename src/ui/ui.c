@@ -26,6 +26,7 @@
 #include "src/ui/nav.h"
 #include "src/ui/nighttint.h"
 #include "src/ui/nowplaying.h"
+#include "src/ui/npbook.h"
 #include "src/ui/recapview.h"
 #include "src/ui/rows.h"
 #include "src/ui/scr_album.h"
@@ -78,6 +79,7 @@
 #include "src/ui/scr_eq.h"
 #include "src/ui/scr_filepick.h"
 #include "src/ui/scr_cptiles.h"
+#include "src/ui/scr_buttons.h"
 #include "src/ui/scr_lockset.h"
 #include "src/ui/scr_npset.h"
 #include "src/ui/scr_npprofname.h"
@@ -263,7 +265,7 @@ bool ui_go(const char *page) {
 		{"folders", SCR_FOLDERS, true}, {"files", SCR_FILES, true}, {"search", SCR_SEARCH, true}, {"podsearch", SCR_POD_SEARCH, false}, {"settings", SCR_SETTINGS, false},
 		{"display", SCR_SET_DISPLAY, false}, {"colour", SCR_COLOUR, false}, {"controls", SCR_SET_CONTROLS, false}, {"power", SCR_SET_POWER, false}, {"library-settings", SCR_SET_LIBRARY, false}, {"system", SCR_SET_SYSTEM, false},
 		{"bluetooth", SCR_BLUETOOTH, false}, {"lastfm", SCR_LASTFM, false}, {"lastfm-signin", SCR_LASTFM_SIGNIN, false}, {"wifi", SCR_WIFI, false}, {"datetime", SCR_DATETIME, false}, {"lists", SCR_LISTS, false}, {"accenton", SCR_ACCENT_ON, false},
-		{"streaming", SCR_STREAMING, false}, {"podcasts", SCR_PODCASTS, false}, {"radio", SCR_RADIO, false}, {"radio-search", SCR_RADIO_SEARCH, false}, {"spotify", SCR_SPOTIFY, false}, {"tidal", SCR_TIDAL, false}, {"localsend", SCR_LOCALSEND, false}, {"more", SCR_MORE, false}, {"listening-stats", SCR_LISTENING_STATS, false}, {"recap", SCR_RECAP, false}, {"ambient", SCR_AMBIENT, false}, {"sound", SCR_SOUND, false}, {"lockset", SCR_LOCKSET, false}, {"npset", SCR_NPSET, false}, {"npprofname", SCR_NPPROF_NAME, false}, {"cptiles", SCR_CPTILES, false}, {"night", SCR_NIGHT, false}, {"pageset", SCR_PAGESET, false}, {"eq", SCR_EQ, false}, {"filepick", SCR_FILEPICK, true}, {"loading", SCR_LOADING, false}, {"setup", SCR_SETUP, false},
+		{"streaming", SCR_STREAMING, false}, {"podcasts", SCR_PODCASTS, false}, {"radio", SCR_RADIO, false}, {"radio-search", SCR_RADIO_SEARCH, false}, {"spotify", SCR_SPOTIFY, false}, {"tidal", SCR_TIDAL, false}, {"localsend", SCR_LOCALSEND, false}, {"more", SCR_MORE, false}, {"listening-stats", SCR_LISTENING_STATS, false}, {"recap", SCR_RECAP, false}, {"ambient", SCR_AMBIENT, false}, {"sound", SCR_SOUND, false}, {"lockset", SCR_LOCKSET, false}, {"npset", SCR_NPSET, false}, {"npprofname", SCR_NPPROF_NAME, false}, {"cptiles", SCR_CPTILES, false}, {"buttons", SCR_BUTTONS, false}, {"night", SCR_NIGHT, false}, {"pageset", SCR_PAGESET, false}, {"eq", SCR_EQ, false}, {"filepick", SCR_FILEPICK, true}, {"loading", SCR_LOADING, false}, {"setup", SCR_SETUP, false},
 	};
 	if (!page) return false;
 	if (strcmp(page, "home") == 0) {
@@ -1046,6 +1048,7 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	lists_page_create();
 	accent_page_create();
 	sound_page_create();
+	buttons_page_create();
 	lockset_page_create();
 	npset_page_create();
 	npprofname_create();
@@ -1432,6 +1435,7 @@ void ui_bt_changed(void) {
  * the Sound page is the current one is shown again, so its switch, ticks and row read the new state; the editor reads
  * its switch again. */
 void ui_eq_changed(void) {
+	cpanel_changed(); /* its tile, when a button did it with the panel open */
 	screen_id_t id = nav_current_id();
 	if (id == SCR_EQ_EDIT) eqedit_state_changed();
 	if (id != SCR_EQ && id != SCR_SOUND) return;
@@ -1677,6 +1681,107 @@ void ui_favourites_stale(void) {
 void ui_favourites_changed(void) {
 	ui_favourites_stale();
 	nav_foreach(notify_library);
+}
+
+void ui_favourite_key(void) {
+	if (!nowplaying_loaded()) return;
+	if (*ui_playing_book()) npbook_bookmark();
+	else nowplaying_favourite();
+}
+
+/* What is over the pages goes: the lock, the panel, a sheet, the recap, and Now Playing unless np stays. */
+static void close_over(bool np_stays) {
+	nav_let_go(); /* first: what it was dragging would else never hear the finger lift */
+	lockscreen_dismiss();
+	cpanel_close_now();
+	if (sheet_is_open()) sheet_close();
+	recapview_close();
+	if (nowplaying_is_open() && !np_stays) {
+		queue_page_close_now();
+		nowplaying_close_now();
+	}
+}
+
+bool ui_open_route(int screen, intptr_t arg, const char *state) {
+	screen_id_t id = (screen_id_t)screen, top = SCR_COUNT;
+	if (ui_setup_active() || powerpage_is_open()) return false;
+	if (!nav_available(id, arg, state ? state : "")) {
+		ui_toast("%s", ui_library() ? tr("Not available") : tr("No card"));
+		return false;
+	}
+	close_over(false);
+	char now[512];
+	intptr_t top_arg = 0;
+	nav_route_now(&top, &top_arg, now, sizeof now);
+	if (top != id || top_arg != arg) {
+		nav_jump_next(); /* what closed was over the page: nothing to slide from */
+		if (id == SCR_SEARCH) search_reset();
+		if (id == SCR_HOME) nav_home();
+		else nav_jump_state(id, arg, state);
+	}
+	lv_refr_now(NULL);
+	return true;
+}
+
+/* The album or the artist of the song playing: the library's, or a streaming service's page. */
+static bool open_song(bool artist) {
+	const char *path = ui_playing_path();
+	int64_t album_id = 0, artist_id = 0;
+	char name[128];
+	const ui_actions_t *a = ui_actions();
+	sp_service_t svc = sp_service_of(path);
+	if (svc != SVC_COUNT) {
+		ui_sp_item_t of = {0};
+		const char *id = a && a->sp_track_place && a->sp_track_place(path, &of) ? (artist ? of.artist_id : of.id) : "";
+		if (id[0]) {
+			char key[64];
+			snprintf(key, sizeof key, "%s%s:%s", svc == SVC_TIDAL ? "tidal:" : "", artist ? "artist" : "album", id);
+			close_over(false);
+			sp_list_jump(key, artist ? "" : of.cover, artist ? of.sub : of.title[0] ? of.title : tr("Album"));
+			lv_refr_now(NULL);
+			return true;
+		}
+	} else if (*ui_playing_book() == '\0' && ui_library() &&
+		library_track_place(ui_library(), path, &album_id, &artist_id, name, sizeof name)) {
+		return artist ? ui_open_route(SCR_ARTIST, (intptr_t)artist_id, name) : ui_open_route(SCR_ALBUM, (intptr_t)album_id, NULL);
+	}
+	ui_toast("%s", tr("Not in the library"));
+	return false;
+}
+
+bool ui_open_page(ui_page_t page) {
+	static const screen_id_t ids[UI_PAGE_COUNT] = {[UI_PAGE_NOW_PLAYING] = SCR_COUNT, [UI_PAGE_QUEUE] = SCR_COUNT,
+		[UI_PAGE_FAVOURITES] = SCR_PLAYLIST, [UI_PAGE_PLAYLISTS] = SCR_PLAYLISTS, [UI_PAGE_BOOKS] = SCR_BOOKS,
+		[UI_PAGE_PODCASTS] = SCR_PODCASTS, [UI_PAGE_RADIO] = SCR_RADIO, [UI_PAGE_SPOTIFY] = SCR_SPOTIFY,
+		[UI_PAGE_TIDAL] = SCR_TIDAL, [UI_PAGE_SEARCH] = SCR_SEARCH, [UI_PAGE_HOME] = SCR_HOME,
+		[UI_PAGE_LYRICS] = SCR_COUNT, [UI_PAGE_SONG_ALBUM] = SCR_COUNT, [UI_PAGE_SONG_ARTIST] = SCR_COUNT,
+		[UI_PAGE_ALBUMS] = SCR_ALBUMS, [UI_PAGE_ARTISTS] = SCR_ARTISTS, [UI_PAGE_TRACKS] = SCR_TRACKS,
+		[UI_PAGE_FOLDERS] = SCR_FOLDERS, [UI_PAGE_EQ] = SCR_EQ, [UI_PAGE_BLUETOOTH] = SCR_BLUETOOTH,
+		[UI_PAGE_SETTINGS] = SCR_SETTINGS};
+	if ((unsigned)page >= UI_PAGE_COUNT || ui_setup_active() || powerpage_is_open()) return false;
+	const char *why = NULL;
+	if (ids[page] == SCR_COUNT) { /* about what is loaded */
+		if (!nowplaying_loaded()) why = tr("Not playing");
+		else if (page == UI_PAGE_LYRICS && !nowplaying_lyrics_allowed()) why = tr("No lyrics for this track");
+	} else if (page != UI_PAGE_FAVOURITES) {
+		bool card = page == UI_PAGE_BOOKS || page == UI_PAGE_SEARCH || page == UI_PAGE_ALBUMS || page == UI_PAGE_ARTISTS;
+		if (card && !ui_library()) why = tr("No card");
+	} else if (ui_library() && !library_has_favourites(ui_library())) {
+		why = tr("No favourites yet");
+	}
+	if (why) {
+		ui_toast("%s", why);
+		return false;
+	}
+	if (ids[page] != SCR_COUNT) return ui_open_route(ids[page], 0, NULL);
+	if (page == UI_PAGE_SONG_ALBUM || page == UI_PAGE_SONG_ARTIST) return open_song(page == UI_PAGE_SONG_ARTIST);
+	close_over(true); /* Now Playing and its Queue are over the pages, not one of them */
+	nowplaying_open();
+	if (page == UI_PAGE_QUEUE) queue_page_open();
+	else if (queue_page_is_open()) queue_page_close();
+	if (page == UI_PAGE_LYRICS) nowplaying_lyrics_open();
+	lv_refr_now(NULL);
+	return true;
 }
 
 static void notify_book_saved(const nav_screen_t *s) {

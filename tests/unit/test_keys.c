@@ -68,7 +68,15 @@ static void test_keys_eof_releases(void) {
 	rmdir(dir);
 }
 
+static void test_keys_event_time(void) {
+	CHECK(keys_event_ms(5, 250999, 9000) == 5250); /* its own */
+	CHECK(keys_event_ms(0, 0, 9000) == 9000);      /* none */
+	CHECK(keys_event_ms(9, 1000, 9000) == 9000);   /* never later than now */
+	CHECK(keys_event_ms(-1, 0, 9000) == 9000);
+}
+
 void run_keys_tests(void) {
+	RUN(test_keys_event_time);
 	RUN(test_keys_source_by_name);
 	RUN(test_keys_map);
 	RUN(test_keys_eof_releases);

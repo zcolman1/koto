@@ -61,6 +61,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/scr_folders.h"
 #include "src/ui/nplogic.h"
+#include "src/ui/things.h"
 #include "src/ui/ui.h"
 #include "src/ui/uiidle.h"
 
@@ -1876,6 +1877,34 @@ void player_key(key_action_t a) {
 	report(false);
 }
 
+bool player_shuffle(void) {
+	return app.q.shuffle;
+}
+
+int player_repeat(void) {
+	return app.repeat;
+}
+
+static void ui_transport_seek(uint64_t ms);
+static void ui_transport_next(void);
+static void ui_transport_book_skip(int delta_ms);
+
+void player_skip_by(int delta_ms) {
+	if (app.book[0]) {
+		ui_transport_book_skip(delta_ms);
+		return;
+	}
+	if (shown_track() < 0 || app.coming >= 0 || app.start != UI_START_NONE || radio_path(player_loaded_path())) return;
+	int64_t to = (int64_t)heard_ms() + delta_ms;
+	if (to < 0) to = 0;
+	if (app.track_ms && app.track_index == app.current && (uint64_t)to >= app.track_ms) {
+		ui_transport_next();
+		return;
+	}
+	ui_transport_seek((uint64_t)to);
+	ui_position((uint64_t)to);
+}
+
 /* ---- UI actions ------------------------------------------------------------ */
 
 static bool copy_paths(const char *const *paths, size_t n, char ***out) {
@@ -2908,6 +2937,12 @@ static void queue_paths_moved(void *ctx, const char *from, const char *to) {
 	if (any || book_moved) save_soon();
 }
 
+static void buttons_moved(void *ctx, const char *old_rel, const char *new_rel, const char *const *old_ids,
+						  const char *const *new_ids, size_t n) {
+	(void)ctx;
+	things_moved(old_rel, new_rel, old_ids, new_ids, n);
+}
+
 static bool act_file_move(const char *old_abs, const char *new_abs) {
 	char from[FILEOP_PATH_MAX], to[FILEOP_PATH_MAX];
 	if (!card_path(old_abs, from, sizeof from, TR_MARK("Can't move that")) ||
@@ -2940,7 +2975,7 @@ static bool act_file_move(const char *old_abs, const char *new_abs) {
 		ui_toast(tr("Busy"));
 		return false;
 	}
-	if (filemove_run(app.lib, app.ud, from, to, queue_paths_moved, NULL) == FM_RENAME_FAILED) {
+	if (filemove_run(app.lib, app.ud, from, to, queue_paths_moved, buttons_moved, NULL) == FM_RENAME_FAILED) {
 		ui_toast(tr("Couldn't move '%s'"), base_name(from));
 		return false;
 	}
@@ -3256,6 +3291,7 @@ static const ui_actions_t ui_actions_impl = {
 	.set_charge_limit = system_set_charge_limit,
 	.set_standby = system_set_standby,
 	.set_keys_screen_off = system_set_keys_screen_off,
+	.set_button = system_set_button,
 	.set_resume_on_replug = system_set_resume_on_replug,
 	.set_panel_rgb = system_set_panel_rgb,
 	.set_panel_cal = system_set_panel_cal,

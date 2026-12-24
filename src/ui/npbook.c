@@ -203,8 +203,7 @@ static void on_sleep(lv_event_t *e) {
 
 /* ---- the bookmark button --------------------------------------------------- */
 
-static void on_bookmark(lv_event_t *e) {
-	(void)e;
+void npbook_bookmark(void) {
 	const ui_actions_t *a = ui_actions();
 	if (!a || !a->book_bookmark_add) return;
 	uint64_t chapter_ms = 0;
@@ -219,6 +218,11 @@ static void on_bookmark(lv_event_t *e) {
 	case UI_BOOKMARK_NEAR: ui_toast(tr("Already bookmarked")); break;
 	case UI_BOOKMARK_FAILED: ui_toast(tr("Could not save the bookmark")); break;
 	}
+}
+
+static void on_bookmark(lv_event_t *e) {
+	(void)e;
+	npbook_bookmark();
 }
 
 /* ---- building and binding -------------------------------------------------- */

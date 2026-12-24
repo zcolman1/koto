@@ -473,6 +473,9 @@ typedef struct {
 	void (*set_charge_limit)(int pct);       /* saves power.charge_limit (0 off) and applies it now */
 	void (*set_standby)(bool on, int after_s); /* saves power.standby and power.standby_after and applies them */
 	void (*set_keys_screen_off)(bool on);    /* saves power.keys_screen_off and applies it */
+	/* a keybind.h slot and kb_action_t: saves the slot's pref and applies it. what, name: the thing the action is on
+	 * (keybind_what_pref), NULL for none. */
+	void (*set_button)(int slot, int action, const char *what, const char *name);
 	void (*set_resume_on_replug)(bool on);   /* saves audio.resume_on_replug and applies it */
 	void (*set_panel_rgb)(const int rgb[3], bool save);
 	void (*set_panel_cal)(bool on);          /* saves display.panel_cal and applies it now */
@@ -848,6 +851,20 @@ void ui_sleep_changed(void);
 void ui_favourites_changed(void);
 /* The same for what is not on show (Now Playing's heart, the lists read before): the page on top was told itself. */
 void ui_favourites_stale(void);
+/* A button's Favourite: what is loaded in or out of the favourites (a Spotify song: Liked Songs), as Now Playing's heart
+ * does, or for a book or an episode a bookmark; a toast says which. Nothing with nothing loaded. */
+void ui_favourite_key(void);
+/* A button's page, from wherever the person is: what is over the pages closes (the lock, the panel, a sheet, the recap,
+ * Now Playing unless it is what is asked for), then it opens as a jump (nav_jump_state). Drawn before it returns, so a
+ * screen woken next shows it at once. False, with a toast where there is something to say, when it cannot open: nothing
+ * loaded, no card, no favourites; or over the power page and Setup. */
+typedef enum { UI_PAGE_NOW_PLAYING, UI_PAGE_QUEUE, UI_PAGE_FAVOURITES, UI_PAGE_PLAYLISTS, UI_PAGE_BOOKS, UI_PAGE_PODCASTS,
+	UI_PAGE_RADIO, UI_PAGE_SPOTIFY, UI_PAGE_TIDAL, UI_PAGE_SEARCH, UI_PAGE_HOME, UI_PAGE_LYRICS, UI_PAGE_SONG_ALBUM, UI_PAGE_SONG_ARTIST,
+	UI_PAGE_ALBUMS, UI_PAGE_ARTISTS, UI_PAGE_TRACKS, UI_PAGE_FOLDERS, UI_PAGE_EQ, UI_PAGE_BLUETOOTH, UI_PAGE_SETTINGS,
+	UI_PAGE_COUNT } ui_page_t;
+bool ui_open_page(ui_page_t page);
+/* The same for one page of many: a screen_id_t with its arg and state (NULL for none). */
+bool ui_open_route(int screen, intptr_t arg, const char *state);
 /* The app saved a book's place in user.db: the screens that show progress re-read it. */
 void ui_book_saved(void);
 void ui_library_event(const lib_event_t *ev);

@@ -91,11 +91,11 @@ static void key(standby_t *s, uint64_t now) {
 	s->countdown_at = now;
 }
 
-/* The 1 s hold: the sheet opens, waking the screen if needed; its release
- * does nothing. */
+/* The 1 s hold; its release does nothing. */
 static unsigned hold(standby_t *s, uint64_t now) {
 	s->hold_fired = true;
-	return SB_DO_POWER_SHEET | screen_on(s, now);
+	key(s, now);
+	return SB_DO_POWER_HOLD;
 }
 
 static unsigned power_down(standby_t *s, uint64_t now) {

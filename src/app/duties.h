@@ -1,6 +1,6 @@
 /* The device duties, the device counterpart of player.c: the keys, the
- * uevents (battery, charger, headphones) and one timerfd feed standby.c and
- * clicks.c, and duties carries out what they ask: screen off and on, the
+ * uevents (battery, charger, headphones) and one timerfd feed standby.c,
+ * clicks.c and keybind.c (what each button does), and duties carries out what they ask: screen off and on, the
  * suspend sequence, pause and resume for the headphones, the power page, the
  * battery's toast and power off. Everything runs on the UI thread.
  *
@@ -31,6 +31,8 @@ void duties_library_event(const lib_event_t *ev);
  * power.keys_screen_off): re-reads them into standby and the side-key flag; the screen-off
  * countdown restarts from now. */
 void duties_power_changed(void);
+/* What a button does was saved (keybind.h's prefs): read again; a press under way does nothing more. */
+void duties_buttons_changed(void);
 /* power.indicator_lights or Night mode changed: write the indicator lights again now. */
 void duties_indicator_lights_changed(void);
 /* power.charge_limit was saved: apply it now. */

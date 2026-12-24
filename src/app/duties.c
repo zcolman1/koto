@@ -22,6 +22,8 @@
 #include "src/app/btdac.h"
 #include "src/app/clicks.h"
 #include "src/app/clock.h"
+#include "src/app/keyact.h"
+#include "src/app/keybind.h"
 #include "src/app/keyrepeat.h"
 #include "src/app/lsend.h"
 #include "src/app/night.h"
@@ -69,7 +71,11 @@ static struct {
 	bool keys_screen_off; /* power.keys_screen_off: the side keys work with the screen off */
 	standby_t sb;
 	clicks_t clicks;
-	keyrepeat_t rep; /* a held side volume key */
+	keyrepeat_t rep; /* a held side key that changes the volume */
+	keybind_map_t map; /* what the buttons do */
+	keybind_t bind; /* the side buttons' presses under way */
+	bool power_down; /* the power key is held */
+	uint64_t power_ms, power_at; /* its press: when it was read, and when it was (key_event_t) */
 	int tfd, ufd;               /* the timerfd and the uevent socket, -1 when not open */
 	bool armed_valid;           /* the timerfd is armed at `armed` (UINT64_MAX: disarmed) */
 	uint64_t armed;
@@ -108,6 +114,7 @@ static uint64_t mono_ms(void) {
 }
 
 static void act(unsigned bits);
+static void power_hold(void);
 static void arm(void);
 static void empty_tick(lv_timer_t *t);
 
@@ -138,8 +145,8 @@ static void send_battery(sb_ev_type_t type, int value, bool external) {
 	handle(&ev);
 }
 
-/* The timerfd at the soonest of standby's deadline, the remote's count and the
- * volume repeat, absolute on CLOCK_MONOTONIC; disarmed when there is none. */
+/* The timerfd at the soonest of standby's deadline, the remote's count, a side
+ * button's hold or double press and the volume repeat, absolute on CLOCK_MONOTONIC; disarmed when there is none. */
 static void arm(void) {
 	if (d.tfd < 0) return;
 	if (d.quitting) {
@@ -152,6 +159,8 @@ static void arm(void) {
 	}
 	uint64_t dl = standby_deadline(&d.sb);
 	uint64_t c = clicks_deadline(&d.clicks);
+	if (c < dl) dl = c;
+	c = keybind_deadline(&d.bind);
 	if (c < dl) dl = c;
 	c = keyrepeat_deadline(&d.rep);
 	if (c < dl) dl = c;
@@ -561,13 +570,49 @@ static void act(unsigned bits) {
 	if (bits & SB_DO_SCREEN_OFF) screen_off();
 	if (bits & SB_DO_PAUSE) player_pause();
 	if (bits & SB_DO_RESUME) player_resume();
-	if (bits & SB_DO_POWER_SHEET) duties_power_sheet();
+	if (bits & SB_DO_POWER_HOLD) power_hold();
 	if (bits & SB_DO_LOW_TOAST) ui_toast(tr("Battery low"));
 	if (bits & SB_DO_POWER_OFF) battery_empty();
 	if (bits & SB_DO_SUSPEND) {
 		keyrepeat_stop(&d.rep); /* the release may land in the sleep */
+		keybind_reset(&d.bind);
 		suspend();
 	}
+}
+
+/* ---- the buttons' actions ------------------------------------------------------------- */
+
+/* Does what the slot is set to. A volume change by a side button still held (key) repeats. */
+static void act_slot(int slot, key_action_t key, uint64_t now) {
+	kb_action_t a = d.map.act[slot];
+	key_action_t as = keybind_key(a);
+	if (as == KEY_ACT_NONE) {
+		keyact_run(a, slot);
+		return;
+	}
+	if (as == KEY_ACT_PLAYPAUSE || as == KEY_ACT_NEXT || as == KEY_ACT_PREV) send_at(SB_EV_TRANSPORT, 0, false, now);
+	player_key(as);
+	if (key == KEY_ACT_POWER ? d.power_down : keybind_held(&d.bind, slot)) keyrepeat_press(&d.rep, key, as, now);
+}
+
+/* A side button's slot (-1: none): dropped when the screen went off meanwhile and the side keys are off with it. */
+static void act_side(int slot, uint64_t now) {
+	static const key_action_t keys[KB_BTN_COUNT] = {[KB_BTN_PLAY] = KEY_ACT_PLAYPAUSE, [KB_BTN_NEXT] = KEY_ACT_NEXT,
+		[KB_BTN_VOL_UP] = KEY_ACT_VOL_UP, [KB_BTN_VOL_DOWN] = KEY_ACT_VOL_DOWN};
+	if (slot < 0 || !standby_side_key_allowed(&d.sb, d.keys_screen_off)) return;
+	act_slot(slot, keys[slot / KB_GESTURES], now);
+}
+
+/* The power key's hold: the power page whatever shows, anything else as a side button's (act_side). */
+static void power_hold(void) {
+	int slot = KB_SLOT(KB_BTN_POWER, KB_HOLD);
+	if (d.map.act[slot] == KB_POWER_PAGE || standby_side_key_allowed(&d.sb, d.keys_screen_off))
+		act_slot(slot, KEY_ACT_POWER, mono_ms());
+}
+
+/* The holds, and the presses no second one came for, by at (a key's own time); done now. */
+static void act_due(uint64_t at, uint64_t now) {
+	for (int slot; (slot = keybind_take(&d.bind, at)) >= 0;) act_side(slot, now);
 }
 
 /* ---- the loop's fds and the app's hooks ----------------------------------------------- */
@@ -580,13 +625,14 @@ static void on_timer(int fd, short revents, void *ud) {
 		printf("power: timer read: %s\n", strerror(errno));
 	d.armed_valid = false; /* a one-shot: it is disarmed now */
 	if (d.quitting) return; /* it only woke the poll: nothing more happens before the exit */
+	/* After a busy spell a key let go in time, or pressed again, waits unread: it comes before what is due. */
+	keys_read_pending();
+	if (d.quitting) return;
 	uint64_t now = mono_ms();
-	key_action_t a = clicks_take(&d.clicks, now);
-	if (a != KEY_ACT_NONE) {
-		send_at(SB_EV_TRANSPORT, 0, false, now);
-		player_key(a);
-	}
-	a = keyrepeat_take(&d.rep, now);
+	int clicks = clicks_take(&d.clicks, now);
+	if (clicks > 0) act_slot(KB_SLOT_REMOTE(clicks), KEY_ACT_NONE, now);
+	act_due(now, now);
+	key_action_t a = keyrepeat_take(&d.rep, now);
 	if (a != KEY_ACT_NONE) {
 		if (!standby_side_key_allowed(&d.sb, d.keys_screen_off)) {
 			keyrepeat_stop(&d.rep);
@@ -614,7 +660,16 @@ static void on_play(sb_play_t play, bool transport, void *ud) {
 void duties_key(const key_event_t *k) {
 	if (!d.started) return;
 	if (k->action == KEY_ACT_POWER) {
-		send_at(k->pressed ? SB_EV_POWER_DOWN : SB_EV_POWER_UP, 0, false, k->ms);
+		d.power_down = k->pressed;
+		if (!k->pressed) keyrepeat_release(&d.rep, KEY_ACT_POWER);
+		uint64_t now = k->ms;
+		if (k->pressed) {
+			d.power_ms = k->ms;
+			d.power_at = k->at;
+		} else if (d.power_ms + (k->at - d.power_at) < now) {
+			now = d.power_ms + (k->at - d.power_at); /* held as long as it was, not as long as the reading took */
+		}
+		send_at(k->pressed ? SB_EV_POWER_DOWN : SB_EV_POWER_UP, 0, false, now);
 		return;
 	}
 	if (k->src == KEY_SRC_REMOTE) {
@@ -624,7 +679,7 @@ void duties_key(const key_event_t *k) {
 		send_at(SB_EV_KEY, 0, false, k->ms);
 		switch (k->action) {
 		case KEY_ACT_PLAYPAUSE:
-			clicks_press(&d.clicks, k->ms); /* counted: 1 play/pause, 2 next, 3 previous */
+			clicks_press(&d.clicks, k->ms); /* counted: one, two or three, each its own action */
 			arm();
 			break;
 		case KEY_ACT_NEXT:
@@ -640,15 +695,19 @@ void duties_key(const key_event_t *k) {
 	}
 	if (!k->pressed) {
 		keyrepeat_release(&d.rep, k->action);
+		act_side(keybind_release(&d.bind, keybind_button(k->action), k->at), k->ms);
 		arm();
 		return;
 	}
 	if (!standby_side_key_allowed(&d.sb, d.keys_screen_off)) return; /* ignored, so not activity either */
 	send_at(SB_EV_KEY, 0, false, k->ms);
-	if (k->action == KEY_ACT_PLAYPAUSE || k->action == KEY_ACT_NEXT || k->action == KEY_ACT_PREV)
+	keyrepeat_stop(&d.rep); /* any other key ends it */
+	act_due(k->at, k->ms);
+	if (k->action == KEY_ACT_PREV) { /* no button of the R1's: as it is */
 		send_at(SB_EV_TRANSPORT, 0, false, k->ms);
-	player_key(k->action);
-	keyrepeat_press(&d.rep, k->action, k->ms);
+		player_key(k->action);
+	}
+	act_side(keybind_press(&d.bind, &d.map, keybind_button(k->action), k->at), k->ms);
 	arm();
 }
 
@@ -828,6 +887,13 @@ static const char *screen_after(const standby_cfg_t *c, char *buf, size_t cap) {
 	return buf;
 }
 
+void duties_buttons_changed(void) {
+	keybind_load(&d.map, prefs_get);
+	keybind_reset(&d.bind);
+	keyrepeat_stop(&d.rep);
+	if (d.started) arm();
+}
+
 void duties_power_changed(void) {
 	if (!d.started) return;
 	standby_cfg_t cfg;
@@ -851,6 +917,7 @@ bool duties_start(loop_t *loop) {
 	d.loop = loop;
 	standby_cfg_t cfg;
 	read_cfg(&cfg);
+	duties_buttons_changed();
 	standby_init(&d.sb, &cfg, mono_ms());
 	if (display_start_dark()) standby_start_dark(&d.sb, mono_ms());
 	char after[24];

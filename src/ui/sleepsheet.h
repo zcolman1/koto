@@ -12,5 +12,7 @@
  * A row ticks the timer that runs: for minutes, the last choice made here, else the shortest that
  * holds what is left. A choice goes to sleep_choose. */
 void sleepsheet_open(bool dark);
+/* The timer was set elsewhere (a button), to these minutes: the choice it ticks. */
+void sleepsheet_chosen(int minutes);
 
 #endif

@@ -577,30 +577,34 @@ static void paint_heart(void) {
 	lv_obj_center(np.fav_icon);
 }
 
-/* A tap: a library track's favourite, or a Spotify song in or out of Liked Songs (sent; a failure puts the heart back:
- * nowplaying_spotify_changed). */
-static void on_heart(lv_event_t *e) {
-	(void)e;
-	if (!np.fav_known) return;
+/* A library track's favourite, or a Spotify song in or out of Liked Songs (sent; a failure puts the heart back:
+ * nowplaying_spotify_changed). False, and why toasted, when it stays as it was. */
+static bool toggle_heart(void) {
 	bool on = !np.fav_on;
 	if (ui_is_stream(np.path)) {
 		const ui_actions_t *a = ui_actions();
-		if (!a || !a->sp_like || !a->sp_like(np.path, on)) return; /* toasted */
+		if (!a || !a->sp_like || !a->sp_like(np.path, on)) return false; /* toasted */
 		np.fav_on = on;
 		paint_heart();
 		if (on) pop_heart();
-		return;
+		return true;
 	}
 	userdata_t *u = ui_userdata();
-	if (!u) return;
+	if (!u) return false;
 	if (!userdata_set_favourite(u, np.fav_rel, on, (int64_t)time(NULL))) {
 		ui_toast(tr("Could not save the favourite"));
-		return;
+		return false;
 	}
 	np.fav_on = on;
 	paint_heart();
 	if (on) pop_heart();
 	ui_favourites_changed();
+	return true;
+}
+
+static void on_heart(lv_event_t *e) {
+	(void)e;
+	if (np.fav_known) toggle_heart();
 }
 
 /* A hold on the heart: the playlist picker for the track (a Spotify song's: its playlists on Spotify), and back here
@@ -1033,6 +1037,16 @@ static void on_close_hit(lv_event_t *e) {
  * never swaps them). */
 static void on_cover_tap(lv_event_t *e) {
 	if (lyrics_chosen) cover_choose(e, false);
+}
+
+bool nowplaying_lyrics_allowed(void) {
+	return np.ready && lyrics_allowed();
+}
+
+void nowplaying_lyrics_open(void) {
+	if (!nowplaying_lyrics_allowed()) return;
+	if (!nowplaying_is_open()) nowplaying_open();
+	lyrics_choose(true);
 }
 
 void nowplaying_lyrics_pref(void) {
@@ -1812,6 +1826,18 @@ static void bind_heart(bool moved) {
 	}
 	if (np.fav_known && !np.book) lv_obj_remove_flag(np.heart, LV_OBJ_FLAG_HIDDEN);
 	else lv_obj_add_flag(np.heart, LV_OBJ_FLAG_HIDDEN);
+}
+
+void nowplaying_favourite(void) {
+	if (!np.ready || !np.loaded || np.book) return;
+	bind_heart(true); /* closed, the layer has not read it for this track */
+	if (!np.fav_known) {
+		ui_toast(tr("Not available"));
+		return;
+	}
+	if (!toggle_heart()) return;
+	if (ui_is_stream(np.path)) ui_toast(np.fav_on ? tr("Added to Liked Songs") : tr("Removed from Liked Songs"));
+	else ui_toast(np.fav_on ? tr("Added to Favourites") : tr("Removed from Favourites"));
 }
 
 void nowplaying_favourites_changed(void) {

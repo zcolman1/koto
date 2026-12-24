@@ -47,6 +47,8 @@ void minibar_start_changed(void);
 /* On: an on-screen keyboard is up (keyboard_show), and the bar stays hidden too. Kept apart from
  * minibar_set_suppressed so that neither clears the other. */
 void minibar_set_keyboard(bool up);
+/* The page on top has the bar's place for itself (nav_screen_t.bar_low); apart from the others too. */
+void minibar_set_page_hidden(bool on);
 /* The book's chapter title, for the next minibar_set (NULL or "": none, the artist shows). Copied. */
 void minibar_chapter(const char *title);
 /* Cover thumbnails came in: retry the cover that was missing. */

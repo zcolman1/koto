@@ -4,14 +4,14 @@
 static void test_clicks_one(void) {
 	clicks_t c = {0};
 	CHECK(clicks_deadline(&c) == UINT64_MAX);
-	CHECK(clicks_take(&c, 1000) == KEY_ACT_NONE);
+	CHECK(clicks_take(&c, 1000) == 0);
 	clicks_press(&c, 1000);
 	CHECK(clicks_deadline(&c) == 1300);
-	CHECK(clicks_take(&c, 1299) == KEY_ACT_NONE);
+	CHECK(clicks_take(&c, 1299) == 0);
 	CHECK(clicks_deadline(&c) == 1300);
-	CHECK(clicks_take(&c, 1300) == KEY_ACT_PLAYPAUSE);
+	CHECK(clicks_take(&c, 1300) == 1);
 	CHECK(clicks_deadline(&c) == UINT64_MAX);
-	CHECK(clicks_take(&c, 2000) == KEY_ACT_NONE);
+	CHECK(clicks_take(&c, 2000) == 0);
 }
 
 static void test_clicks_two(void) {
@@ -19,8 +19,8 @@ static void test_clicks_two(void) {
 	clicks_press(&c, 1000);
 	clicks_press(&c, 1200);
 	CHECK(clicks_deadline(&c) == 1500);
-	CHECK(clicks_take(&c, 1300) == KEY_ACT_NONE); /* the first's window was extended */
-	CHECK(clicks_take(&c, 1500) == KEY_ACT_NEXT);
+	CHECK(clicks_take(&c, 1300) == 0); /* the first's window was extended */
+	CHECK(clicks_take(&c, 1500) == 2);
 	CHECK(clicks_deadline(&c) == UINT64_MAX);
 }
 
@@ -29,8 +29,8 @@ static void test_clicks_three(void) {
 	clicks_press(&c, 1000);
 	clicks_press(&c, 1200);
 	clicks_press(&c, 1400);
-	CHECK(clicks_take(&c, 1699) == KEY_ACT_NONE);
-	CHECK(clicks_take(&c, 1700) == KEY_ACT_PREV);
+	CHECK(clicks_take(&c, 1699) == 0);
+	CHECK(clicks_take(&c, 1700) == 3);
 	CHECK(clicks_deadline(&c) == UINT64_MAX);
 }
 
@@ -39,10 +39,10 @@ static void test_clicks_five(void) {
 	for (int i = 0; i < 5; i++)
 		clicks_press(&c, 1000 + 200 * (uint64_t)i);
 	CHECK(clicks_deadline(&c) == 2100);
-	CHECK(clicks_take(&c, 2100) == KEY_ACT_PREV);
+	CHECK(clicks_take(&c, 2100) == 3);
 	/* Idle again: the next press starts a new count. */
 	clicks_press(&c, 3000);
-	CHECK(clicks_take(&c, 3300) == KEY_ACT_PLAYPAUSE);
+	CHECK(clicks_take(&c, 3300) == 1);
 }
 
 static void test_clicks_cancel(void) {
@@ -51,7 +51,7 @@ static void test_clicks_cancel(void) {
 	clicks_press(&c, 1200);
 	clicks_cancel(&c);
 	CHECK(clicks_deadline(&c) == UINT64_MAX);
-	CHECK(clicks_take(&c, 5000) == KEY_ACT_NONE);
+	CHECK(clicks_take(&c, 5000) == 0);
 }
 
 void run_clicks_tests(void) {

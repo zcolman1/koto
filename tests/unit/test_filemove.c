@@ -155,7 +155,7 @@ static void test_filemove_folder(void) {
 	char from[256], to[256];
 	path_in(&e, "A", from, sizeof from);
 	path_in(&e, "B", to, sizeof to);
-	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL) == FM_OK);
+	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL, NULL) == FM_OK);
 	CHECK(exists(&e, "B/1.flac") && !exists(&e, "A"));
 	CHECK(has_rel(&e, "B/1.flac") && !has_rel(&e, "A/1.flac"));
 	CHECK(userdata_is_favourite(e.ud, "B/1.flac") && !userdata_is_favourite(e.ud, "A/1.flac"));
@@ -185,7 +185,7 @@ static void test_filemove_playlist_inside_moved_folder(void) {
 	char from[256], to[256];
 	path_in(&e, "Lists", from, sizeof from);
 	path_in(&e, "X/Y/Lists", to, sizeof to);
-	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL) == FM_OK);
+	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL, NULL) == FM_OK);
 	CHECK(exists(&e, "X/Y/Lists/p.m3u8") && !exists(&e, "Lists"));
 	CHECK(lists_only(&e, "X/Y/Lists/p.m3u8", "A/1.flac"));
 	CHECK(lists_only(&e, "X/Y/Lists/own.m3u8", "X/Y/Lists/2.flac"));
@@ -197,6 +197,21 @@ static void test_filemove_playlist_inside_moved_folder(void) {
 	for (size_t i = 0; i < n; i++) found |= strcmp(pl[i].path, want) == 0;
 	CHECK(n == 2 && found);
 	env_free(&e);
+}
+
+typedef struct {
+	int calls;
+	bool paths;
+} followed_t;
+
+static void on_followed(void *ctx, const char *old_rel, const char *new_rel, const char *const *old_ids,
+						const char *const *new_ids, size_t n) {
+	followed_t *f = ctx;
+	(void)old_ids;
+	(void)new_ids;
+	(void)n;
+	f->calls++;
+	f->paths = strcmp(old_rel, "A/1.flac") == 0 && strcmp(new_rel, "A/one.flac") == 0;
 }
 
 /* A file renamed in its folder: a playlist beside it lists the new name. */
@@ -214,7 +229,9 @@ static void test_filemove_file(void) {
 	char from[256], to[256];
 	path_in(&e, "A/1.flac", from, sizeof from);
 	path_in(&e, "A/one.flac", to, sizeof to);
-	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL) == FM_OK);
+	followed_t f = {0};
+	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, on_followed, &f) == FM_OK);
+	CHECK(f.calls == 1 && f.paths);
 	CHECK(has_rel(&e, "A/one.flac") && userdata_is_favourite(e.ud, "A/one.flac"));
 	CHECK(lists_only(&e, "A/p.m3u8", "A/one.flac"));
 	env_free(&e);
@@ -259,8 +276,8 @@ static void test_filemove_renamed_first(void) {
 	path_in(&e, "B", to, sizeof to);
 	path_in(&e, "missing/B", nowhere, sizeof nowhere);
 	seen_t s = {.e = &e};
-	CHECK(filemove_run(e.lib, e.ud, from, nowhere, on_renamed, &s) == FM_RENAME_FAILED && s.calls == 0);
-	CHECK(filemove_run(e.lib, e.ud, from, to, on_renamed, &s) == FM_OK);
+	CHECK(filemove_run(e.lib, e.ud, from, nowhere, on_renamed, NULL, &s) == FM_RENAME_FAILED && s.calls == 0);
+	CHECK(filemove_run(e.lib, e.ud, from, to, on_renamed, NULL, &s) == FM_OK);
 	CHECK(s.calls == 1 && s.args && s.moved_on_card && s.library_not_yet && s.playlist_not_yet);
 	CHECK(has_rel(&e, "B/1.flac") && lists_only(&e, "Playlists/p.m3u8", "B/1.flac"));
 	env_free(&e);
@@ -283,7 +300,7 @@ static void test_filemove_rename_failed(void) {
 	char from[256], to[256];
 	path_in(&e, "A", from, sizeof from);
 	path_in(&e, "missing/B", to, sizeof to);
-	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL) == FM_RENAME_FAILED);
+	CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL, NULL) == FM_RENAME_FAILED);
 	CHECK(exists(&e, "A/1.flac") && has_rel(&e, "A/1.flac"));
 	CHECK(userdata_is_favourite(e.ud, "A/1.flac") && userdata_play_count(e.ud, "A/1.flac") == 1);
 	CHECK(lists_only(&e, "Playlists/p.m3u8", "A/1.flac"));
@@ -352,20 +369,20 @@ static void test_filemove_unmade_rename_fails(void) {
 	path_in(&e, "A/one.flac", link_to, sizeof link_to);
 	calls_renamed = 0;
 	filemove_rename_fn_for_test(card_rename);
-	CHECK(filemove_run(e.lib, e.ud, from, to, count_renamed, NULL) == FM_RENAME_FAILED);
+	CHECK(filemove_run(e.lib, e.ud, from, to, count_renamed, NULL, NULL) == FM_RENAME_FAILED);
 	filemove_rename_fn_for_test(NULL);
 	CHECK(calls_renamed == 0 && filemove_listed(from) && !exists(&e, "A/song.flac"));
 	CHECK(has_rel(&e, "A/Song.flac") && !has_rel(&e, "A/song.flac"));
 	CHECK(userdata_is_favourite(e.ud, "A/Song.flac") && !userdata_is_favourite(e.ud, "A/song.flac"));
 
 	CHECK(link(from, link_to) == 0);
-	CHECK(filemove_run(e.lib, e.ud, from, link_to, count_renamed, NULL) == FM_RENAME_FAILED);
+	CHECK(filemove_run(e.lib, e.ud, from, link_to, count_renamed, NULL, NULL) == FM_RENAME_FAILED);
 	CHECK(calls_renamed == 0 && exists(&e, "A/Song.flac") && exists(&e, "A/one.flac"));
 	CHECK(!exists(&e, "A/.one.flac.koto-renaming"));
 	CHECK(has_rel(&e, "A/Song.flac") && userdata_is_favourite(e.ud, "A/Song.flac"));
 
 	/* A change of case the file system makes: it follows. */
-	CHECK(filemove_run(e.lib, e.ud, from, to, count_renamed, NULL) == FM_OK);
+	CHECK(filemove_run(e.lib, e.ud, from, to, count_renamed, NULL, NULL) == FM_OK);
 	CHECK(calls_renamed == 1 && filemove_listed(to) && has_rel(&e, "A/song.flac"));
 	CHECK(userdata_is_favourite(e.ud, "A/song.flac"));
 	env_free(&e);

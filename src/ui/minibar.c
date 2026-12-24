@@ -75,6 +75,7 @@ static struct {
 	bool ride_cover;
 	int32_t rest_index; /* mb.bar's child index on the screen at rest */
 	bool suppressed; /* the USB DAC mode: hidden whatever is loaded */
+	bool page_hidden; /* minibar_set_page_hidden */
 	bool keyboard;   /* an on-screen keyboard is up: hidden too */
 	swipe_t skip;    /* a sideways swipe on the bar: Next (finger moving left) or Previous (right) */
 	bool skipping;   /* it locked: the lines follow the finger */
@@ -623,7 +624,7 @@ void minibar_set(const char *path, bool playing) {
 		home_mini_shown(false);
 		return;
 	}
-	mb.active = !mb.suppressed && !mb.keyboard && !nav_np_swipe();
+	mb.active = !mb.suppressed && !mb.keyboard && !mb.page_hidden && !nav_np_swipe();
 	lv_obj_set_flag(mb.bar, LV_OBJ_FLAG_HIDDEN, !mb.active || (mb.riding && mb.ride_opa <= LV_OPA_MIN));
 	home_mini_shown(minibar_shown()); /* without a card, Spotify's track: the card message gives it the room */
 	title_place(!loaded);
@@ -677,6 +678,12 @@ void minibar_start_changed(void) {
 }
 
 void minibar_place_changed(void) {
+	if (mb.bar) minibar_set(ui_playing_path(), ui_is_playing());
+}
+
+void minibar_set_page_hidden(bool on) {
+	if (mb.page_hidden == on) return;
+	mb.page_hidden = on;
 	if (mb.bar) minibar_set(ui_playing_path(), ui_is_playing());
 }
 

@@ -106,6 +106,15 @@ releases over Wi-Fi.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the
   folder picker use the space the mini player would have taken. Home keeps the same
   layout without a card, with the rows that need one dimmed.
+- In **Settings > Controls > Button actions**, choose what a press, a double press or a hold of
+  each side button does, and what holding the power button does. The page shows each side
+  button's action right beside the button itself. **Headphone remote** does the same for one,
+  two and three clicks.
+- A button can play, shuffle or open a playlist, album or artist you pick, start a genre or a
+  radio station, or add the song playing to a playlist. It can also continue your book or
+  podcast, set the sleep timer, change the equalizer preset, or open a page such as Spotify,
+  Lyrics or this song's album, even with the screen off.
+- Hold Next for the previous track, or to start the song again once it is under way.
 
 ### Updates over Wi-Fi
 - **Settings > System > Updates** downloads signed releases to the SD card. You can keep

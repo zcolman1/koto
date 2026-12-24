@@ -166,6 +166,8 @@ size_t library_track_plan(library_t *l, const lib_track_query_t *q, bool paths, 
  * are all books is left out. A genre keeps those with a music track of it; favourites, those with a favourite track or a
  * track on a favourite album. The counts in each row stay the artist's whole library. A NULL query is all by NAME. */
 size_t library_artist_count(library_t *l, const lib_artist_query_t *q);
+/* The artist of exactly this name with a music track; false when none. */
+bool library_artist_by_name(library_t *l, const char *name, lib_artist_t *out);
 size_t library_artists(library_t *l, const lib_artist_query_t *q, size_t offset, size_t limit, lib_artist_t *out);
 /* For tests only: the EXPLAIN QUERY PLAN of an artist page. */
 size_t library_artist_plan(library_t *l, const lib_artist_query_t *q, char *out, size_t cap);
@@ -389,6 +391,8 @@ size_t library_playlists(library_t *l, size_t offset, size_t limit, lib_playlist
 typedef enum { LIB_PL_SORT_NAME, LIB_PL_SORT_PLAYED, LIB_PL_SORT_CHANGED } lib_playlist_sort_t;
 size_t library_playlists_sorted(library_t *l, lib_playlist_sort_t sort, size_t offset, size_t limit, lib_playlist_t *out);
 bool library_playlist(library_t *l, int64_t id, lib_playlist_t *out);
+/* The playlist whose file is at rel (relative to the root); false when none. */
+bool library_playlist_by_path(library_t *l, const char *rel, lib_playlist_t *out);
 /* The playlists row after a plfile change (src/library/plfile.h), on a short-lived read-write connection as
  * library_forget_prefix, but waiting only 100 ms for the database: a running scan holds it across batches. Then the
  * change is queued, in order, inside the library ("pending"), and applied by library_playlist_retry_pending, which the

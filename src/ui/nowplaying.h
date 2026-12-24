@@ -82,6 +82,8 @@ void nowplaying_art_ready(void);
 void nowplaying_radio_changed(void);
 /* The queue's order or contents changed: the Queue page redraws. */
 void nowplaying_queue_changed(void);
+/* The heart's tap from a button, the layer open or not: toggles what is loaded and says so in a toast. */
+void nowplaying_favourite(void);
 /* ui_favourites_changed: the heart's state is read again at the next bind. */
 void nowplaying_favourites_changed(void);
 /* ui_spotify_changed: a Spotify song playing reads its place in Liked Songs again (the heart now, when shown). */
@@ -102,6 +104,10 @@ np_morph_t nowplaying_morph_parse(const char *s);
 const char *nowplaying_morph_name(np_morph_t m);
 const char *nowplaying_morph_label(np_morph_t m); /* English, TR_MARKed: caller tr()s it */
 
+/* The loaded track can show lyrics (no stream, station or book), whether or not it has any. */
+bool nowplaying_lyrics_allowed(void);
+/* Now Playing opens on the lyrics view, or changes to it. */
+void nowplaying_lyrics_open(void);
 /* Settings' np.lyrics_button changed: the button shows or hides. */
 void nowplaying_lyrics_pref(void);
 

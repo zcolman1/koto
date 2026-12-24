@@ -12,6 +12,8 @@
 /* "<name> <arg> <state>": the route of the page on top, when it is one a queue can come from
  * (album, artist, tracks, playlist, folders, search, sp_list); "" otherwise. */
 void origin_now(char *out, size_t cap);
+/* The origin of a page not on show, as it would be there; "" for one that has none. */
+void origin_of(char *out, size_t cap, screen_id_t id, intptr_t arg, const char *state);
 /* Parses an origin; false for "" or an unknown name. folders maps to SCR_FOLDERS. state points
  * into text. */
 bool origin_parse(const char *text, screen_id_t *id, intptr_t *arg, const char **state);
