@@ -461,6 +461,8 @@ int main(int argc, char **argv) {
 		loop_run_once(loop, next == LV_NO_TIMER_READY ? -1 : (int)next);
 	}
 	prefs_defer(NULL); /* first: init may kill everything a second after its SIGTERM. A set below writes itself */
+	int end = duties_exit_action();
+	if (end == 1 || end == 2 || system_update_next()) ui_closing(end != 1); /* what follows takes seconds: said, and seen to go on */
 	alive_beat(); /* and between the slow steps of the shutdown: koto.sh allows 90 s without one */
 
 	usbdac_stop(); /* the USB back as it was (a re-execute too: the mode always starts off) */

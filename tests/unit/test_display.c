@@ -182,6 +182,15 @@ static void test_wake_backlight_waits_for_the_timer(void) {
 	run_periods(10);
 	CHECK(host_backlight_writes == base + 1);
 
+	/* The run ends before it fires: lit at once, and only then (no timer runs any more). */
+	display_wake();
+	run_periods(2);
+	CHECK(host_backlight_writes == base + 1);
+	CHECK(!display_run_alone(NULL)); /* the host cannot */
+	CHECK(host_backlight_writes == base + 2);
+	run_periods(10);
+	CHECK(host_backlight_writes == base + 2);
+
 	wake_bl_ms = 0;
 	lv_obj_delete(label);
 	lv_display_delete(d);

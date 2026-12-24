@@ -38,6 +38,10 @@ void touch_set_listener(void (*fn)(bool pressed, int32_t x, int32_t y, uint32_t 
 /* A second slot that only reports activity (the device duties' screen timeout):
  * called from inside the pointer's read for every pressed reading. NULL: none. */
 void touch_set_activity(void (*fn)(void));
+bool touch_is_down(void); /* a finger is on the screen, by the last reading */
+/* LVGL drops the press of a finger that is down, so nothing under it clicks, for something that comes up over it. Also
+ * outside a pointer read (a key brought it up). */
+void touch_drop_press(void);
 /* How long no finger has been on the screen, in ms: 0 while one is (a pointer never pressed: since the tick's start). */
 uint32_t touch_still_ms(void);
 

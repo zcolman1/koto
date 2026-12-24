@@ -29,6 +29,8 @@ void lockscreen_edit_close(void); /* up and away */
 bool lockscreen_has_cover(void);  /* what it shows has one: with none it is the big clock, whatever the layout */
 void lockscreen_lock_now(void); /* the Control Panel's Lock tile: shows now whatever lock.on (a one-off lock) */
 bool lockscreen_touch(bool pressed, int32_t x, int32_t y, uint32_t now); /* nav.c routes touches first */
+/* Something over the lock (the power page) has the touch from here: a drag of the lock goes back. */
+void lockscreen_let_go(void);
 void lockscreen_refresh(void);                                       /* prefs or now-playing changed */
 /* What it shows, as ui.c hears it (ui_now_playing, ui_position, ui_status_time: "" while the clock is not set or
  * hidden, and then the lock shows no clock or date). */

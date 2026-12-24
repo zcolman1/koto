@@ -149,6 +149,20 @@ void touch_set_activity(void (*fn)(void)) {
 	touch.activity = fn;
 }
 
+bool touch_is_down(void) {
+	return touch.down;
+}
+
+void touch_drop_press(void) {
+	lv_indev_t *pointer = lv_indev_active();
+	for (lv_indev_t *i = lv_indev_get_next(NULL); i && !pointer; i = lv_indev_get_next(i))
+		if (lv_indev_get_type(i) == LV_INDEV_TYPE_POINTER) pointer = i;
+	if (pointer) {
+		lv_indev_reset(pointer, NULL);
+		lv_indev_wait_release(pointer);
+	}
+}
+
 uint32_t touch_still_ms(void) {
 	return touch.down ? 0 : lv_tick_elaps(touch.pressed_at);
 }

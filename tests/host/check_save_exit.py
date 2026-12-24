@@ -48,12 +48,16 @@ class Rig:
         assert "volume=21" in text.splitlines(), f"{what}: the volume is lost: {text}\n{out}"
         print(f"ok: {what}")
 
-    def run(self, what, lines, said):
+    def run(self, what, lines, *said, never=None):
         self.script.write_text("\n".join(["wait 300", *lines]) + "\n")
         r = subprocess.run([str(BIN)], env=dict(self.env, R1_PREFS_WAIT_MS="600000"), text=True,
                            capture_output=True, timeout=40)
         out = r.stdout + r.stderr
-        assert said in out, f"{what}: no {said!r}\n{out}"
+        at = -1
+        for text in said:  # in this order
+            at = out.find(text, at + 1)
+            assert at >= 0, f"{what}: no {text!r}\n{out}"
+        assert never is None or never not in out, f"{what}: {never!r}\n{out}"
         self.check(what, out)
 
     def kill_at(self, what, lines, line, after, **env):
@@ -82,10 +86,40 @@ def main():
             return Rig(base / str(next(n)))
 
         rig().run("a quit", [*CHANGE, "quit"], "btstack: off")
-        rig().run("a power off", [*CHANGE, "battery 1 0", "battery 1 0"], "power: would power off")
+        rig().run("a power off", [*CHANGE, "battery 1 0", "battery 1 0"],
+                  "ui: powering off", "power: would power off")
+        # Power off (left) and Restart (right), held on the power page: said on the screen before anything closes
+        page = [*CHANGE, "key power down", "wait 1300", "key power up", "wait 300"]
+        rig().run("a power off from the power page", [*page, "finger 124 354", "wait 2000"],
+                  "power: the power page: power off", "ui: powering off", "btstack: off", "power: would power off")
+        rig().run("a restart from the power page", [*page, "finger 356 354", "wait 2000"],
+                  "power: the power page: restart", "ui: restarting", "btstack: off", "power: would reboot")
+        rig().run("the empty battery's warning over an open power page",
+                  [*page, "battery 1 0", "battery 1 0", "wait 300", "dump", *page[len(CHANGE):], "dump", "quit"],
+                  "power: the battery is empty", never="Press and hold")
+        rig().run("the power page once a cable has called the power off off",
+                  [*CHANGE, "battery 1 0", "battery 1 0", "wait 100", "cable 1", *page[len(CHANGE):], "dump", "quit"],
+                  "power: a cable came: staying on", "Press and hold")
+        # A hold that slides off Restart is over, though the volume pop-up (Bluetooth's: the host has no mixer) is
+        # there, under the page
+        phones = "AA:BB:CC:DD:EE:11"
+        r = rig()
+        r.env["R1_BT_FAKE"] = "1"
+        r.run("a hold let go over the volume pop-up",
+              [*CHANGE, f"bt-fake device {phones} Phones paired", "bt on", "wait 500", f"bt connect {phones}", "wait 500",
+               f"bt-fake pcm {phones} up", "wait 500", *page[len(CHANGE):], "key voldown down",
+               "key voldown up", "wait 200", "volpop", "finger 400 354", "wait 100", "finger 445 180", "wait 1500",
+               "finger up", "quit"], "volpop: shown=1", never="power: the power page")
+        # The lock half dragged up as the page opens goes back to its place under it
+        off_on = ["key power down", "key power up", "wait 300"] * 2
+        rig().run("the lock dragged up under the power page",
+                  [*CHANGE, *off_on, "lock", "finger 240 700", *(f"wait 50\nfinger 240 {y}" for y in range(680, 500, -20)),
+                   "wait 100", "dumpg", *page[len(CHANGE):], "finger up", "wait 600", "dumpg", "tap 240 720", "wait 600",
+                   "lock", "quit"],
+                  "lock: up=1", "dumpg: 227 575 ", "dumpg: 227 755 ", "Press and hold", "lock: up=1")  # the glyph at its foot
         r = rig()
         r.run("a restart into the stock player", [*CHANGE, "boot-stock"],
-              "power: would reboot")
+              "ui: restarting", "power: would reboot")
         assert (r.state / "boot-stock").exists()
         rig().run("a re-execute", [*CHANGE, "uevent remove block mmcblk0p1 DEVTYPE=partition"], "koto: restart (")
         rig().kill_at("a standby", ["key power down", "key power up", "wait 100", *CHANGE[:2], "jack 1",

@@ -2858,6 +2858,12 @@ msgstr ""
 msgid "Power"
 msgstr ""
 
+msgid "Power off"
+msgstr ""
+
+msgid "Powering off"
+msgstr ""
+
 msgid "Preamp"
 msgstr ""
 
@@ -2865,6 +2871,9 @@ msgid "Preparing album covers"
 msgstr ""
 
 msgid "Preparing your library"
+msgstr ""
+
+msgid "Press and hold"
 msgstr ""
 
 msgid "Prevents clipping"
@@ -3079,6 +3088,9 @@ msgid "Restart"
 msgstr ""
 
 msgid "Restart into stock player"
+msgstr ""
+
+msgid "Restarting"
 msgstr ""
 
 msgid "Restarting Bluetooth DAC"
@@ -3360,9 +3372,6 @@ msgid "Sleep when idle"
 msgstr ""
 
 msgid "Slide between pages"
-msgstr ""
-
-msgid "Slide to power off"
 msgstr ""
 
 msgid "Slider style"

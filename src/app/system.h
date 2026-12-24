@@ -116,5 +116,7 @@ int system_finish(char **argv);
  * <state>/stopping), prints "koto: stopping for the reboot|power off", then power_exec.
  * On the target it returns only when that failed, with the file removed again: false. */
 bool system_power(bool reboot);
+/* The run ends for an update: system_finish restarts the R1 into it. */
+bool system_update_next(void);
 
 #endif
