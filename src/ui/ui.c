@@ -1796,6 +1796,13 @@ static void notify_library(const nav_screen_t *s) {
 	if (s->library_changed) s->library_changed();
 }
 
+void ui_cover_progress(size_t checked, size_t total) {
+	char text[128];
+	ui.covers_on = true;
+	snprintf(text, sizeof text, tr("Adding covers\xe2\x80\xa6 %1$zu of %2$zu"), checked, total);
+	pill_show(text);
+}
+
 void ui_library_event(const lib_event_t *ev) {
 	char text[128];
 	ui.lib_gen++;
@@ -1849,10 +1856,7 @@ void ui_library_event(const lib_event_t *ev) {
 		 * file; let it ask again. */
 		if (ev->added > ui.covers_added) thumbs_forget_failed();
 		ui.covers_added = ev->added;
-		if (ui.covers_on && !on_loading) {
-			snprintf(text, sizeof text, tr("Adding covers\xe2\x80\xa6 %1$zu of %2$zu"), ev->files, ev->total);
-			pill_show(text);
-		}
+		if (ui.covers_on && !on_loading) ui_cover_progress(ev->files, ev->total);
 		loading_library_event(ev);
 		/* This event is sent before the batch commits, so the refresh may
 		 * see no new key (a first index). Rows get their keys from the

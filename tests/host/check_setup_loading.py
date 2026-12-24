@@ -29,11 +29,16 @@ def check(initial, change, expect_prompt, leave=False):
         if change:
             commands.append("udc " + change)
         if leave:  # within the ready message, a scan with covers to make: two quick taps are one
-            commands += ["await scanned 5000", "scanevent started", "wait 100", "dump", "scanevent covers 3 10", "wait 400", "dump",
-                         "wait 5200", "dump",
-                         "tapon Continue in background", "scanevent failed" if leave == "failed" else "scanevent covers 4 10",
-                         "wait 500", "scanevent covers 5 10", "wait 100", "dump", "depth", "scanevent done 1", "wait 500", "dump",
-                         "quit"]
+            checked = 0 if leave == "no cover yet" else 3
+            made = int(checked > 0)
+            commands += ["await scanned 5000", "scanevent started", "wait 100", "dump", f"scanevent covers {checked} 10",
+                         "wait 400", "dump", "wait 5200", "dump", "tapon Continue in background"]
+            if leave == "failed":
+                commands.append("scanevent failed")
+            commands += ["wait 500", "dump"]
+            if leave != "failed":
+                commands += [f"scanevent covers 5 10 {made}", "wait 100"]
+            commands += ["dump", "depth", "scanevent done 1", "wait 500", "dump", "quit"]
         else:
             commands += ["wait 850", "dump", "wait 800", "dump", "quit"]
         script = base / "verify.txt"
@@ -47,13 +52,17 @@ def check(initial, change, expect_prompt, leave=False):
                              timeout=20)
         out = run.stdout
         if leave:
-            assert run.returncode == 0 and out.count("dump: end") == 6 and "tapon: none" not in out, out
-            _, listing, early, covers, home, done, _ = out.split("dump: end")
+            assert run.returncode == 0 and out.count("dump: end") == 7 and "tapon: none" not in out, out
+            _, listing, early, covers, home, progress, done, _ = out.split("dump: end")
             assert "Continue in background" not in listing, out  # nothing to go on with yet
             # Waiting comes first: the way out shows only once the covers have taken a while.
             assert "Preparing album covers" in early and "Continue in background" not in early, out
-            assert "Continue in background" in covers and "Preparing album covers" in covers and "30%" in covers, out
-            assert "Home" in home and "Preparing album covers" not in home and "5 of 10" in home, out
+            assert "Continue in background" in covers and "Preparing album covers" in covers and f"{checked * 10}%" in covers, out
+            assert "Home" in home and "Preparing album covers" not in home, out
+            if leave == "failed":
+                assert "of 10" not in home, out
+            else:
+                assert f"{checked} of 10" in home and "5 of 10" in progress, out
             assert "Home" in done and "of 10" not in done, out
             print(f"ok: left while the covers are made, {leave}")
             return
@@ -71,3 +80,4 @@ if __name__ == "__main__":
     check("not attached", "configured", True)
     check("not attached", None, False, "covers")
     check("not attached", None, False, "failed")
+    check("not attached", None, False, "no cover yet")

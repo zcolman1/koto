@@ -246,6 +246,7 @@ static void loading_show(intptr_t arg, int32_t scroll_y) {
 
 static void loading_hide(void) {
 	s.running = false;
+	if (!s.preview && s.phase == PH_COVERS && ui_scanning()) ui_cover_progress(s.covers_done, s.covers_total);
 	if (s.timer) {
 		lv_timer_delete(s.timer);
 		s.timer = NULL;
@@ -291,7 +292,8 @@ void loading_library_event(const lib_event_t *ev) {
 		break;
 	case LIB_COVERS_PROGRESS:
 	case LIB_COVERS_DONE:
-		if (ev->added > 0 && ev->total > 0) {
+		/* The library is usable from the start of this pass, even if no cover is made. */
+		if (ev->total > 0) {
 			if (!s.covers_seen) {
 				s.covers_seen = true;
 				s.phase = PH_COVERS;

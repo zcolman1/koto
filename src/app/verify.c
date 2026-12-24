@@ -46,7 +46,7 @@
  *                              or "reveal: none". The same script lands on the same place in every run, whatever the
  *                              load (a drag's fling does not)
  *   tapon <text>               reveal, then a tap on the label's centre: "tapon: <x> <y>", or "tapon: none" (no tap)
- *   scanevent <started|progress <files>|covers <checked> <total>|done [files]|failed>  that library event into the UI (ui_library_event), as a scan
+ *   scanevent <started|progress <files>|covers <checked> <total> [made]|done [files]|failed>  that library event into the UI (ui_library_event), as a scan
  *                              would send it; the library itself is not touched (test-only: a scan held mid-way)
  *   rescan                     the rescan action (a library scan; a check retags the files first, then waitfile)
  *   waitfile <path> <ms>       runs the loop until the file at path exists (a check makes it when it has changed the
@@ -1443,12 +1443,13 @@ static void step(lv_timer_t *t) {
 			if (ui_actions() && ui_actions()->rescan) ui_actions()->rescan();
 		} else if (strncmp(l, "scanevent ", 10) == 0) {
 			lib_event_t ev = {.type = LIB_SCAN_STARTED};
-			int files = 0, total = 0;
+			int files = 0, total = 0, made = -1;
 			bool ok = true;
 			if (sscanf(l + 10, "progress %d", &files) == 1 && files >= 0) ev.type = LIB_SCAN_PROGRESS;
-			else if (sscanf(l + 10, "covers %d %d", &files, &total) == 2 && files > 0 && files <= total) {
+			else if (sscanf(l + 10, "covers %d %d %d", &files, &total, &made) >= 2 &&
+					 files >= 0 && total > 0 && files <= total && made >= -1 && made <= files) {
 				ev.type = LIB_COVERS_PROGRESS;
-				ev.added = 1;
+				ev.added = made < 0 ? files > 0 : (size_t)made;
 				ev.total = (size_t)total;
 			} else if (strcmp(l + 10, "done") == 0 || (sscanf(l + 10, "done %d", &files) == 1 && files >= 0))
 				ev.type = LIB_SCAN_DONE;

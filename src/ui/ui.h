@@ -868,6 +868,8 @@ bool ui_open_route(int screen, intptr_t arg, const char *state);
 /* The app saved a book's place in user.db: the screens that show progress re-read it. */
 void ui_book_saved(void);
 void ui_library_event(const lib_event_t *ev);
+/* Carry the cover pass onto Home when Setup leaves it running. */
+void ui_cover_progress(size_t checked, size_t total);
 /* A scan runs, as the events say: from LIB_SCAN_STARTED to LIB_SCAN_DONE or LIB_SCAN_FAILED. */
 bool ui_scanning(void);
 /* The dim line of a library list (Albums, Artists, Tracks, Genres) with nothing in it and no filter to blame: while a
