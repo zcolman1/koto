@@ -43,11 +43,25 @@ static bool same_row(void) {
 	return t.row && !lv_obj_has_flag(t.row, LV_OBJ_FLAG_HIDDEN) && vlist_index_of(t.row) == t.index;
 }
 
+/* A search can replace a result in the same slot during the press or drag. Check at
+ * both boundaries, not at every move: some lists look the path up in the library. */
+static bool same_track(void) {
+	lib_track_t current;
+	return same_row() && ui_library() && t.def->track(t.row, &current) && !strcmp(current.path, t.track.path);
+}
+
 /* The row stands for another track now, or goes: it is where it belongs, and the band closes. */
 static void lose_row(void) {
 	if (t.row) lv_obj_set_x(t.row, 0);
 	t.row = NULL;
 	if (t.made) rowact_hide(&t.act);
+}
+
+void trackswipe_rebind(lv_obj_t *row) {
+	if (t.state == ROW && row == t.row && !same_track()) {
+		lose_row();
+		t.state = SWALLOW;
+	}
 }
 
 static void place(int32_t x) {
@@ -140,7 +154,7 @@ static void begin(int dir) {
 		lv_indev_reset(pointer, NULL);
 		lv_indev_wait_release(pointer);
 	}
-	if (!same_row()) {
+	if (!same_track()) {
 		lose_row();
 		t.state = SWALLOW;
 		return;
@@ -196,7 +210,7 @@ static void feed_row(bool pressed, int32_t x, int32_t y, uint32_t now) {
 		break;
 	case SWIPE_COMMIT:
 		/* A flick back to call the swipe off runs past the row's place: on the other side it is no flick. */
-		if (!t.crossed || r->armed) commit();
+		if ((!t.crossed || r->armed) && same_track()) commit();
 		rowact_back(&t.act);
 		break;
 	case SWIPE_CANCEL:

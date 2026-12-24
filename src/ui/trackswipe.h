@@ -26,6 +26,9 @@ typedef struct {
  * keeps the pointer. */
 void trackswipe_row(lv_obj_t *row, const trackswipe_row_t *def);
 
+/* Search can replace a result at the same index while the row is being dragged. */
+void trackswipe_rebind(lv_obj_t *row);
+
 /* nav's: a press begins (a row still on its way back is put there), and every reading of it that is the page's. True
  * while the touch is a row's: the page's own swipe does not hear it. */
 void trackswipe_press(void);

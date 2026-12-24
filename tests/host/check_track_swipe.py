@@ -139,6 +139,24 @@ def check_cross(rig):
     return "one touch goes from side to side and does what it ends on"
 
 
+def check_search_rebind(rig):
+    """Search updates the first result from Song 01 to Song 12 while a finger is on it."""
+    for end, dragging in ((400, False), (20, False), (400, True)):
+        move = ["wait 20", "finger 250 185", "wait 20", "finger 310 185", "wait 25", "dumpg"] if dragging else []
+        out = rig.run(START.format(rig.lib), "go search", "wait 500", "tap 40 750", "tap 24 510",
+                      "wait 450", "dumpg", "tap 72 510", "finger 210 185", *move, "wait 260", "dumpg",
+                      f"finger {end} 185", "wait 100", f"finger {end} 185", "wait 80", "finger up",
+                      "wait 500", "queue")
+        plain = re.sub(r"#[0-9a-fA-F]{6} |#", "", out)
+        dumps = plain.split("dumpg: end")
+        assert "Song 01" in dumps[0] and re.search(r"dumpg: 24 167 .* Song 12", dumps[-2]), out
+        if dragging:
+            pos = re.search(r"dumpg: (\d+) 167 .* Song 01", dumps[1])
+            assert pos and int(pos[1]) > 24, out
+        assert queue(out) == [39] and not rig.favourites(), out
+    return "a search result replaced under the finger cancels both swipe actions"
+
+
 def check_off(rig):
     rig.prefs("gesture.track_actions=0")
     out = rig.run(START.format(rig.lib), *PAGES["Tracks"], "depth", f"drag 200 400 {200 + ROW} 400 200", "wait 800", "queue", "depth")
@@ -158,7 +176,7 @@ def check_now_playing(rig):
 
 
 def main():
-    checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [check_cross, check_off, check_now_playing]
+    checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [check_cross, check_off, check_now_playing, check_search_rebind]
 
     def one(check):
         with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:

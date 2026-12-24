@@ -503,6 +503,7 @@ static const char *title_text(lv_obj_t *row, const char *title, char *buf, size_
 
 static void bind_row(void *ud, lv_obj_t *row, size_t index) {
 	(void)ud;
+	trackswipe_rebind(row);
 	int g;
 	size_t i;
 	char line[300], dur[24], marked[sizeof(((lib_track_t *)0)->title) + 16], shown[128];
