@@ -35,6 +35,9 @@
  *                              (the fast-scroll bar's column and thumb in screen coordinates; zeros with no bar)
  *   np                         open Now Playing (nothing loaded: ignored)
  *   panel <open|close>         slide the Control Panel open or closed (cpanel_open / cpanel_close)
+ *   back                       nav_back
+ *   movefile <from> <to>       the file_move action, on paths under the root with no spaces: "movefile: <0|1>"
+ *   stall ms                   "stall: <ms>", then the UI thread sleeps that long, as a slow query would have it
  *   depth                      "depth: <n>", the history's depth (nav_depth, Home included)
  *   reveal <text>              the first label of that text (the rest of the line) on the open sheet (when it has
  *                              one), else Now Playing while it is open, else the page on top, scrolled with no
@@ -133,6 +136,7 @@
  *   daclinks                   "daclinks: <links>", the links the gadget's last start made, in order
  *   night                      "night: on=<0|1> warmth=<n> schedule=<0|1> from=<min> to=<min>"
  *   night-set on <0|1>         the night_set_on action; night-set warmth <n>: night_set_warmth (saved)
+ *   lit                        "lit: <0|1>": the screen is on
  *   lock                       "lock: up=<0|1>": the lock screen shows (from its raise until a swipe has slid it away)
  *   lockbd                     "lockbd: <0|1>": the lock shows its background (built), not the plain backdrop
  *   btdac                      "btdac: on=<0|1> state=<off|starting|waiting|connected> phase=<idle|streaming|held>
@@ -346,6 +350,7 @@ static void key(const char *name, const char *dir) {
 	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
 		if (strcmp(names[i].name, name) != 0) continue;
 		key_event_t k = {.action = names[i].action, .pressed = down, .src = names[i].src, .ms = mono_ms()};
+		k.at = k.ms;
 		duties_key(&k);
 		return;
 	}
@@ -1601,6 +1606,21 @@ static void step(lv_timer_t *t) {
 			dac_line();
 		} else if (strncmp(l, "dacact ", 7) == 0) {
 			dac_command(l + 7);
+		} else if (strcmp(l, "back") == 0) {
+			nav_back();
+		} else if (sscanf(l, "movefile %511s %511s", arg, v.wait_path) == 2) {
+			char from[1024], to[1024];
+			library_t *lib = ui_library();
+			snprintf(from, sizeof from, "%s/%s", lib ? library_root(lib) : "", arg);
+			snprintf(to, sizeof to, "%s/%s", lib ? library_root(lib) : "", v.wait_path);
+			printf("movefile: %d\n", ui_actions()->file_move(from, to));
+		} else if (sscanf(l, "stall %d", &v.ms) == 1 && v.ms >= 0) {
+			printf("stall: %d\n", v.ms);
+			fflush(stdout);
+			usleep((useconds_t)v.ms * 1000u);
+			v.ms = 0;
+		} else if (strcmp(l, "lit") == 0) {
+			printf("lit: %d\n", display_is_asleep() ? 0 : 1);
 		} else if (strcmp(l, "lock") == 0) {
 			printf("lock: up=%d\n", lockscreen_is_up() ? 1 : 0);
 		} else if (strcmp(l, "lockbd") == 0) {

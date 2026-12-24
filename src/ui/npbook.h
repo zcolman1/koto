@@ -26,6 +26,8 @@ void npbook_show(int kind);
 void npbook_update(const ui_np_t *np);
 /* The place heard in the chapter (from ui_position): the time left moves on, by the speed. */
 void npbook_position(uint64_t chapter_ms);
+/* The bookmark button's tap: the place saved, or why not, in a toast. */
+void npbook_bookmark(void);
 /* The Chapters bar (the Chapters sheet hooks its tap and pull). */
 lv_obj_t *npbook_chapters_bar(void);
 /* An episode queue's Up next bar (Now Playing hooks its tap and pull) and its line: the next

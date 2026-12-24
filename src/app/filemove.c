@@ -147,7 +147,8 @@ static bool resave_other(const char *path, library_t *lib, const char *old_abs, 
 
 /* library.db, then user.db (even when the library could not: the next scan then finds the files where user.db has
  * them, and its rows match). False when either failed (logged). */
-static bool follow_databases(library_t *lib, userdata_t *ud, const char *old_abs, const char *new_abs) {
+static bool follow_databases(library_t *lib, userdata_t *ud, const char *old_abs, const char *new_abs,
+							 fm_followed_fn followed, void *ctx) {
 	char old_rel[1024], new_rel[1024];
 	if (!library_rel(lib, old_abs, old_rel, sizeof old_rel) || !library_rel(lib, new_abs, new_rel, sizeof new_rel)) {
 		fprintf(stderr, "filemove: %s or %s is not under the library root\n", old_abs, new_abs);
@@ -165,6 +166,7 @@ static bool follow_databases(library_t *lib, userdata_t *ud, const char *old_abs
 		fprintf(stderr, "filemove: user.db did not follow %s -> %s\n", old_rel, new_rel);
 		ok = false;
 	}
+	if (followed) followed(ctx, old_rel, new_rel, (const char *const *)old_ids, (const char *const *)new_ids, n_ids);
 	library_free_paths(old_ids, n_ids);
 	library_free_paths(new_ids, n_ids);
 	return ok;
@@ -266,7 +268,7 @@ static bool rename_checked(const char *old_abs, const char *new_abs) {
 }
 
 fm_result_t filemove_run(library_t *lib, userdata_t *ud, const char *old_abs, const char *new_abs,
-						 fm_renamed_fn renamed, void *ctx) {
+						 fm_renamed_fn renamed, fm_followed_fn followed, void *ctx) {
 	int64_t t0 = now_ms();
 	bool ok = true;
 	char **paths = NULL;
@@ -304,7 +306,7 @@ fm_result_t filemove_run(library_t *lib, userdata_t *ud, const char *old_abs, co
 		res = FM_RENAME_FAILED;
 	} else {
 		if (renamed) renamed(ctx, old_abs, new_abs);
-		if (lib && !follow_databases(lib, ud, old_abs, new_abs)) ok = false;
+		if (lib && !follow_databases(lib, ud, old_abs, new_abs, followed, ctx)) ok = false;
 		for (size_t i = 0; i < n_moved; i++)
 			if (!resave_moved(&moved[i], lib, old_abs, new_abs)) ok = false;
 		for (size_t i = 0; i < n_paths; i++)

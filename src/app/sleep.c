@@ -402,6 +402,17 @@ static sleep_kind_t end_kind(void) {
 	return book_chapter_count() ? SLEEP_END_OF_CHAPTER : SLEEP_END_OF_QUEUE;
 }
 
+/* The timer was set or put off: logged, shown, and it runs from here. */
+static void was_set(int choice) {
+	printf("sleep: %d\n", s.t.kind == SLEEP_OFF ? 0 : choice);
+	fflush(stdout);
+	s.shown_min = minutes_left();
+	timers_sync();
+	player_refresh();
+	ui_sleep_changed();
+	run(false); /* a fade due already starts now */
+}
+
 void sleep_choose(int choice) {
 	/* The end of what is queued, with ambient on and nothing playing, never comes: ambient would play all night behind
 	 * a timer shown as set. Refused, and any timer stays as it was. */
@@ -426,13 +437,17 @@ void sleep_choose(int choice) {
 	} else {
 		sleep_off(&s.t);
 	}
-	printf("sleep: %d\n", s.t.kind == SLEEP_OFF ? 0 : choice);
-	fflush(stdout);
-	s.shown_min = minutes_left();
-	timers_sync();
-	player_refresh();
-	ui_sleep_changed();
-	run(false); /* a fade due already starts now */
+	was_set(choice);
+}
+
+int sleep_step(void) {
+	int minutes = sleep_step_minutes(s.t.kind == SLEEP_MINUTES ? sleep_left_ms(&s.t, mono_ms()) : 0, minute_ms());
+	unfade();
+	s.fire_retry = false;
+	if (minutes) sleep_set_minutes(&s.t, minutes, mono_ms(), minute_ms());
+	else sleep_off(&s.t);
+	was_set(minutes);
+	return minutes;
 }
 
 void sleep_state(ui_sleep_t *out) {

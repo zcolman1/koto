@@ -47,5 +47,8 @@ bool sleep_on(void); /* a timer runs (Now Playing's moon) */
  * that end would never come. */
 void sleep_choose(int choice);
 void sleep_state(ui_sleep_t *out);
+/* A button's Sleep timer (keyact.c): sleep_step_minutes from what a minutes timer has left, in place of an end of a
+ * chapter or the queue. The minutes set, 0 for off. */
+int sleep_step(void);
 
 #endif

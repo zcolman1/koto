@@ -35,6 +35,10 @@ static size_t ticked(const ui_sleep_t *s, int end_kind) {
 	return N_SLEEPS - 2;
 }
 
+void sleepsheet_chosen(int minutes) {
+	last_choice = minutes;
+}
+
 void sleepsheet_open(bool dark) {
 	const ui_actions_t *a = ui_actions();
 	ui_sleep_t s = {0};

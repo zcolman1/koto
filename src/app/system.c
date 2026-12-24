@@ -21,6 +21,7 @@
 #include "src/app/alive.h"
 #include "src/app/btdac.h"
 #include "src/app/duties.h"
+#include "src/app/keybind.h"
 #include "src/app/lsend.h"
 #include "src/app/sysrules.h"
 #include "src/app/usbdac.h"
@@ -873,6 +874,25 @@ void system_set_panel_cal(bool on) {
 void system_set_keys_screen_off(bool on) {
 	prefs_set("power.keys_screen_off", on ? "1" : "0");
 	duties_power_changed();
+}
+
+/* v into the pref; an empty one only over something. */
+static void set_beside(const char *key, const char *v) {
+	if (v[0] || prefs_get(key, "")[0]) prefs_set(key, v);
+}
+
+void system_set_button(int slot, int action, const char *what, const char *name) {
+	const char *key = keybind_pref(slot);
+	char beside[KEYBIND_PREF_CAP];
+	if (!key) return;
+	if ((what && strpbrk(what, "\r\n")) || (name && strpbrk(name, "\r\n"))) { /* settings.ini cannot hold it */
+		ui_toast("%s", tr("Not available"));
+		return;
+	}
+	if (keybind_what_pref(slot, beside)) set_beside(beside, what ? what : "");
+	if (keybind_name_pref(slot, beside)) set_beside(beside, name ? name : "");
+	prefs_set(key, keybind_name((kb_action_t)action));
+	duties_buttons_changed();
 }
 
 void system_set_resume_on_replug(bool on) {

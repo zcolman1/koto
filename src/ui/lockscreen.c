@@ -852,6 +852,13 @@ void lockscreen_lock_now(void) {
 	if (ls.ready) show(true); /* lock.on is for screen off only */
 }
 
+void lockscreen_dismiss(void) {
+	if (!ls.up) return;
+	forget();
+	if (ls.touching) touch_drop_press(); /* a finger down was the lock's: not the page's under it */
+	hide();
+}
+
 int32_t lockscreen_opaque_bottom(void) {
 	return ls.up ? ls.y + H : -1;
 }

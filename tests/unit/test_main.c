@@ -71,6 +71,7 @@ void run_btpolicy_tests(void);
 void run_wpactrl_tests(void);
 void run_clicks_tests(void);
 void run_keyrepeat_tests(void);
+void run_keybind_tests(void);
 void run_device_tests(void);
 void run_clock_tests(void);
 void run_zones_tests(void);
@@ -190,6 +191,7 @@ static const struct {
 	{"wpactrl", run_wpactrl_tests},
 	{"clicks", run_clicks_tests},
 	{"keyrepeat", run_keyrepeat_tests},
+	{"keybind", run_keybind_tests},
 	{"device", run_device_tests},
 	{"clock", run_clock_tests},
 	{"zones", run_zones_tests},

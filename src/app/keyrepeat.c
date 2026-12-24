@@ -1,7 +1,8 @@
 #include "src/app/keyrepeat.h"
 
-void keyrepeat_press(keyrepeat_t *r, key_action_t a, uint64_t now) {
+void keyrepeat_press(keyrepeat_t *r, key_action_t key, key_action_t a, uint64_t now) {
 	if (a == KEY_ACT_VOL_UP || a == KEY_ACT_VOL_DOWN) {
+		r->key = key;
 		r->action = a;
 		r->next_at = now + KEYREPEAT_DELAY_MS;
 	} else {
@@ -9,12 +10,12 @@ void keyrepeat_press(keyrepeat_t *r, key_action_t a, uint64_t now) {
 	}
 }
 
-void keyrepeat_release(keyrepeat_t *r, key_action_t a) {
-	if (r->action == a) keyrepeat_stop(r);
+void keyrepeat_release(keyrepeat_t *r, key_action_t key) {
+	if (r->key == key) keyrepeat_stop(r);
 }
 
 void keyrepeat_stop(keyrepeat_t *r) {
-	r->action = KEY_ACT_NONE;
+	r->key = r->action = KEY_ACT_NONE;
 	r->next_at = 0;
 }
 

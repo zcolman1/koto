@@ -50,6 +50,12 @@ void origin_now(char *out, size_t cap) {
 		}
 }
 
+void origin_of(char *out, size_t cap, screen_id_t id, intptr_t arg, const char *state) {
+	out[0] = '\0';
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (names[i].id == id) snprintf(out, cap, "%s %ld %s", names[i].name, (long)arg, state);
+}
+
 bool origin_parse(const char *text, screen_id_t *id, intptr_t *arg, const char **state) {
 	const char *sp = strchr(text, ' ');
 	if (!sp) return false;

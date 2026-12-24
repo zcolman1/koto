@@ -80,6 +80,9 @@ sleep_action_t sleep_queue_tick(sleeptimer_t *t, uint64_t now_ms, const sleep_qu
 bool sleep_extend(sleeptimer_t *t, uint64_t now_ms);
 
 void sleep_chapter_moved(sleeptimer_t *t, size_t new_chapter); /* END_OF_CHAPTER re-arms to it */
+/* A button's step: the minutes to set with left_ms to go (0: off): 15 more, to 60 at the most; 0, off, from 60. A part
+ * of a minute counts as one, so that steps in a row are 15, 30, 45, 60, off. */
+int sleep_step_minutes(uint64_t left_ms, uint64_t minute_ms);
 uint64_t sleep_left_ms(const sleeptimer_t *t, uint64_t now_ms); /* MINUTES only; 0 otherwise */
 
 #endif

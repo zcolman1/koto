@@ -15,6 +15,7 @@
 #include "src/ui/nav.h"
 #include "src/ui/scr_pladd.h"
 #include "src/ui/theme.h"
+#include "src/ui/things.h"
 #include "src/ui/ui.h"
 
 /* In the root's coordinates (it starts under the status bar): the bar, the field, the rule line, the message line;
@@ -139,8 +140,10 @@ static void on_action(void *ud) {
 		if (err != PL_OK) return toast_err(err, name, tr("Could not rename the playlist"));
 		library_playlist_renamed(lib, s.id, path);
 		char old_rel[PATH_MAX_LEN], new_rel[PATH_MAX_LEN]; /* Recently played keeps its place */
-		if (library_rel(lib, s.file, old_rel, sizeof old_rel) && library_rel(lib, path, new_rel, sizeof new_rel))
+		if (library_rel(lib, s.file, old_rel, sizeof old_rel) && library_rel(lib, path, new_rel, sizeof new_rel)) {
 			userdata_playlist_moved(ui_userdata(), old_rel, new_rel);
+			things_moved(old_rel, new_rel, NULL, NULL, 0); /* and a button set to it */
+		}
 		nav_back();
 		return;
 	}

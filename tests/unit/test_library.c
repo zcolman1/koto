@@ -4620,6 +4620,13 @@ static void test_album_by_identity(void) {
 	CHECK(a.id == id && strcmp(a.title, "Suites") == 0 && strcmp(a.artist, "Bach") == 0);
 	CHECK(strcmp(a.cover, "0123456789abcdef") == 0 && a.color == 0x123456);
 	CHECK(!library_album_by_identity(l, "no such album", &a));
+	lib_artist_t ar;
+	CHECK(library_artist_by_name(l, "Bach", &ar) && strcmp(ar.name, "Bach") == 0 && ar.tracks == 1 && ar.albums == 1);
+	CHECK(!library_artist_by_name(l, "bach", &ar) && !library_artist_by_name(l, "", &ar));
+	lib_playlist_t pl;
+	CHECK(library_writer_begin(w) && library_writer_put_playlist(w, "Playlists/Gym.m3u8", 1, 1, 1) && library_writer_commit(w));
+	CHECK(library_playlist_by_path(l, "Playlists/Gym.m3u8", &pl) && strcmp(pl.name, "Gym") == 0);
+	CHECK(!library_playlist_by_path(l, "Gym.m3u8", &pl));
 	library_writer_close(w);
 	library_close(l);
 	env_free(&e);

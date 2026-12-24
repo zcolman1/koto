@@ -22,6 +22,7 @@
 #include "src/ui/nplogic.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/pickers.h"
+#include "src/ui/scr_buttons.h"
 #include "src/ui/scr_filepick.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
@@ -63,7 +64,7 @@ typedef enum {
 	ROW_ACCENT, ROW_NIGHT, ROW_COLOUR, ROW_PANEL_CAL, ROW_RED, ROW_GREEN, ROW_BLUE,
 	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES, ROW_PLAYLISTS,
 	/* Controls */
-	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK,
+	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK, ROW_BUTTONS, ROW_REMOTE,
 	/* Power */
 	ROW_TIMEOUT, ROW_STANDBY, ROW_STANDBY_AFTER, ROW_CHARGE_LIMIT, ROW_LIGHTS,
 	/* Library */
@@ -691,6 +692,12 @@ static void on_row(lv_event_t *e) {
 	case ROW_TILES:
 		nav_go(SCR_CPTILES, 0);
 		break;
+	case ROW_BUTTONS:
+		nav_go(SCR_BUTTONS, 0);
+		break;
+	case ROW_REMOTE:
+		buttons_remote_open();
+		break;
 	case ROW_LOCK:
 		nav_go(SCR_LOCKSET, 0);
 		break;
@@ -1153,7 +1160,9 @@ void settings_create(void) {
 	make_row(g, ROW_LISTS, tr("Lists and gestures"), false, false, true, true);
 	gap(col);
 	g = group(col, tr("Buttons"));
-	make_row(g, ROW_KEYS_DARK, tr("Side keys"), true, false, false, true);
+	make_row(g, ROW_KEYS_DARK, tr("Side keys"), true, false, false, false);
+	make_row(g, ROW_BUTTONS, tr("Button actions"), false, true, true, false);
+	make_row(g, ROW_REMOTE, tr("Headphone remote"), false, true, true, true);
 	nav_register(SCR_SET_CONTROLS, &s.scr[PG_CONTROLS]);
 
 	/* Power */

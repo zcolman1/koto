@@ -31,6 +31,13 @@ void player_time_refresh(void); /* the status bar's time text, from the clock an
  * on, the volume goes to it (btdac_volume_key) and the others to the sender (btdac_control). */
 void player_key(key_action_t a);
 
+/* For the buttons' other actions (keyact.c). */
+/* Moves delta_ms within what plays: a book's across its chapters and files (book_skip), a track's from its start at the
+ * least; past its end, the next track. Nothing with nothing loaded, for a station, or before a streamed track is heard. */
+void player_skip_by(int delta_ms);
+bool player_shuffle(void); /* the queue is shuffled */
+int player_repeat(void);   /* the person's choice, a repeat_t */
+
 /* For the device duties (duties.c). */
 /* Before a suspend: drains what the engine has sent, posts CMD_RELEASE, then
  * drains its events (polling its fd) until the EV_STATE that answers it (the

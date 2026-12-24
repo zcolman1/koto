@@ -132,3 +132,9 @@ uint64_t sleep_left_ms(const sleeptimer_t *t, uint64_t now_ms) {
 	if (t->kind != SLEEP_MINUTES || t->end_ms <= now_ms) return 0;
 	return t->end_ms - now_ms;
 }
+
+int sleep_step_minutes(uint64_t left_ms, uint64_t minute_ms) {
+	uint64_t left = (left_ms + minute_ms - 1) / minute_ms;
+	if (left >= 60) return 0;
+	return left > 45 ? 60 : (int)left + 15;
+}

@@ -11,6 +11,10 @@ typedef enum { FM_OK, FM_RENAME_FAILED, FM_FOLLOW_PARTIAL } fm_result_t;
 /* Called right after the rename succeeds, before the follow below: what plays (the queue, the engine) follows first,
  * so a track change during the follow never opens a stale path. */
 typedef void (*fm_renamed_fn)(void *ctx, const char *old_abs, const char *new_abs);
+/* Called after the databases have followed, with the paths under the root and the n album identities that changed, old
+ * and new in step: for what else is kept by either. */
+typedef void (*fm_followed_fn)(void *ctx, const char *old_rel, const char *new_rel, const char *const *old_ids,
+							   const char *const *new_ids, size_t n);
 
 /* Renames old_abs to new_abs (both absolute under lib's root; the caller has checked them, an existing new_abs among
  * them: rename(2) would replace it, unless it is old_abs's own file under another case). Two names of one file (a
@@ -23,12 +27,13 @@ typedef void (*fm_renamed_fn)(void *ctx, const char *old_abs, const char *new_ab
  *   otherwise lose them);
  * - library_paths_moved, then userdata_paths_moved with the album identities it changed (user.db follows even when
  *   the library could not: the next scan then finds the files where user.db has them);
+ * - followed (may be NULL) is called, unless lib is NULL;
  * - every other library playlist with an entry at or under old_abs is saved with those entries repathed.
  * Truncated and unreadable playlists are skipped (logged). FM_RENAME_FAILED (errno logged) changes nothing;
  * FM_FOLLOW_PARTIAL when the rename was made but a database or a playlist could not follow (logged: the next scan
  * repairs what it can). lib and ud may be NULL (nothing of theirs follows). The whole follow's time is logged. */
 fm_result_t filemove_run(library_t *lib, userdata_t *ud, const char *old_abs, const char *new_abs,
-						 fm_renamed_fn renamed, void *ctx);
+						 fm_renamed_fn renamed, fm_followed_fn followed, void *ctx);
 
 /* old_abs renamed to new_abs in two steps through a temporary name in new_abs's folder, ".<name>.koto-renaming"
  * (".koto-renaming" when that would pass 255 bytes): a rename between two spellings of one name, which the card

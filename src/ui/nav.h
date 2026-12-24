@@ -11,7 +11,7 @@
 #include "src/ui/heromorph.h"
 #include "src/ui/style.h"
 
-typedef enum { SCR_HOME, SCR_LIBRARY, SCR_ALBUMS, SCR_ALBUM, SCR_ARTISTS, SCR_ARTIST, SCR_TRACKS, SCR_GENRES, SCR_BOOKS, SCR_FOLDERS, SCR_FOLDERS2, SCR_PLAYLISTS, SCR_PLAYLIST, SCR_SEARCH, SCR_SETUP, SCR_LOADING, SCR_SETTINGS, SCR_SET_DISPLAY, SCR_SET_CONTROLS, SCR_SET_POWER, SCR_SET_LIBRARY, SCR_SET_SYSTEM, SCR_DATETIME, SCR_BLUETOOTH, SCR_BT_PAIR, SCR_LASTFM, SCR_LASTFM_SIGNIN, SCR_DAC, SCR_DAC_USB, SCR_DAC_BT, SCR_WIFI, SCR_WIFI_JOIN, SCR_STREAMING, SCR_SPOTIFY, SCR_TIDAL, SCR_SP_PLAYLISTS, SCR_SP_ALBUMS, SCR_SP_LIST, SCR_LISTS, SCR_ZONES, SCR_SOUND, SCR_EQ, SCR_EQ_EDIT, SCR_FILEPICK, SCR_FILEPICK2, SCR_ACCENT_ON, SCR_LOCALSEND, SCR_LOCKSET, SCR_NIGHT, SCR_CPTILES, SCR_PLAYLIST_ADD, SCR_PLAYLIST_NAME, SCR_HISTORY_LIST, SCR_FINISHED, SCR_PODCASTS, SCR_SHOW, SCR_POD_SEARCH, SCR_RADIO, SCR_RADIO_SEARCH, SCR_MORE, SCR_AMBIENT, SCR_NPSET, SCR_NPPROF_NAME, SCR_RECAP, SCR_ZONE_CITIES, SCR_DATETIME_SET, SCR_BOOK_AUTHOR, SCR_BOOK_SERIES, SCR_PAGESET, SCR_FILES, SCR_FILES2, SCR_FILE_NAME, SCR_BT_DEVICE, SCR_BT_RENAME, SCR_BT_SENDERS, SCR_LISTENING_STATS, SCR_COLOUR, SCR_SP_LIST2, SCR_COUNT } screen_id_t;
+typedef enum { SCR_HOME, SCR_LIBRARY, SCR_ALBUMS, SCR_ALBUM, SCR_ARTISTS, SCR_ARTIST, SCR_TRACKS, SCR_GENRES, SCR_BOOKS, SCR_FOLDERS, SCR_FOLDERS2, SCR_PLAYLISTS, SCR_PLAYLIST, SCR_SEARCH, SCR_SETUP, SCR_LOADING, SCR_SETTINGS, SCR_SET_DISPLAY, SCR_SET_CONTROLS, SCR_SET_POWER, SCR_SET_LIBRARY, SCR_SET_SYSTEM, SCR_DATETIME, SCR_BLUETOOTH, SCR_BT_PAIR, SCR_LASTFM, SCR_LASTFM_SIGNIN, SCR_DAC, SCR_DAC_USB, SCR_DAC_BT, SCR_WIFI, SCR_WIFI_JOIN, SCR_STREAMING, SCR_SPOTIFY, SCR_TIDAL, SCR_SP_PLAYLISTS, SCR_SP_ALBUMS, SCR_SP_LIST, SCR_LISTS, SCR_ZONES, SCR_SOUND, SCR_EQ, SCR_EQ_EDIT, SCR_FILEPICK, SCR_FILEPICK2, SCR_ACCENT_ON, SCR_LOCALSEND, SCR_LOCKSET, SCR_NIGHT, SCR_CPTILES, SCR_PLAYLIST_ADD, SCR_PLAYLIST_NAME, SCR_HISTORY_LIST, SCR_FINISHED, SCR_PODCASTS, SCR_SHOW, SCR_POD_SEARCH, SCR_RADIO, SCR_RADIO_SEARCH, SCR_MORE, SCR_AMBIENT, SCR_NPSET, SCR_NPPROF_NAME, SCR_RECAP, SCR_ZONE_CITIES, SCR_DATETIME_SET, SCR_BOOK_AUTHOR, SCR_BOOK_SERIES, SCR_PAGESET, SCR_FILES, SCR_FILES2, SCR_FILE_NAME, SCR_BT_DEVICE, SCR_BT_RENAME, SCR_BT_SENDERS, SCR_LISTENING_STATS, SCR_COLOUR, SCR_SP_LIST2, SCR_BUTTONS, SCR_BUTTON_PICK, SCR_BUTTON_GROUP, SCR_BUTTON_THING, SCR_COUNT } screen_id_t;
 
 typedef struct {
 	lv_obj_t *root; /* from nav_make_root; hidden until shown */
@@ -39,6 +39,7 @@ typedef struct {
 	bool backdrop;
 	bool no_swipe_back; /* swipe right does nothing while this page is on top (Setup, Loading) */
 	bool fullscreen;    /* root covers y 0..799 with the status bar hidden */
+	bool bar_low;       /* its header is at the bottom, in the mini player's place (which is hidden), its content above it */
 	/* Optional shared-element cover hero morph: hero_begin fills out and hides the screen's own cover widget while
 	 * the floating cover flies (returns false to fall back to the normal slide); hero_end restores it. */
 	bool (*hero_begin)(hero_target_t *out);
@@ -98,6 +99,8 @@ void nav_go_state(screen_id_t id, intptr_t arg, const char *state);
  * Forward to step through. */
 void nav_jump_state(screen_id_t id, intptr_t arg, const char *state);
 void nav_back(void);
+/* nav_back_past for a run of three screens. */
+void nav_back_past3(screen_id_t a, screen_id_t b, screen_id_t c);
 /* Pops every entry on top whose screen is a or b (one transition): back to the page below a run of
  * levels that alternate between two roots. Stays at Home. */
 void nav_back_past(screen_id_t a, screen_id_t b);
@@ -116,6 +119,9 @@ void nav_set_touch_override(bool (*fn)(bool pressed, int32_t x, int32_t y, uint3
  * release at the last point, so none is left half done (a page half slid, the panel swallowing the next touch).
  * A page drag goes back. Nothing while no finger is down. */
 void nav_cancel_touch(void);
+/* A key is about to open something over or in place of the page: a finger down is let go of (as nav_cancel_touch, and
+ * nothing hears the rest of its touch), and a page still moving after a swipe or a tap arrives. */
+void nav_let_go(void);
 /* The screen on top, for the pass-through notifications. */
 const nav_screen_t *nav_current(void);
 /* Its id; SCR_COUNT before nav_init. */

@@ -294,6 +294,8 @@ enum {
 	Q_HIST_PLAYS_MANY,
 	Q_ALBUM_IDENTITY,
 	Q_ALBUM_BY_IDENTITY,
+	Q_ARTIST_BY_NAME,
+	Q_PLAYLIST_BY_PATH,
 	Q_PLAYLIST_FIND,
 	Q_PLAYLIST_COUNT,
 	Q_PLAYLISTS,
@@ -534,6 +536,8 @@ static const char *const ui_sql[Q_COUNT] = {
 						  " WHERE t2.album_id = t.album_id AND t2.is_book = 0 AND p2.last >= ?1) LIMIT 1",
 	[Q_HIST_PLAYS_MANY] = "SELECT 1 FROM user.plays LIMIT 1 OFFSET 64",
 	[Q_ALBUM_IDENTITY] = "SELECT identity FROM albums WHERE id = ?1",
+	[Q_ARTIST_BY_NAME] = ARTIST_COLS " WHERE ar.name = ?1 AND " ARTIST_HAS_MUSIC,
+	[Q_PLAYLIST_BY_PATH] = "SELECT id, path, name, covers FROM playlists WHERE path = ?1",
 	[Q_ALBUM_BY_IDENTITY] = ALBUM_COLS " WHERE identity = ?1 AND tracks > 0",
 	[Q_PLAYLIST_FIND] = "SELECT id FROM playlists WHERE lower(name) = lower(?1) ORDER BY id LIMIT 1",
 	[Q_PLAYLIST_COUNT] = "SELECT count(*) FROM playlists",
@@ -2114,6 +2118,18 @@ size_t library_artists(library_t *l, const lib_artist_query_t *q, size_t offset,
 	return n;
 }
 
+bool library_artist_by_name(library_t *l, const char *name, lib_artist_t *out) {
+	sqlite3_stmt *s = name && out ? query(l, Q_ARTIST_BY_NAME) : NULL;
+	if (!s)
+		return false;
+	sqlite3_bind_text(s, 1, name, -1, SQLITE_STATIC);
+	bool found = sqlite3_step(s) == SQLITE_ROW;
+	if (found)
+		read_artist(s, out);
+	done(s);
+	return found;
+}
+
 /* The list query (or with count, the count query) of a scope that has a static one. */
 static int track_query(const lib_track_query_t *q, bool count) {
 	lib_track_scope_t scope = q ? q->scope : LIB_TRACKS_ALL;
@@ -2804,6 +2820,18 @@ bool library_playlist(library_t *l, int64_t id, lib_playlist_t *out) {
 	if (!s || !out)
 		return false;
 	sqlite3_bind_int64(s, 1, id);
+	bool found = sqlite3_step(s) == SQLITE_ROW;
+	if (found)
+		read_playlist(l, s, out);
+	done(s);
+	return found;
+}
+
+bool library_playlist_by_path(library_t *l, const char *rel, lib_playlist_t *out) {
+	sqlite3_stmt *s = rel && out ? query(l, Q_PLAYLIST_BY_PATH) : NULL;
+	if (!s)
+		return false;
+	sqlite3_bind_text(s, 1, rel, -1, SQLITE_STATIC);
 	bool found = sqlite3_step(s) == SQLITE_ROW;
 	if (found)
 		read_playlist(l, s, out);

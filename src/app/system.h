@@ -29,6 +29,8 @@ void system_set_screen_timeout(int seconds);
 void system_set_standby(bool on, int after_s);
 /* Saves power.keys_screen_off and applies it now. */
 void system_set_keys_screen_off(bool on);
+/* Saves what a button does (a keybind.h slot, a kb_action_t) and applies it now. */
+void system_set_button(int slot, int action, const char *what, const char *name);
 /* Saves audio.resume_on_replug and applies it now. */
 void system_set_resume_on_replug(bool on);
 /* Applies display.panel_cal (the panel's colour calibration, on unless "0") and display.panel_rgb at start. */

@@ -94,14 +94,16 @@ static void on_heart(lv_event_t *e) {
 	playlist_favourites_prepare();
 }
 
-enum { SH_FAV_ALBUMS, SH_FAV_TRACKS, SH_ALBUMS, SH_TRACKS };
+enum { SH_FAV_ALBUMS = LIBRARY_SHUFFLE_FAV_ALBUMS, SH_FAV_TRACKS = LIBRARY_SHUFFLE_FAV_TRACKS,
+	SH_ALBUMS = LIBRARY_SHUFFLE_ALBUMS, SH_TRACKS = LIBRARY_SHUFFLE_TRACKS };
 
 /* The query's albums played in a random order, each one's tracks together and in track order, with the engine's
  * shuffle off: as many of them, at random, as LIB_QUEUE_PLAY_MAX tracks need. */
-static void shuffle_albums(bool favourites) {
+static bool shuffle_albums(bool favourites, bool open) {
 	library_t *lib = ui_library();
 	const ui_actions_t *act = ui_actions();
-	if (!lib || !act) return;
+	if (!lib || !act) return false;
+	bool played = false;
 	lib_album_query_t q = {.favourites = favourites};
 	size_t na = library_album_count(lib, &q);
 	lib_album_t *albums = na ? malloc(na * sizeof *albums) : NULL;
@@ -131,7 +133,8 @@ static void shuffle_albums(bool favourites) {
 		if (play) {
 			for (size_t i = 0; i < total; i++) play[i] = flat[order[i]];
 			act->play(play, total, 0, 0, favourites ? tr("Favourite albums") : tr("Albums"), "");
-			nowplaying_open_soon();
+			if (open) nowplaying_open_soon();
+			played = true;
 			free(play);
 		}
 	}
@@ -142,27 +145,30 @@ static void shuffle_albums(bool favourites) {
 	free(albums);
 	free(order);
 	free(flat);
+	return played;
 }
 
-static void shuffle_tracks(bool favourites) {
+static bool shuffle_tracks(bool favourites, bool open) {
 	library_t *lib = ui_library();
-	if (!lib) return;
+	if (!lib) return false;
 	lib_track_query_t q = {.scope = LIB_TRACKS_ALL, .favourites = favourites};
 	size_t n = library_track_count(lib, &q);
-	if (!n) return;
+	if (!n) return false;
 	rows_play(&q, (size_t)rand() % n, 1, favourites ? tr("Favourite tracks") : tr("Tracks"));
-	nowplaying_open_soon();
+	if (open) nowplaying_open_soon();
+	return true;
+}
+
+bool library_page_shuffle(library_shuffle_t kind, bool open) {
+	if (!ui_library()) return false;
+	bool fav = kind == LIBRARY_SHUFFLE_FAV_ALBUMS || kind == LIBRARY_SHUFFLE_FAV_TRACKS;
+	bool albums = kind == LIBRARY_SHUFFLE_FAV_ALBUMS || kind == LIBRARY_SHUFFLE_ALBUMS;
+	return albums ? shuffle_albums(fav, open) : shuffle_tracks(fav, open);
 }
 
 static void on_shuffle_sheet(void *ud, int choice) {
 	(void)ud;
-	switch (choice) {
-	case SH_FAV_ALBUMS: if (fav_albums()) shuffle_albums(true); break;
-	case SH_FAV_TRACKS: if (fav_tracks()) shuffle_tracks(true); break;
-	case SH_ALBUMS: shuffle_albums(false); break;
-	case SH_TRACKS: shuffle_tracks(false); break;
-	default: break;
-	}
+	if (choice >= 0) library_page_shuffle((library_shuffle_t)choice, true);
 }
 
 static void on_shuffle(lv_event_t *e) {

@@ -116,20 +116,20 @@ static void test_standby_power_hold(void) {
 	CHECK(ev(&s, SB_EV_POWER_DOWN, 1000, 0) == 0);
 	CHECK(standby_deadline(&s) == 2000);
 	CHECK(tick(&s, 1999) == 0);
-	CHECK(tick(&s, 2000) == SB_DO_POWER_SHEET);
+	CHECK(tick(&s, 2000) == SB_DO_POWER_HOLD);
 	CHECK(standby_screen_on(&s));
 	CHECK(standby_deadline(&s) != 2000);
 	CHECK(ev(&s, SB_EV_POWER_UP, 3000, 0) == 0);
 	CHECK(standby_screen_on(&s));
 
-	/* With the screen off the hold wakes it too. */
+	/* With the screen off it stays off: that is for what the hold does to say. */
 	CHECK(tap(&s, 7000) == SB_DO_SCREEN_OFF);
 	CHECK(ev(&s, SB_EV_POWER_DOWN, 8000, 0) == 0);
 	CHECK(standby_deadline(&s) == 9000);
-	CHECK(tick(&s, 9000) == (SB_DO_POWER_SHEET | SB_DO_SCREEN_ON));
-	CHECK(standby_screen_on(&s));
+	CHECK(tick(&s, 9000) == SB_DO_POWER_HOLD);
+	CHECK(!standby_screen_on(&s));
 	CHECK(ev(&s, SB_EV_POWER_UP, 9500, 0) == 0);
-	CHECK(standby_screen_on(&s));
+	CHECK(!standby_screen_on(&s));
 }
 
 /* A release at or past 1 s whose tick has not come yet is still a hold. */
@@ -138,7 +138,7 @@ static void test_standby_power_hold_late_release(void) {
 	standby_t s;
 	standby_init(&s, &c, 0);
 	CHECK(ev(&s, SB_EV_POWER_DOWN, 1000, 0) == 0);
-	CHECK(ev(&s, SB_EV_POWER_UP, 2000, 0) == SB_DO_POWER_SHEET);
+	CHECK(ev(&s, SB_EV_POWER_UP, 2000, 0) == SB_DO_POWER_HOLD);
 	CHECK(standby_screen_on(&s));
 	CHECK(tick(&s, 2000) == 0);
 }

@@ -13,7 +13,7 @@
  * returned, and sends SB_EV_TICK at standby_deadline(). */
 
 #define SB_STANDBY_MIN_MS 15000u   /* standby_after is raised to this */
-#define SB_HOLD_MS 1000u           /* a power press held this long opens the sheet */
+#define SB_HOLD_MS 1000u           /* a power press held this long is a hold */
 #define SB_INSTANT_WAKE_MS 2000u   /* a wake sooner than this is instant */
 #define SB_INSTANT_WAKES_MAX 3     /* this many in a row block standby until the screen is on */
 #define SB_REMOTE_QUIET_MS 1500u   /* the remote is ignored this long after a wake */
@@ -72,7 +72,7 @@ enum {
 	SB_DO_SUSPEND = 4,
 	SB_DO_PAUSE = 8,
 	SB_DO_RESUME = 16,
-	SB_DO_POWER_SHEET = 32,
+	SB_DO_POWER_HOLD = 32, /* the power key is held: what it is set to (keybind.h); the screen stays as it is */
 	SB_DO_POWER_OFF = 64,
 	SB_DO_LOW_TOAST = 128
 };
@@ -90,7 +90,7 @@ typedef struct standby {
 	/* The power key. */
 	bool power_down;       /* pressed and not yet released (and not swallowed) */
 	uint64_t power_down_at;
-	bool hold_fired;       /* the 1 s hold opened the sheet: its release does nothing */
+	bool hold_fired;       /* the 1 s hold was told: its release does nothing */
 	bool swallowing;       /* the press that woke the device: its release does nothing */
 	bool woke;             /* a wake from suspend at woke_at whose press may still come */
 	uint64_t woke_at;

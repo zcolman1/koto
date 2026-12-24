@@ -45,6 +45,19 @@ static void test_sleep_minutes(void) {
 	CHECK(sleep_tick(&t, 400000, 0, 0) == SLEEP_NONE);
 }
 
+/* A button's presses: 15, 30, 45, 60, off, whatever part of a minute has gone between them. */
+static void test_sleep_step(void) {
+	CHECK(sleep_step_minutes(0, 60000) == 15);
+	CHECK(sleep_step_minutes(15 * 60000, 60000) == 30);
+	CHECK(sleep_step_minutes(29 * 60000 + 1, 60000) == 45);
+	CHECK(sleep_step_minutes(45 * 60000, 60000) == 60);
+	CHECK(sleep_step_minutes(60 * 60000, 60000) == 0);
+	CHECK(sleep_step_minutes(59 * 60000 + 1, 60000) == 0); /* the 60 just set */
+	CHECK(sleep_step_minutes(59 * 60000, 60000) == 60);    /* a minute on, it is filled up again */
+	CHECK(sleep_step_minutes(7 * 60000, 60000) == 22);
+	CHECK(sleep_step_minutes(1, 60000) == 16); /* its last minute: once, not the key's 15 as well */
+}
+
 static void test_sleep_extend(void) {
 	sleeptimer_t t = {0};
 	sleep_set_minutes(&t, 15, 0, 1000);
@@ -594,6 +607,7 @@ void run_book_tests(void) {
 
 void run_sleeptimer_tests(void) {
 	RUN(test_sleep_minutes);
+	RUN(test_sleep_step);
 	RUN(test_sleep_extend);
 	RUN(test_sleep_chapter);
 	RUN(test_sleep_queue_repeat_off);

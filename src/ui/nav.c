@@ -71,6 +71,7 @@ static struct {
 	lv_obj_t *scrolled; /* a tracked list that has just scrolled */
 	bool touch_down;
 	int32_t touch_x, touch_y; /* the last reading's point: nav_cancel_touch's release is there */
+	bool swallow; /* the finger down was let go of by nav_let_go: its readings are nobody's, to its release */
 	bool own_touch; /* the press that began this touch belongs to a control of the page (owns_touch) */
 	int shown; /* the screen show_top showed last, -1 before the first */
 	bool (*override)(bool pressed, int32_t x, int32_t y, uint32_t now);
@@ -190,6 +191,12 @@ static void bars_follow(const nav_screen_t *s) {
 	minibar_set_page_bg(page_bg);
 }
 
+/* No mini player while either page in view is bar_low (b may be NULL). It must not come up under a finger that is
+ * swiping: it would take the touch as its own, and the swipe would never hear its end. */
+static void mini_follow(const nav_screen_t *a, const nav_screen_t *b) {
+	minibar_set_page_hidden((a && a->bar_low) || (b && b->bar_low));
+}
+
 /* Makes the stack's top the screen in view, bound to its entry. direction 0 shows it at once; a slide's leaves the
  * page it left up and moving until the slide's end (slide_finish), when that page's hide runs. */
 static void show_top(int direction) {
@@ -222,6 +229,7 @@ static void show_top(int direction) {
 	/* Every committed swipe and settle ends here (through nav_back / nav_forward). */
 	bool already_prepared = !slide && prepared && prepared == s;
 	if (!already_prepared) bars_follow(s);
+	mini_follow(s, slide ? left : NULL);
 	if (!s) return;
 	bool hero_open = slide && nav.hero_morph && direction == SLIDE_FORWARD && top->has_hero && top->scroll_y == 0 && s->hero_begin && s->hero_end;
 	bool hero_close = slide && nav.hero_morph && direction == SLIDE_BACK && back_hero && left->hero_begin && left->hero_end;
@@ -324,6 +332,10 @@ void nav_back(void) {
 }
 
 void nav_back_past(screen_id_t a, screen_id_t b) {
+	nav_back_past3(a, b, b);
+}
+
+void nav_back_past3(screen_id_t a, screen_id_t b, screen_id_t c) {
 	nav.pend_hero = false;
 	if (close_sheet()) return;
 	if (!nav.inited) return;
@@ -333,7 +345,7 @@ void nav_back_past(screen_id_t a, screen_id_t b) {
 	do {
 		navstack_back(&nav.stack);
 		screen_id_t id = navstack_top(&nav.stack)->screen;
-		if (id != a && id != b) break;
+		if (id != a && id != b && id != c) break;
 	} while (nav.stack.depth > 1);
 	show_top(SLIDE_BACK);
 }
@@ -855,6 +867,7 @@ static void slide_finish(void) {
 	nav.cur = nav.prev = NULL;
 	nav.sliding = false;
 	nav.slide_left = NULL;
+	mini_follow(screen_of(top->screen), NULL);
 	if (hid && hid != kept && lv_obj_has_flag(hid, LV_OBJ_FLAG_HIDDEN)) rows_art_release_under(hid);
 	if (left && left->hide) {
 		left->hide();
@@ -893,6 +906,7 @@ static void drag_stop(void) {
 	if (!nav.commit) {
 		const nav_screen_t *stayed = nav_current();
 		bars_follow(stayed); /* a cancelled swipe: the bars go back to the page that stayed */
+		mini_follow(stayed, NULL);
 		if (stayed && stayed->swipe_cancelled) stayed->swipe_cancelled();
 	}
 	nav.cur = nav.prev = NULL;
@@ -919,6 +933,7 @@ static void settle_finish(void) {
 		if (direction > 0) nav_back();
 		else nav_forward();
 		nav.jump_next = false;
+		mini_follow(nav_current(), NULL); /* the page may have stayed: what opened meanwhile closed instead */
 	}
 	nav.prepared = NULL;
 }
@@ -961,6 +976,7 @@ static void drag_begin(int32_t dx, int32_t dy) {
 	/* The bars take the destination's page from the first pixel, and go back if it is cancelled. The same root (album
 	 * B over album A) moves nothing while dragged: its bars stay until the commit binds it again. */
 	if (!nav.same_root) bars_follow(dest);
+	mini_follow(cur, dest);
 	if (nav.prev) {
 		prepare(entry); /* bind once, before moving either page */
 		rows_art_load_under(dest->root);
@@ -1021,6 +1037,7 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 	(void)ud;
 	nav.touch_x = x;
 	nav.touch_y = y;
+	if (!pressed) nav.swallow = false;
 	if (powerpage_touch(pressed, x, y, now)) { /* the power page is over everything, the lock and the volume pop-up included */
 		nav.touch_down = pressed;
 		return;
@@ -1033,6 +1050,7 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 		nav.touch_down = pressed;
 		return;
 	}
+	if (nav.swallow) return;
 	if (recapview_touch(pressed, x, y, now)) { /* then the recap's stories: nothing under them moves, no panel pull */
 		nav.touch_down = pressed;
 		return;
@@ -1078,6 +1096,7 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 		if (vlist_fastscroll_at(x, y)) nav.swipe.zone_right = 0;
 		/* Hidden mini players leave the bottom band available to page gestures. */
 		nav.swipe.zone_bottom = minibar_shown() ? KIT_MINI_Y : SCREEN_H;
+		nav.swipe.zone_top = s && s->bar_low ? KIT_STATUS_H : KIT_STATUS_H + KIT_TOPBAR_H;
 		nav.own_touch = s && s->owns_touch && s->owns_touch(x, y);
 	}
 	nav.touch_down = pressed;
@@ -1149,6 +1168,16 @@ void nav_cancel_touch(void) {
 		nav.commit = false;
 		drag_stop();
 	}
+}
+
+void nav_let_go(void) {
+	if (nav.touch_down) {
+		nav_cancel_touch();
+		touch_drop_press();
+		touch_set_gesture_active(false);
+		nav.swallow = true;
+	}
+	if (nav.cur) settle_finish();
 }
 
 /* A fresh recognizer for the content area, with the person's two switches applied. */
