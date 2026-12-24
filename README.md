@@ -100,8 +100,10 @@ the fallback.
 - **Card not read / missing tracks:** Make sure the card is FAT32 or exFAT and files have standard
   extensions. Audiobooks appear under **Audiobooks**; `Podcasts` and `Ambient` aren't indexed as
   music. Run **Settings > Library > Rescan library** after adding files.
-- **Spotify won't play:** Requires Wi-Fi and a paid Spotify Premium account (free trials don't work).
+- **Spotify won't play:** Requires Wi-Fi and a paid Spotify Premium account (free trials may not work).
   Sign in by choosing **HiBy R1** in the Spotify app's Devices menu on your phone.
+  That only signs you in: choose the music on the R1, not on the phone. Spotify also blocks some
+  accounts, mostly newer ones, even with Premium: see [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
 - **ADB & logs:** ADB is off by default. To pull logs, switch on **Settings > System > ADB**, run
   `adb pull /data/koto/koto.log`, then switch it off again: while it's on, anyone with a USB cable has
   full access to the R1, including `/data/koto`.

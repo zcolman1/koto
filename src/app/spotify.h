@@ -76,7 +76,9 @@ void spotify_wifi_changed(bool connected);
 void spotify_clock_changed(void);
 bool spotify_ensure(const char *path);  /* path's helper runs (spawned now if needed, HELLO sent); false: no Wi-Fi connection */
 bool spotify_meta(const char *path, lib_track_t *out); /* a queued or listed track's metadata; format: the badge */
-void spotify_track_started(const char *path); /* EV_TRACK of a Spotify track: PREPARE the next in play order */
+/* EV_TRACK of a Spotify track: PREPARE the next in play order. opened: its source was; false when it was lost as it
+ * opened, which says nothing of whether the account can play. */
+void spotify_track_started(const char *path, bool opened);
 void spotify_prepare_next(void);        /* PREPARE the next again (the order became known, or the quality changed) */
 
 /* The player's calls. */
@@ -84,7 +86,8 @@ void spotify_prepare_next(void);        /* PREPARE the next again (the order bec
 void spotify_restore_begin(const char *path);
 typedef enum { SP_ERR_DEFAULT, SP_ERR_HANDLED, SP_ERR_STOP } sp_err_t;
 /* An EV_ERROR message (path the track's, NULL if none): SP_ERR_DEFAULT is not Spotify's, SP_ERR_HANDLED has
- * its toast, SP_ERR_STOP also asks the player to stop (three refusals in a row). */
+ * its toast, SP_ERR_STOP also asks the player to stop (three refusals in a row; on an account that has never played,
+ * its first song refused as blocked, or three unplayable). */
 sp_err_t spotify_engine_error(const char *path, const char *message);
 /* "Spotify <kbps>", "TIDAL <kbps>" or "TIDAL FLAC" for the badge; false when path is neither's track. */
 bool spotify_badge(const char *path, char *out, size_t cap);

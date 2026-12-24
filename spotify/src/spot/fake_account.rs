@@ -1,4 +1,4 @@
-//! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, list-fail, list-ok,
+//! `--fake` account: the script lines for the account side (signed-out, phone-signin, reject, reject-free, list-fail, list-ok,
 //! offline, online, not-premium, premium). `list-fail like` makes LIKE fail too, `list-fail edit` PL_EDIT and PL_CREATE. The liked
 //! songs start as fake::LIKED and follow the LIKEs; a playlist's songs start as fake.rs's and follow the PL_EDITs. `script` is called by app.rs for a FAKE frame; the canned data itself is in fake.rs and
 //! library.rs. `check` is the fake's `Sessions::session()`: what a LIST, COVER or OPEN finds the account in.
@@ -45,7 +45,7 @@ pub fn check(ctx: &Ctx) -> Result<(), ErrCode> {
     match ctx.sessions.account() {
         Account::SignedOut => Err(ErrCode::SignedOut),
         Account::Rejected => Err(ErrCode::Rejected),
-        Account::NotPremium(_) => Err(ErrCode::NotPremium),
+        Account::NotPremium(_) | Account::NeedsPremium => Err(ErrCode::NotPremium),
         Account::Offline => Err(ErrCode::Offline),
         Account::Connecting | Account::SignedIn(_) => Ok(()),
     }
@@ -152,6 +152,7 @@ pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
             ctx.sessions.force(Account::SignedOut);
         }
         (Some("reject"), None) => ctx.sessions.force(Account::Rejected),
+        (Some("reject-free"), None) => ctx.sessions.force(Account::NeedsPremium),
         (Some("phone-signin"), None) => {
             // Only while advertising: the "phone" signs in 200 ms later and advertising stops.
             if ctx.signin.advertising() {
@@ -164,6 +165,10 @@ pub fn script(ctx: &Arc<Ctx>, line: &str) -> bool {
                     }
                 });
             }
+        }
+        // Every canned song is liked: five that play, then one that does not.
+        (Some("like-all"), None) => {
+            *ctx.fake_account.liked.lock().unwrap() = Some(fake::TRACKS.iter().map(|t| t.id.to_string()).collect());
         }
         (Some("list-fail"), Some(key)) => {
             ctx.fake_account.fail.lock().unwrap().insert(key.to_string());

@@ -78,6 +78,8 @@ struct engine {
 	msgq_t *cmdq, *evq;
 	pthread_t thread;
 	atomic_bool quit;
+	atomic_int stops;        /* CMD_STOPs queued, not yet handled */
+	atomic_int posted, gen;  /* queues asked for (engine_play, engine_restore), and those the engine thread has taken */
 	atomic_bool position_queued; /* an EV_POSITION is waiting in evq */
 	pthread_mutex_t held_mu;     /* guards held, nheld, held_seq */
 	held_t held[HELD_KINDS];
@@ -106,6 +108,7 @@ struct engine {
 	playqueue_t pq;
 	bool shuffle;
 	repeat_t repeat;
+	bool unsaid;   /* STOPPED with no EV_STATE, for a newer queue (load_current) */
 	bool ended;    /* STOPPED because the queue ran out: Prev restarts the last track */
 	size_t streak; /* consecutive tracks that produced no audio */
 	int out_fails; /* consecutive tracks that failed at the output; reset by audio */

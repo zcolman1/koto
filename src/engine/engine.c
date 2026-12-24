@@ -358,6 +358,8 @@ void adopt_decoder(engine_t *e, decoder_t *d, const audio_format_t *f, bool gapl
 	e->seg_live = gapless && e->seg_live && e->speed != 100;
 }
 
+static void halt(engine_t *e);
+
 /* Loads the track at the queue's position. A track that fails to open sends
  * EV_ERROR and the next is tried; once every track in the queue has failed in
  * a row (each tried at most once per pass), or the queue runs out, the queue
@@ -365,7 +367,11 @@ void adopt_decoder(engine_t *e, decoder_t *d, const audio_format_t *f, bool gapl
  * ended is still playing out, so the DSP carries on). Returns true if a track
  * was loaded. The state is not changed, except to STOPPED at the queue's end,
  * and to PAUSED (released) when a track's source is gone at its open
- * (lost_at_open, at place_ms if it is the first tried, else at 0). */
+ * (lost_at_open, at place_ms if it is the first tried, else at 0). A
+ * CMD_STOP or a newer queue that came while a track failed to open
+ * (engine_open_moot) ends it there, with no EV_ERROR for that track: the rest
+ * of the queue is not tried. The engine is then STOPPED on it, which only a
+ * CMD_STOP says (the new queue says its own state). */
 /* The PCM rates a track may have: a header outside them is damaged (WAV and
  * AIFF take any 32-bit rate), and would have the converters and the output
  * set up for it. DSD reaches here as PCM at 176.4 kHz, or DoP at 176.4 or
@@ -382,6 +388,12 @@ static bool load_current(engine_t *e, bool gapless, uint64_t place_ms) {
 		bool lost = false;
 		e->index = (long)idx;
 		decoder_t *d = decoder_open_ex(e->paths[idx], &f, &lost, err, sizeof err);
+		if (!d && engine_open_moot(e)) {
+			halt(e);
+			e->unsaid = atomic_load(&e->stops) <= 0;
+			if (!e->unsaid) emit_state(e); /* the command itself, still queued, stops again: its acknowledgement */
+			return false;
+		}
 		if (!d && lost) {
 			lost_at_open(e, first ? place_ms : 0, gapless);
 			return false;
@@ -798,13 +810,17 @@ static void do_resume(engine_t *e) {
 	}
 }
 
-/* The output is cut (out_cut) and left open (keep_open). */
-static void do_stop(engine_t *e) {
+/* STOPPED, not said: the output is cut (out_cut) and left open (keep_open). */
+static void halt(engine_t *e) {
 	out_cut(e);
 	keep_open(e);
 	close_decoder(e);
 	e->ended = false;
 	e->state = ENGINE_STOPPED;
+}
+
+static void do_stop(engine_t *e) {
+	halt(e);
 	emit_state(e); /* always, as an acknowledgement */
 }
 
@@ -955,6 +971,7 @@ static void do_play(engine_t *e, play_req_t *r) {
 	if (!e->pq.n) { /* as CMD_STOP, but an EV_STATE only for a change */
 		out_cut(e);
 		keep_open(e);
+		if (e->unsaid) emit_state(e);
 		set_state(e, ENGINE_STOPPED);
 		return;
 	}
@@ -1154,7 +1171,10 @@ static void handle_cmd(engine_t *e, const engine_cmd_t *c, play_req_t *r) {
 	case CMD_NEXT: do_next(e); break;
 	case CMD_PREV: do_prev(e, c->value != 0); break;
 	case CMD_SEEK: do_seek(e, c->ms); break;
-	case CMD_STOP: do_stop(e); break;
+	case CMD_STOP:
+		atomic_fetch_sub(&e->stops, 1);
+		do_stop(e);
+		break;
 	case CMD_RELEASE: do_release(e, c->value != 0); break;
 	case CMD_REOPEN: do_reopen(e); break;
 	case CMD_SET_SHUFFLE:
@@ -1188,6 +1208,7 @@ static void handle_item(engine_t *e, item_t *it) {
 	if (it->kind == ITEM_CMD) {
 		handle_cmd(e, &it->cmd, it->play);
 	} else if (it->kind == ITEM_PLAY) {
+		atomic_fetch_add(&e->gen, 1);
 		do_play(e, it->play);
 		publish_queue(e); /* on every path, after the request's own events */
 	} else if (it->kind == ITEM_DSP) {
@@ -1285,6 +1306,9 @@ engine_t *engine_create(output_t *out, const engine_config_t *cfg) {
 	e->cmdq = msgq_create(sizeof(item_t), CMD_CAPACITY);
 	e->evq = msgq_create(sizeof(engine_event_t), EVENT_CAPACITY);
 	atomic_init(&e->quit, false);
+	atomic_init(&e->stops, 0);
+	atomic_init(&e->posted, 0);
+	atomic_init(&e->gen, 0);
 	atomic_init(&e->position_queued, false);
 	pthread_mutex_init(&e->held_mu, NULL);
 	pthread_mutex_init(&e->queue_mu, NULL);
@@ -1379,7 +1403,16 @@ static bool post_req(engine_t *e, play_req_t *r) {
 		free_req(r);
 		return false;
 	}
+	atomic_fetch_add(&e->posted, 1); /* (the engine thread may have taken it already: gen is then ahead a moment) */
 	return true;
+}
+
+bool engine_event_stale(engine_t *e, const engine_event_t *ev) {
+	return ev->gen != atomic_load(&e->posted);
+}
+
+bool engine_open_moot(engine_t *e) {
+	return atomic_load(&e->stops) > 0 || atomic_load(&e->posted) > atomic_load(&e->gen);
 }
 
 bool engine_play(engine_t *e, const char *const *paths, size_t n, size_t start) {
@@ -1478,7 +1511,9 @@ bool engine_cmd(engine_t *e, const engine_cmd_t *c) {
 	if (c->type == CMD_REPATH && (!c->paths || c->n != 2 || !c->paths[0] || !c->paths[1] ||
 								  !(it.play = new_req(c->paths, 2, 0))))
 		return false;
+	if (c->type == CMD_STOP) atomic_fetch_add(&e->stops, 1); /* before the push: the engine thread may take it at once */
 	if (msgq_push(e->cmdq, &it)) return true;
+	if (c->type == CMD_STOP) atomic_fetch_sub(&e->stops, 1);
 	free_req(it.play);
 	return false;
 }

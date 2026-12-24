@@ -61,7 +61,7 @@ typedef struct {
 	nav_screen_t scr;
 	lv_obj_t *col; /* the scroller: the large title and the rows, or the card */
 	lv_obj_t *row[N_ROWS]; /* NULL: not one of the service's */
-	lv_obj_t *card, *card_title, *card_code, *card_text, *card_button, *card_account, *card_chevron;
+	lv_obj_t *card, *card_alert, *card_title, *card_code, *card_note, *card_text, *card_button, *card_account, *card_chevron;
 	lv_obj_t *spinner; /* in the card's place while the service is being reached */
 	ui_sp_state_t st;
 	bool signin;  /* sp_signin(true) was called for the card showing */
@@ -179,8 +179,10 @@ static void make_card(page_t *p, lv_obj_t *root) {
 	lv_obj_remove_flag(p->card, LV_OBJ_FLAG_SCROLLABLE);
 	style_pressable(p->card, ROLE_SURFACE, ROLE_PRESSED);
 	lv_obj_add_event_cb(p->card, on_card, LV_EVENT_CLICKED, p);
+	p->card_alert = card_label(p, type_body, ROLE_REMOVE_TEXT);
 	p->card_title = card_label(p, type_body, ROLE_TEXT);
 	p->card_code = card_label(p, type_display, ROLE_TEXT);
+	p->card_note = card_label(p, type_secondary, ROLE_TEXT_DIM);
 	p->card_text = card_label(p, type_secondary, ROLE_TEXT_DIM);
 	p->card_button = kit_button(p->card, KIT_BUTTON_PRIMARY, NULL, tr("Turn on Wi-Fi"), 0, 0, BUTTON_W, on_wifi_on, NULL);
 	p->card_account = lv_obj_create(p->card);
@@ -208,6 +210,8 @@ static void set_card(page_t *p, const char *title, const char *code, const char 
 	show_hidden(p->card_code, code != NULL);
 	lv_label_set_text(p->card_text, text ? text : "");
 	show_hidden(p->card_text, text != NULL);
+	show_hidden(p->card_alert, false);
+	show_hidden(p->card_note, false);
 	show_hidden(p->card_button, button);
 	show_hidden(p->card_account, false);
 	show_hidden(p->card_chevron, tap_wifi);
@@ -216,6 +220,14 @@ static void set_card(page_t *p, const char *title, const char *code, const char 
 	lv_obj_set_flag(p->card, LV_OBJ_FLAG_CLICKABLE, tap_wifi || tap_retry);
 	show_hidden(p->card, true);
 	spinner_set(p->spinner, false, 0);
+}
+
+/* More lines for the card just set: what went wrong, over its title, and a paragraph under it; NULL for none. */
+static void card_more(page_t *p, const char *alert, const char *note) {
+	lv_label_set_text(p->card_alert, alert ? alert : "");
+	show_hidden(p->card_alert, alert != NULL);
+	lv_label_set_text(p->card_note, note ? note : "");
+	show_hidden(p->card_note, note != NULL);
 }
 
 static void set_loading(page_t *p) {
@@ -254,6 +266,12 @@ static void set_signin_card(page_t *p) {
 	if (p->svc == SVC_SPOTIFY) {
 		set_card(p, tr("On your phone, open Spotify, tap the devices icon and choose HiBy R1"), NULL,
 			tr("Waiting for your phone\xE2\x80\xA6"), false, false, false);
+		card_more(p,
+			p->st.login == UI_SP_LOGIN_NEEDS_PREMIUM ? tr("Spotify refused the sign-in: that account doesn't have Premium")
+			: p->st.login == UI_SP_LOGIN_REFUSED     ? tr("Spotify refused the sign-in. Try again")
+													 : NULL,
+			tr("Your phone only signs you in. Then choose what to play here on the R1.\n\n"
+			   "Needs paid Premium; a free trial may not work. Spotify blocks some accounts, mostly newer ones."));
 	} else if (p->st.code[0]) {
 		char line[160];
 		/* TR: %s is a web address (link.tidal.com); the code is shown under this line. */
@@ -299,7 +317,10 @@ static void refresh(page_t *p) {
 		set_signin_card(p);
 		break;
 	case UI_SP_CONNECTING: set_loading(p); break;
-	case UI_SP_NOT_PREMIUM: set_account_card(p, tr("Spotify needs Premium"), p->st.user); break;
+	case UI_SP_NOT_PREMIUM:
+		set_account_card(p, tr("Spotify needs Premium"), p->st.user);
+		card_more(p, NULL, tr("This account doesn't have a paid Premium plan. Upgrade it and tap Retry, or sign out and use another account."));
+		break;
 	/* UI_SP_OFFLINE (Wi-Fi up, the service unreachable) and UI_SP_STOPPED: Retry shows the page again (sp_retry),
 	 * which starts the helper or has it try the service again. */
 	default:

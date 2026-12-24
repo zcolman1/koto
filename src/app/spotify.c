@@ -41,7 +41,7 @@
 #define ADDED_MAX 16 /* songs added here held, for "Added to <name> again" */
 #define COVERS_IN_FLIGHT 4 /* COVER requests out at once */
 #define MAX_REAP 4
-#define REFUSALS_STOP 3 /* refused songs in a row that stop playback */
+#define REFUSALS_STOP 3 /* refused songs in a row that stop playback (unplayable ones: only before the account has played any) */
 #define TERM_AFTER_MS 2000
 #define KILL_AFTER_MS 5000
 #define REAP_TICK_MS 200
@@ -133,6 +133,7 @@ typedef struct {
 	uint32_t next_id;
 	pending_t pend[MAX_PENDING];
 	ui_sp_account_t account; /* the helper's last ACCOUNT, while it runs */
+	ui_sp_login_t login;     /* signed out: whether that was a refused login */
 	char user[64];
 	list_t lists[MAX_LISTS];
 	uint64_t list_use;
@@ -158,7 +159,9 @@ typedef struct {
 	lv_timer_t *hello_timer; /* HELLO is out, unanswered */
 	uint64_t last_loss_ms; /* the last unplanned loss, 0 none */
 	bool blocked;          /* a second loss: no start but by the person's next action */
-	int streak;            /* refusals in a row */
+	int streak;            /* refusals in a row, */
+	int streak_blocked, streak_busy; /* and how many of them were the account's block, or the rate limit */
+	int unplayable;        /* unplayable songs in a row, on an account that has played none */
 	bool restore_quiet;    /* the first "source gone" is the restore's: no toast */
 	bool wifi_conn;        /* the connection as last told */
 	lv_timer_t *ride;      /* the connection went while a track played: the end of the wait for it; NULL none */
@@ -665,8 +668,37 @@ static const char *name_key(const svc_t *sp) {
 	return sp->d->id == SVC_TIDAL ? "tidal.display_name" : "spotify.display_name";
 }
 
-static void forget_name(const svc_t *sp) {
+/* "1" once the signed-in Spotify account has played a song. One that plays nothing (a free trial signs in as Premium) is
+ * told apart by it from a paid one that meets a few unavailable songs. */
+#define PLAYED_KEY "spotify.played"
+
+static void forget_account(const svc_t *sp) {
 	if (*prefs_get(name_key(sp), "")) prefs_set(name_key(sp), "");
+	if (sp->d->id == SVC_SPOTIFY && *prefs_get(PLAYED_KEY, "")) prefs_set(PLAYED_KEY, "");
+}
+
+static void streaks_clear(svc_t *sp) {
+	sp->streak = sp->streak_blocked = sp->streak_busy = sp->unplayable = 0;
+}
+
+static bool never_played(const svc_t *sp) {
+	return sp->d->id == SVC_SPOTIFY && !*prefs_get(PLAYED_KEY, "");
+}
+
+/* It signed in, but none of its songs play. */
+static void account_notice(void) {
+	ui_notice(tr("Spotify won't play"),
+		tr("You're signed in, but Spotify wouldn't play these songs. It needs a paid Premium plan. Free accounts don't work, and free trials may not.\n\n"
+		   "If you already pay for Premium, please report it on koto's GitHub page."));
+}
+
+/* It signed in, but Spotify gives the account no audio keys. It happens in every player built on librespot (its
+ * issue 1649), mostly to newer accounts, with Premium or without. */
+static void blocked_notice(void) {
+	ui_notice(tr("Spotify is blocking koto"),
+		tr("Spotify won't let koto play music on this account (audio key error 1). This mostly happens to newer accounts, "
+		   "even with paid Premium.\n\n"
+		   "koto can't fix this. Another Spotify account may still work."));
 }
 
 static void account_event(svc_t *sp, const sp_frame_t *f) {
@@ -688,19 +720,23 @@ static void account_event(svc_t *sp, const sp_frame_t *f) {
 	sp->code_failed = nf > 3 && !sp->code[0];
 	if (strcmp(state, "signed_in") == 0) sp->account = UI_SP_SIGNED_IN;
 	else if (strcmp(state, "connecting") == 0) sp->account = UI_SP_CONNECTING;
-	else if (strcmp(state, "signed_out") == 0 || strcmp(state, "rejected") == 0) sp->account = UI_SP_SIGNED_OUT;
+	else if (strcmp(state, "signed_out") == 0 || strcmp(state, "rejected") == 0 || strcmp(state, "needs_premium") == 0)
+		sp->account = UI_SP_SIGNED_OUT;
 	else if (strcmp(state, "not_premium") == 0) sp->account = UI_SP_NOT_PREMIUM;
 	else if (strcmp(state, "offline") == 0) sp->account = UI_SP_OFFLINE; /* the service unreachable: a request retries */
 	else {
 		LOG("account state \"%s\" not understood\n", state);
 		return;
 	}
+	sp->login = strcmp(state, "rejected") == 0 ? UI_SP_LOGIN_REFUSED
+				: strcmp(state, "needs_premium") == 0 ? UI_SP_LOGIN_NEEDS_PREMIUM : UI_SP_LOGIN_OK;
 	LOG("account %s\n", state);
 	if ((sp->account == UI_SP_SIGNED_IN || sp->account == UI_SP_NOT_PREMIUM) && sp->user[0])
 		prefs_set(name_key(sp), sp->user);
 	likes_ask(sp);
 	if (sp->account == UI_SP_SIGNED_OUT) {
-		forget_name(sp);
+		streaks_clear(sp);
+		forget_account(sp);
 		lists_free(sp); /* they were the account's */
 		likes_free(sp);
 		if (was != UI_SP_SIGNED_OUT) release_engine(sp); /* a playing track pauses; its place is kept */
@@ -1304,7 +1340,7 @@ void spotify_start(loop_t *loop) {
 	EACH_SERVICE(sp) {
 		sp->loop = loop;
 		init_dir(sp);
-		if (!login_saved(sp)) forget_name(sp);
+		if (!login_saved(sp)) forget_account(sp);
 		char key[32];
 		quality_key(sp, key, sizeof key);
 		int q = atoi(prefs_get(key, ""));
@@ -1507,10 +1543,13 @@ static bool cover_id(svc_t *sp, const char *key, char out[41]) {
 	return false;
 }
 
-void spotify_track_started(const char *path) {
+void spotify_track_started(const char *path, bool opened) {
 	svc_t *sp = svc_of(path);
 	if (!sp) return;
-	sp->streak = sp_refusal_streak(sp->streak, false);
+	if (opened) {
+		streaks_clear(sp);
+		if (never_played(sp)) prefs_set(PLAYED_KEY, "1");
+	}
 	sp->last_use_ms = now_ms();
 	spotify_prepare_next();
 }
@@ -1524,23 +1563,47 @@ sp_err_t spotify_engine_error(const char *path, const char *message) {
 	svc_t *sp = svc_of(path);
 	if (!sp) sp = svc_of(player_loaded_path()); /* a lost source names no track */
 	if (!sp) return SP_ERR_DEFAULT;
-	char refused[48], unplayable[48];
+	char refused[48], unplayable[48], blocked[48], busy[48];
 	snprintf(refused, sizeof refused, "cannot open: %s: refused", sp->d->log);
 	snprintf(unplayable, sizeof unplayable, "cannot open: %s: unplayable", sp->d->log);
-	if (strcmp(message, refused) == 0) {
+	snprintf(blocked, sizeof blocked, "cannot open: %s: blocked", sp->d->log);
+	snprintf(busy, sizeof busy, "cannot open: %s: rate_limited", sp->d->log);
+	bool is_blocked = strcmp(message, blocked) == 0, is_busy = strcmp(message, busy) == 0;
+	if (is_blocked || is_busy || strcmp(message, refused) == 0) {
 		sp->streak = sp_refusal_streak(sp->streak, true);
-		LOG("a song was refused (%d in a row)\n", sp->streak);
-		if (sp->streak >= REFUSALS_STOP) {
-			sp->streak = 0;
-			/* TR: %s is the service's name, here and below: Spotify or TIDAL. */
-			ui_toast(tr("%s refused this account"), sp->d->name);
+		sp->streak_blocked += is_blocked;
+		sp->streak_busy += is_busy;
+		LOG("a song was refused%s (%d in a row)\n", is_blocked ? ", the account blocked" : is_busy ? ", too many asked for" : "", sp->streak);
+		/* A blocked account that has never played gets no song at all: said at the first. On one that has, a lone song may be at fault. */
+		if (sp->streak >= REFUSALS_STOP || (is_blocked && never_played(sp))) {
+			/* Mixed, they are not the account's block; with the rate limit among them, a wait may be all it takes. */
+			bool all_blocked = sp->streak_blocked == sp->streak || (is_blocked && never_played(sp)), any_busy = sp->streak_busy > 0;
+			streaks_clear(sp);
+			if (all_blocked) blocked_notice();
+			else if (any_busy) {
+				/* TR: %s is the service's name: Spotify or TIDAL. */
+				ui_toast(tr("%s is busy. Wait a minute, then try again"), sp->d->name);
+			} else {
+				/* TR: %s is the service's name, here and below: Spotify or TIDAL. */
+				ui_toast(tr("%s refused this account"), sp->d->name);
+			}
 			return SP_ERR_STOP;
 		}
-		ui_toast(tr("%s refused this song"), sp->d->name);
+		/* TR: %s is the service's name: Spotify or TIDAL. It limits how fast songs load: this one is skipped. */
+		if (is_busy) ui_toast(tr("%s is busy"), sp->d->name);
+		else ui_toast(tr("%s refused this song"), sp->d->name);
 		return SP_ERR_HANDLED;
 	}
 	if (strcmp(message, unplayable) == 0) {
 		LOG("an unplayable song was skipped\n");
+		if (!never_played(sp)) return SP_ERR_HANDLED;
+		if (++sp->unplayable >= REFUSALS_STOP) {
+			streaks_clear(sp);
+			LOG("none of %d songs played on this account: stopped\n", REFUSALS_STOP);
+			account_notice();
+			return SP_ERR_STOP;
+		}
+		ui_toast(tr("Couldn't play this song"));
 		return SP_ERR_HANDLED;
 	}
 	if (strcmp(message, "source gone") == 0) {
@@ -1681,6 +1744,7 @@ void spotify_ui_state(sp_service_t id, ui_sp_state_t *out) {
 		snprintf(out->code, sizeof out->code, "%s", sp->code);
 		snprintf(out->url, sizeof out->url, "%s", sp->url);
 		out->code_failed = sp->code_failed;
+		out->login = sp->login;
 	}
 	out->quality = sp->quality;
 	out->liked = -1;
@@ -1724,7 +1788,7 @@ void spotify_ui_signin(sp_service_t id, bool on) {
 
 void spotify_ui_sign_out(sp_service_t id) {
 	svc_t *sp = &svcs[id];
-	forget_name(sp);
+	forget_account(sp);
 	if (sp->pid <= 0) { /* it stopped, maybe over this very login: forgotten here, and the helper starts without it */
 		char path[700];
 		login_path(sp, path, sizeof path);

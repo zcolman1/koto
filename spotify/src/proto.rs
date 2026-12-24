@@ -53,6 +53,8 @@ pub enum ErrCode {
     NotPremium,
     Offline,
     Refused,
+    /// Spotify gives this account no audio keys (its code 1), Premium or not: librespot issue 1649.
+    Blocked,
     Unplayable,
     RateLimited,
     Server,
@@ -70,6 +72,7 @@ impl ErrCode {
             ErrCode::NotPremium => "not_premium",
             ErrCode::Offline => "offline",
             ErrCode::Refused => "refused",
+            ErrCode::Blocked => "blocked",
             ErrCode::Unplayable => "unplayable",
             ErrCode::RateLimited => "rate_limited",
             ErrCode::Server => "server",

@@ -241,7 +241,8 @@ typedef enum { EV_STATE, EV_TRACK, EV_POSITION, EV_ERROR, EV_QUEUE_END, EV_QUEUE
 			   EV_GAINS } engine_event_type_t;
 typedef struct { engine_event_type_t type; engine_state_t state; long index; uint64_t ms;
 				 uint64_t duration_ms; out_format_t format; float gain_db; bool bit_perfect; bool played_out; bool dsd;
-				 uint64_t seq; uint8_t factor; uint8_t depth_bits; bool ambient; bool opening; char message[128]; } engine_event_t;
+				 uint64_t seq; uint8_t factor; uint8_t depth_bits; bool ambient; bool opening;
+				 int gen; /* engine_event_stale */ char message[128]; } engine_event_t;
 
 /* pause_close_ms: how long the output stays open after a pause, CMD_STOP or
  * the queue's end (see CMD_RELEASE above), for an output with no
@@ -266,6 +267,17 @@ void engine_destroy(engine_t *e);
  * carry over. Returns false if the command queue is full or memory runs out.
  * Never blocks. */
 bool engine_play(engine_t *e, const char *const *paths, size_t n, size_t start);
+
+/* Whether the event is of a queue replaced since: sent before the engine had
+ * the last engine_play or engine_restore accepted, so its index is not one of
+ * the new queue's. For the thread that makes those requests. */
+bool engine_event_stale(engine_t *e, const engine_event_t *ev);
+
+/* Whether a track now being opened is no longer wanted: a newer queue or a
+ * CMD_STOP waits. For a source whose open can take long, to give up (failed or
+ * lost, the engine then tries no more tracks and reports nothing). Engine
+ * thread, or any while the engine lives. */
+bool engine_open_moot(engine_t *e);
 
 /* Like engine_play, but leaves the queue PAUSED at position_ms of track
  * `index` without opening the output (nothing plays until CMD_RESUME or
