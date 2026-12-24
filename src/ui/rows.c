@@ -1386,6 +1386,23 @@ static void go_artist(int64_t id, const char *name) {
 	nav_go(SCR_ARTIST, (intptr_t)id);
 }
 
+bool rows_set_favourite(const char *key, bool album, bool on) {
+	userdata_t *u = ui_userdata();
+	if (!u) {
+		/* With the card, user.db could not be opened (logged at start-up). */
+		ui_toast(ui_library() ? tr("Favourites are unavailable") : tr("Favourites need the card"));
+		return false;
+	}
+	int64_t now = (int64_t)time(NULL);
+	if (!(album ? userdata_set_favourite_album(u, key, on, now) : userdata_set_favourite(u, key, on, now))) {
+		ui_toast(tr("Could not save the favourite"));
+		return false;
+	}
+	ui_favourites_stale();
+	ui_toast(on ? tr("Added to Favourites") : tr("Removed from Favourites"));
+	return true;
+}
+
 static void qs_chosen(void *ud, int choice) {
 	(void)ud;
 	const ui_actions_t *act = ui_actions();
@@ -1409,24 +1426,9 @@ static void qs_chosen(void *ud, int choice) {
 		break;
 	case QA_ALBUM: go_album(qs.go_album); break;
 	case QA_ARTIST: go_artist(qs.go_artist, qs.artist); break;
-	case QA_FAV: {
-		userdata_t *u = ui_userdata();
-		if (!u) {
-			/* With the card, user.db could not be opened (logged at start-up). */
-			ui_toast(ui_library() ? tr("Favourites are unavailable") : tr("Favourites need the card"));
-			break;
-		}
-		bool on = !qs.was_fav;
-		int64_t now = (int64_t)time(NULL);
-		bool ok = qs.album ? userdata_set_favourite_album(u, qs.key, on, now) : userdata_set_favourite(u, qs.key, on, now);
-		if (!ok) {
-			ui_toast(tr("Could not save the favourite"));
-		} else {
-			ui_toast(on ? tr("Added to Favourites") : tr("Removed from Favourites"));
-			if (qs.changed) qs.changed();
-		}
+	case QA_FAV:
+		if (rows_set_favourite(qs.key, qs.album, !qs.was_fav) && qs.changed) qs.changed();
 		break;
-	}
 	case QA_DELETE: rows_delete_confirm(qs.del); break; /* opens the next sheet */
 	case QA_REMOVE: {
 		void (*remove)(void) = qs.remove;

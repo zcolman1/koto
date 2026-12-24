@@ -30,6 +30,7 @@
 #include "src/ui/theme.h"
 #include "src/ui/thumbs.h"
 #include "src/ui/touch.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 #include "src/ui/wallhdr.h"
@@ -253,6 +254,13 @@ static void make_handle(lv_obj_t *row) {
 	lv_obj_center(l);
 }
 
+/* Not in Edit, and none for an entry the library does not have. */
+static bool swiped(lv_obj_t *row, lib_track_t *out) {
+	return !s.editing && track_at(vlist_index_of(row), out);
+}
+
+static const trackswipe_row_t swipes = {.track = swiped, .changed = after_favourite};
+
 static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);
 	make_handle(r);
@@ -260,6 +268,7 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_add_event_cb(r, on_row_size, LV_EVENT_SIZE_CHANGED, NULL);
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	rows_on_long_press(r, on_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 

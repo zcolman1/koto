@@ -47,8 +47,8 @@ static void anim(void *var, lv_anim_exec_xcb_t exec, int32_t from, int32_t to, u
 }
 
 static void ink(rowact_t *a, bool armed) {
-	style_apply(a->icon, PROP_TEXT, armed ? ROLE_WHITE : ROLE_TEXT, 0);
-	style_apply(a->text, PROP_TEXT, armed ? ROLE_WHITE : ROLE_TEXT, 0);
+	style_apply(a->icon, PROP_TEXT, armed ? a->on : ROLE_TEXT, 0);
+	style_apply(a->text, PROP_TEXT, armed ? a->on : ROLE_TEXT, 0);
 }
 
 /* 0 at `from` to max at `to`. */
@@ -57,7 +57,7 @@ static lv_opa_t ramp(int32_t v, int32_t from, int32_t to, lv_opa_t max) {
 }
 
 static lv_opa_t tint(const rowact_t *a) {
-	return ramp(-a->x, 0, ROWACT_COMMIT, TINT);
+	return ramp(abs(a->x), 0, ROWACT_COMMIT, TINT);
 }
 
 static void arm(rowact_t *a, bool on) {
@@ -80,13 +80,13 @@ static void show(rowact_t *a, bool on) {
  * it; in a wide band both stay by the content's edge. */
 static void put_x(rowact_t *a, int32_t x) {
 	a->x = x;
-	int32_t bw = -x - 2 * INSET_X;
+	int32_t bw = abs(x) - 2 * INSET_X;
 	if (bw > 0) {
-		lv_obj_set_pos(a->box, a->w + x + INSET_X, a->y + INSET_Y);
+		lv_obj_set_pos(a->box, (x < 0 ? a->w + x : 0) + INSET_X, a->y + INSET_Y);
 		lv_obj_set_size(a->box, bw, a->h - 2 * INSET_Y);
 		lv_obj_set_size(a->fill, bw, a->h - 2 * INSET_Y);
-		int32_t cx = (bw - CELL_W) / 2;
-		lv_obj_set_x(a->cell, cx > CELL_LEAD ? CELL_LEAD : cx);
+		int32_t cx = LV_MIN((bw - CELL_W) / 2, CELL_LEAD);
+		lv_obj_set_x(a->cell, x < 0 ? cx : bw - CELL_W - cx);
 		lv_obj_set_style_text_opa(a->icon, ramp(bw, ICON_FROM, ICON_FULL, LV_OPA_COVER), 0);
 		lv_obj_set_style_text_opa(a->text, ramp(bw, TEXT_FROM, TEXT_FULL, LV_OPA_COVER), 0);
 		if (!a->armed && !lv_anim_get(a->fill, fill_opa)) fill_opa(a->fill, tint(a));
@@ -108,6 +108,16 @@ static void settle(rowact_t *a) {
 
 static void slid(lv_anim_t *an) {
 	settle(an->var);
+}
+
+void rowact_look(rowact_t *a, const char *icon, const char *text, role_t role, role_t on) {
+	rowact_finish(a);
+	a->role = role;
+	a->on = on;
+	style_apply(a->fill, PROP_BG, role, 0);
+	lv_label_set_text(a->icon, icon);
+	lv_label_set_text(a->text, text);
+	rowact_hide(a); /* the fill clear again, the ink the new action's */
 }
 
 void rowact_begin(rowact_t *a, int32_t y) {
@@ -185,7 +195,7 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, role_t role, con
 
 void rowact_create(rowact_t *a, lv_obj_t *parent, int32_t w, int32_t h, const char *icon, const char *text, role_t role,
 		void (*place)(int32_t x), void (*settled)(bool left)) {
-	*a = (rowact_t){.role = role, .w = w, .h = h, .place = place, .settled = settled};
+	*a = (rowact_t){.role = role, .on = ROLE_WHITE, .w = w, .h = h, .place = place, .settled = settled};
 	int32_t bh = h - 2 * INSET_Y;
 	a->box = box(parent, 0, bh);
 	style_bg(a->box, ROLE_PRESSED);

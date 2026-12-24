@@ -20,6 +20,7 @@
 #include "src/ui/sheet.h"
 #include "src/ui/sortsheet.h"
 #include "src/ui/theme.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -322,11 +323,21 @@ static void on_long(lv_obj_t *r) {
 	else rows_track_sheet(track_at(row, &album), after_favourite);
 }
 
+static bool swiped(lv_obj_t *r, lib_track_t *out) {
+	size_t album = 0;
+	const lib_track_t *t = track_at(vlist_index_of(r), &album);
+	if (t) *out = *t;
+	return t;
+}
+
+static const trackswipe_row_t swipes = {.track = swiped, .changed = after_favourite};
+
 static lv_obj_t *make_all_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, on_press, LV_EVENT_PRESSED, NULL);
 	rows_on_long_press(r, on_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 
@@ -335,6 +346,7 @@ static lv_obj_t *make_grouped_row(void *ud, lv_obj_t *parent) {
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, on_press, LV_EVENT_PRESSED, NULL);
 	rows_on_long_press(r, on_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 

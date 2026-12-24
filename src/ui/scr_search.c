@@ -24,6 +24,7 @@
 #include "src/ui/scr_playlists.h"
 #include "src/ui/searchjob.h"
 #include "src/ui/theme.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -405,6 +406,16 @@ static lv_obj_t *row_label(lv_obj_t *row, const lv_font_t *font, role_t role, lv
 	return l;
 }
 
+static bool swiped(lv_obj_t *row, lib_track_t *out) {
+	int g;
+	size_t i;
+	if (s.recent || !row_at(vlist_index_of(row), &g, &i) || i == SIZE_MAX || g != G_TRACKS) return false;
+	*out = s.res.tracks[i];
+	return true;
+}
+
+static const trackswipe_row_t swipes = {.track = swiped};
+
 /* One row for every form: a group's heading (a section label), an artist, an album (with its art), a playlist (with
  * its mosaic), a track or a recent search (with a clock). The shared rows' look (rows.h): the art at the margin, text
  * from ROWS_TEXT_X after it, else from the margin, and a hairline from where the text starts. */
@@ -428,6 +439,7 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	lv_obj_add_event_cb(r, on_press, LV_EVENT_PRESSED, NULL);
 	rows_on_long_press(r, on_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 

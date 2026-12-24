@@ -45,6 +45,10 @@ releases over Wi-Fi.
 - Online shows saved account names and waits until you open a service to connect.
 
 ### Library and playlists
+- Swipe right on a track's title in a list to add it to the queue, or left to add it to
+  Favourites or take it out. Slide back the other way before letting go to switch between
+  the two. A swipe that starts on the cover or the track number still goes
+  back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
 - Favourites, Spotify's Liked Songs and TIDAL's Tracks show up to nine covers from the
   songs you liked most recently.
 - Playlists get a backdrop made from the artwork, a total playing time and a **…** menu.

@@ -15,6 +15,7 @@
 #include "src/ui/scr_album.h"
 #include "src/ui/sheet.h"
 #include "src/ui/theme.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -135,10 +136,20 @@ static void on_track_long(lv_obj_t *row) {
 	if (i < ls.n) rows_track_sheet(&ls.tracks[i], NULL);
 }
 
+static bool swiped(lv_obj_t *row, lib_track_t *out) {
+	size_t i = vlist_index_of(row);
+	if (i >= ls.n) return false;
+	*out = ls.tracks[i];
+	return true;
+}
+
+static const trackswipe_row_t swipes = {.track = swiped};
+
 static lv_obj_t *make_track_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);
 	lv_obj_add_event_cb(r, on_track_tap, LV_EVENT_SHORT_CLICKED, NULL);
 	rows_on_long_press(r, on_track_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 

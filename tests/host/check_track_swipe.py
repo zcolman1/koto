@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""A swipe on a track in a list (needs `make host fixtures`): right adds it to the queue, left makes it a favourite or no
+more one. On what lies left of the title a swipe is still the page's, and with the setting off everywhere."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import tempfile
+
+REPO = Path(__file__).resolve().parents[2]
+BIN = REPO / "build/host/koto"
+SONG = REPO / "build/fixtures/album_1.flac"
+N = 40
+ROW = 240  # a swipe's length: past the band's commit, whatever the slack at its start
+
+
+class Rig:
+    def __init__(self, base):
+        self.base, self.lib = base, base / "lib"
+        (self.lib / "m").mkdir(parents=True)
+        (self.lib / "Playlists").mkdir()
+        (base / "state").mkdir()
+        self.prefs()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("R1_")}
+        self.env.update(SDL_VIDEODRIVER="dummy", R1_PCM="null", R1_KEYS="/nonexistent", R1_NO_AUTOSCAN="1",
+                        R1_NO_REEXEC="1", R1_STATE_DIR=str(base / "state"), R1_LIBRARY_ROOT=str(self.lib),
+                        R1_LIBRARY_DB=str(base / "db/library.db"), R1_VERIFY=str(base / "verify.txt"))
+        self.run("wait 100")  # makes the databases
+        con = sqlite3.connect(base / "db/library.db")
+        con.execute("INSERT INTO artists(id, name, name_key, tracks, albums) VALUES(1, 'Ann', 'ann', ?, 1)", (N,))
+        con.execute("INSERT INTO albums(id, identity, title, title_key, artist, artist_key, artist_id, tracks)"
+                    " VALUES(1, 'x', 'One', 'one', 'Ann', 'ann', 1, ?)", (N,))
+        for i in range(N):
+            (self.lib / f"m/{i:02}.flac").symlink_to(SONG)
+            con.execute("INSERT INTO tracks(path, folder, mtime, size, title, artist, album_artist, album, genre, disc,"
+                        " number, year, duration_ms, rate, bits, channels, codec, kbps, is_book, cover_offset,"
+                        " cover_length, cover_mime, title_key, album_id, artist_id, seen)"
+                        " VALUES(?, 'm', 1, 1, ?, 'Ann', 'Ann', 'One', '', 1, ?, 2000, 60000, 44100, 16, 2, 'FLAC', 900,"
+                        " 0, 0, 0, '', ?, 1, 1, 1)", (f"m/{i:02}.flac", f"Song {i:02}", i + 1, f"song {i:02}"))
+        con.execute("INSERT INTO playlists(id, path, name, name_key, mtime, size, seen)"
+                    " VALUES(1, 'Playlists/Mine.m3u8', 'Mine', 'mine', 1, 1, 1)")
+        con.commit()
+        con.close()
+        (self.lib / "Playlists/Mine.m3u8").write_text("#EXTM3U\n" + "".join(f"../m/{i:02}.flac\n" for i in range(9)))
+
+    def prefs(self, *lines):
+        (self.base / "state/settings.ini").write_text("\n".join(["setup.done=1", *lines]) + "\n")
+
+    def run(self, *lines):
+        for p in (self.base / "state").iterdir():  # no queue from the run before
+            if p.is_file() and p.name != "settings.ini":
+                p.unlink()
+        (self.base / "verify.txt").write_text("\n".join(["wait 300", *lines, "quit"]) + "\n")
+        r = subprocess.run([str(BIN)], env=self.env, text=True, capture_output=True, timeout=120)
+        out = r.stdout + r.stderr
+        assert r.returncode == 0, out[-3000:]
+        return out
+
+    def favourites(self):
+        con = sqlite3.connect(self.base / "db/user.db")
+        got = sorted(int(p[2:4]) for (p,) in con.execute("SELECT path FROM favourites"))
+        con.close()
+        return got
+
+
+def queue(out):
+    return [int(m) for m in re.findall(r"^queued: \d+ .*m/(\d+)\.flac$", out, re.M)]
+
+
+def depths(out):
+    return [int(m) for m in re.findall(r"^depth: (\d+)$", out, re.M)]
+
+
+START = "queueadd end {}/m/39.flac"  # something loaded, so a track added does not start to play
+PAGES = {"Tracks": ["go tracks", "wait 500"],
+         "an album": ["go album 1", "wait 500", "drag 240 600 240 200 200", "wait 1500"],
+         "a playlist": ["go playlists", "wait 400", "tapon Mine", "wait 1500"],
+         "an artist's tracks": ["go artists", "wait 400", "tapon Ann", "wait 800", "tapon All tracks \u203a", "wait 800"]}
+
+
+def check_page(what, rig):
+    start, path = START.format(rig.lib), PAGES[what]
+    out = rig.run(start, *path, "dumpg")
+    rows = [tuple(map(int, m)) for m in re.findall(r"^dumpg: (\d+) (\d+) \d+ (\d+) Song (\d+)$", out, re.M)]
+    rows = [r for r in rows if 200 < r[1] < 600]
+    assert len(rows) > 1, f"{what}: no rows: {re.findall('^dumpg: .*', out, re.M)}"
+    x, y, h, song = rows[1]
+    y += h // 2
+    x = max(x, 68) + 4  # the title's very start
+
+    right = f"drag {x} {y} {x + ROW} {y + 20} 200"
+    left = f"drag 400 {y} {400 - ROW} {y + 20} 200"
+    out = rig.run(start, *path, "depth", right, "wait 600", "queue", "depth", left, "wait 600", "queue", "depth")
+    assert queue(out) == [39, song] * 2, f"{what}: {queue(out)}"
+    assert len(set(depths(out))) == 1, f"{what}: {depths(out)}"
+    assert rig.favourites() == [song], f"{what}: {rig.favourites()}"
+    rig.run(*path, left, "wait 600")
+    assert rig.favourites() == [], f"{what}: {rig.favourites()}"
+
+    for why, drag in (("short of the band's commit", f"drag {x} {y} {x + 80} {y} 600"),
+                      ("down the list", f"drag {x + 40} {y} {x + 140} {y + 200} 200")):
+        out = rig.run(start, *path, "depth", drag, "wait 800", "queue", "depth")
+        assert queue(out) == [39] and len(set(depths(out))) == 1, f"{what}, {why}: {queue(out)} {depths(out)}"
+    out = rig.run(start, *path, "depth", f"drag {x - 10} {y} {x + ROW} {y} 200", "wait 800", "queue", "depth")
+    before, after = depths(out)
+    assert queue(out) == [39] and after == before - 1, f"{what}: {queue(out)} {before} {after}"
+    return f"{what}: right queues, left makes a favourite and takes it back; short, slanted or left of the title: none"
+
+
+def check_cross(rig):
+    """One touch from side to side: what the row shows at the release is done, and only that."""
+    start, path = START.format(rig.lib), PAGES["Tracks"]
+
+    def touch(*xs, up):  # through xs in small steps, resting at each; up: straight up from the last, else a flick to it
+        lines, at = [f"finger {xs[0]} 400", "wait 40"], xs[0]
+        for x in xs[1:]:
+            while at != x:
+                at += max(-30, min(30, x - at))
+                lines += [f"finger {at} 400", "wait 20"]
+            if up or x != xs[-1]:
+                lines.append("wait 150")
+        return [*lines, "finger up", "wait 600"]
+
+    def did(*lines):
+        before = rig.favourites()
+        out = rig.run(start, *path, "depth", *lines, "queue", "depth")
+        assert len(set(depths(out))) == 1, depths(out)
+        return len(queue(out)) - 1, len(rig.favourites()) - len(before)
+
+    for name, lines, want in (("right, then left", touch(250, 430, 70, up=True), (0, 1)),
+                              ("left, then right", touch(250, 70, 430, up=True), (1, 0)),
+                              ("right, left and right again", touch(250, 430, 70, 430, up=True), (1, 0)),
+                              ("right and back", touch(250, 430, 255, up=True), (0, 0)),
+                              ("right, then flicked back past its place", touch(250, 400, 160, up=False), (0, 0))):
+        got = did(*lines)
+        assert got == want, f"{name}: queued, favourites {got}, not {want}"
+    return "one touch goes from side to side and does what it ends on"
+
+
+def check_off(rig):
+    rig.prefs("gesture.track_actions=0")
+    out = rig.run(START.format(rig.lib), *PAGES["Tracks"], "depth", f"drag 200 400 {200 + ROW} 400 200", "wait 800", "queue", "depth")
+    before, after = depths(out)
+    assert queue(out) == [39] and after == before - 1, f"off: {queue(out)} {before} {after}"
+    return "switched off, a swipe on a title goes back"
+
+
+def check_now_playing(rig):
+    rig.prefs("ui.np_open=swipe")
+    path = [START.format(rig.lib), *PAGES["Tracks"]]
+    out = rig.run(*path, "drag 400 400 100 400 200", "wait 1000", "volpop")
+    assert "np=1" in out and rig.favourites() == [], out[-600:]
+    out = rig.run(*path, "drag 340 400 40 400 200", "wait 1000", "volpop")
+    assert "np=0" in out and len(rig.favourites()) == 1, out[-600:]
+    return "with Now Playing a swipe left away, the duration opens it and the title makes a favourite"
+
+
+def main():
+    checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [check_cross, check_off, check_now_playing]
+
+    def one(check):
+        with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:
+            return check(Rig(Path(tmp)))
+
+    with ThreadPoolExecutor(3) as pool:  # tools/check.sh runs other checks beside this one
+        for line in pool.map(one, checks):
+            print("ok:", line)
+
+
+if __name__ == "__main__":
+    main()

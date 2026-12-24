@@ -30,6 +30,7 @@
 #include "src/ui/sortsheet.h"
 #include "src/ui/spinner.h"
 #include "src/ui/theme.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -536,6 +537,17 @@ static void on_long(lv_obj_t *r) {
 	rows_folder_sheet(in->ents[i].name, any, gather, buf); /* nothing to play under it: the queue rows are dim */
 }
 
+/* A file of Folders the library has; Files' rows have no swipe. */
+static bool swiped(lv_obj_t *r, lib_track_t *out) {
+	inst_t *in = inst_of(r);
+	size_t i = vlist_index_of(r);
+	char buf[FOLDERPATH_MAX + 1];
+	return !in->files && i < in->n && !in->ents[i].dir && file_path(in, i, buf, sizeof buf) &&
+		library_track_by_path(ui_library(), buf, out);
+}
+
+static const trackswipe_row_t swipes = {.track = swiped};
+
 /* The lead chip's looks, kept in its user data so a bind changes it only when the row's kind does. */
 typedef enum { LEAD_FOLDER = 1, LEAD_FILE, LEAD_PLAYING, LEAD_LIST, LEAD_IMAGE, LEAD_OTHER } lead_t;
 
@@ -553,6 +565,7 @@ static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	rows_text_inset(r, CHIP_X);
 	lv_obj_add_event_cb(r, on_tap, LV_EVENT_SHORT_CLICKED, ud);
 	rows_on_long_press(r, on_long);
+	trackswipe_row(r, &swipes);
 	return r;
 }
 

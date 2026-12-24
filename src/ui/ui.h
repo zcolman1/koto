@@ -841,6 +841,8 @@ void ui_fileop_copied(const char *src, const char *dest, bool ok, bool cancelled
 void ui_sleep_changed(void);
 /* A favourite was changed outside the list screens (Now Playing's heart): they re-read it. */
 void ui_favourites_changed(void);
+/* The same for what is not on show (Now Playing's heart, the lists read before): the page on top was told itself. */
+void ui_favourites_stale(void);
 /* The app saved a book's place in user.db: the screens that show progress re-read it. */
 void ui_book_saved(void);
 void ui_library_event(const lib_event_t *ev);

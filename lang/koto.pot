@@ -1611,6 +1611,11 @@ msgstr ""
 msgid "Fast filter Phase compensated"
 msgstr ""
 
+#. TR: under a heart beside a track swiped left: make it a favourite. 80 px at the most
+msgctxt "swipe"
+msgid "Favourite"
+msgstr ""
+
 msgid "Favourite albums"
 msgstr ""
 
@@ -2864,6 +2869,11 @@ msgstr ""
 msgid "Queue"
 msgstr ""
 
+#. TR: under an icon beside a track swiped right: add it to the queue. 80 px at the most
+msgctxt "swipe"
+msgid "Queue"
+msgstr ""
+
 msgid "Queue full"
 msgstr ""
 
@@ -3452,6 +3462,9 @@ msgid "Swipe right to go back"
 msgstr ""
 
 msgid "Swipe to change track"
+msgstr ""
+
+msgid "Swipe tracks in lists"
 msgstr ""
 
 msgid "Sync your clock or set it manually."

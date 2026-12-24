@@ -14,6 +14,7 @@
 #include "src/ui/skipfx.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/vlist.h"
 
 /* The grouped look of Settings (scr_settings.c, scr_bluetooth.c). */
@@ -27,12 +28,12 @@
 #define SWITCH_W 64
 
 /* The A-Z strip and the scroll bar always show where a list can use them: no switch turns them off. */
-typedef enum { SW_FADE, SW_SCROLLBAR, SW_BACK, SW_FORWARD, SW_SLIDE, SW_TRACK, SW_ANIM_MINI, SW_ANIM_NP, SW_COUNT } sw_id_t;
+typedef enum { SW_FADE, SW_SCROLLBAR, SW_BACK, SW_FORWARD, SW_SLIDE, SW_ACTIONS, SW_TRACK, SW_ANIM_MINI, SW_ANIM_NP, SW_COUNT } sw_id_t;
 
 static const char *const names[SW_COUNT] = {TR_MARK("Fade on album covers"), TR_MARK("Scroll bar"), TR_MARK("Swipe right to go back"),
-	TR_MARK("Swipe left to go forward"), TR_MARK("Slide between pages"), TR_MARK("Swipe to change track"), TR_MARK("Mini player"), TR_MARK("Now Playing")};
-/* The switches that are a pref alone, read by their users at each touch (skipfx.h). */
-static const char *const pref_of[SW_COUNT] = {[SW_TRACK] = SKIPFX_PREF_SWIPE, [SW_ANIM_MINI] = SKIPFX_PREF_ANIM_MINI,
+	TR_MARK("Swipe left to go forward"), TR_MARK("Slide between pages"), TR_MARK("Swipe tracks in lists"), TR_MARK("Swipe to change track"), TR_MARK("Mini player"), TR_MARK("Now Playing")};
+/* The switches that are a pref alone, read by their users at each touch (skipfx.h, trackswipe.h). */
+static const char *const pref_of[SW_COUNT] = {[SW_ACTIONS] = TRACKSWIPE_PREF, [SW_TRACK] = SKIPFX_PREF_SWIPE, [SW_ANIM_MINI] = SKIPFX_PREF_ANIM_MINI,
 	[SW_ANIM_NP] = SKIPFX_PREF_ANIM_NP};
 
 static struct {
@@ -56,6 +57,7 @@ static bool is_on(sw_id_t id) {
 		return swipe_pref("nav.swipe_forward");
 	case SW_SLIDE:
 		return swipe_pref("nav.page_slide");
+	case SW_ACTIONS:
 	case SW_TRACK:
 	case SW_ANIM_MINI:
 	case SW_ANIM_NP:
@@ -110,6 +112,7 @@ static void on_row(lv_event_t *e) {
 		prefs_set("nav.page_slide", on ? "1" : "0");
 		nav_set_page_slide(on);
 		break;
+	case SW_ACTIONS:
 	case SW_TRACK:
 	case SW_ANIM_MINI:
 	case SW_ANIM_NP:
@@ -195,6 +198,7 @@ void lists_page_create(void) {
 	make_switch(card, SW_BACK, false);
 	make_switch(card, SW_FORWARD, false);
 	make_switch(card, SW_SLIDE, false);
+	make_switch(card, SW_ACTIONS, false);
 	make_switch(card, SW_TRACK, true);
 	spacer(col, GROUP_GAP);
 	card = section(col, tr("Track swipe animation"));

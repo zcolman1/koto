@@ -151,6 +151,10 @@ void rows_bind_album_cell(lv_obj_t *row, int cell, const lib_album_t *a, const c
  * the screen's own SHORT_CLICKED handler, so a long press never plays. */
 void rows_on_long_press(lv_obj_t *row, void (*fn)(lv_obj_t *row));
 
+/* Makes a track (key: its path relative to the root) or an album (its identity) a favourite, or no more one, and
+ * toasts it, or why it could not. True when it was saved. */
+bool rows_set_favourite(const char *key, bool album, bool on);
+
 /* The long-press sheet of a track or an album: its title, "Play next", "Add to queue" (the track, or the album's
  * tracks in album order: ui_actions_t.queue_add), "Add to Favourites" or "Remove from Favourites", and Cancel. The
  * favourite choice is saved in user.db and toasted; changed (may be NULL) is called after a saved change, with the

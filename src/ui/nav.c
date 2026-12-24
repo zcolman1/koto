@@ -25,6 +25,7 @@
 #include "src/ui/statusbar.h"
 #include "src/ui/style.h"
 #include "src/ui/swipe.h"
+#include "src/ui/trackswipe.h"
 #include "src/ui/theme.h"
 #include "src/ui/touch.h"
 
@@ -1061,6 +1062,7 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 		}
 	}
 	if (pressed && !nav.touch_down) {
+		trackswipe_press();
 		/* Resolve a released gesture before LVGL dispatches a new press.
 		 * Otherwise a row callback could set destination state, then have
 		 * nav_go's pending-settle completion overwrite it with an old route. */
@@ -1084,6 +1086,10 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 		return;
 	}
 	int32_t dx;
+	if (trackswipe_touch(pressed, x, y, now)) { /* a track's title: its swipe, not the page's */
+		swipe_feed(&nav.swipe, false, x, y, now, &dx); /* which never locked: idle again */
+		return;
+	}
 	swipe_action_t act = swipe_feed(&nav.swipe, pressed, x, y, now, &dx);
 	if (act == SWIPE_BEGIN) {
 		if (close_sheet()) { /* the swipe closes the sheet and moves nothing */
@@ -1131,6 +1137,7 @@ void nav_cancel_touch(void) {
 		nowplaying_pull_up(false, x, y, now);
 	}
 	nav.touch_down = nav.own_touch = false;
+	trackswipe_cancel();
 	if (nav.np_drag) {
 		nav.np_drag = false;
 		nowplaying_side_end(false);

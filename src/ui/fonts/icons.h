@@ -45,6 +45,7 @@
 #define ICON_HARD_DRIVES "\xEE\x8A\xA0" /* U+E2A0 */
 #define ICON_HEADPHONES "\xEE\x8A\xA6" /* U+E2A6 */
 #define ICON_HEART "\xEE\x8A\xA8" /* U+E2A8 */
+#define ICON_HEART_BREAK "\xEE\xAF\xA8" /* U+EBE8 */
 #define ICON_HOURGLASS_MEDIUM "\xEE\x8A\xB8" /* U+E2B8 */
 #define ICON_IMAGE "\xEE\x8B\x8A" /* U+E2CA */
 #define ICON_INFO "\xEE\x8B\x8E" /* U+E2CE */

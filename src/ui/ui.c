@@ -1656,9 +1656,13 @@ void ui_sleep_changed(void) {
 
 static void notify_library(const nav_screen_t *s);
 
-void ui_favourites_changed(void) {
+void ui_favourites_stale(void) {
 	ui.lib_gen++;
 	nowplaying_favourites_changed();
+}
+
+void ui_favourites_changed(void) {
+	ui_favourites_stale();
 	nav_foreach(notify_library);
 }
 
