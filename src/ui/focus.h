@@ -1,10 +1,10 @@
-/* First run's backdrop: light in the accent drifting over the whole screen, and on the welcome koto's name written into it. */
+/* First run's backdrop: light in the accent drifting over the whole screen. */
 #ifndef R1_UI_FOCUS_H
 #define R1_UI_FOCUS_H
 
 #include "src/ui/style.h"
 
-#define FOCUS_FRAME_MS 40
+#define FOCUS_FRAME_MS 33 /* two of the panel's refreshes (32.6 ms): any other time makes long and short frames */
 #define FOCUS_TOUCHES 3
 
 typedef struct {
@@ -16,24 +16,25 @@ typedef struct {
 	lv_obj_t *image;
 	lv_image_dsc_t dsc;
 	role_t bg;
-	uint32_t elapsed, last_tick;
+	uint32_t elapsed, last_tick; /* ms on show since focus_free */
 	focus_touch_t touches[FOCUS_TOUCHES];
 	unsigned n_touches;
-	uint8_t *ink, *when; /* the name's coverage, and the moment each of its pixels is written: NULL without one */
-	bool active, wordmark;
+	struct {
+		int accent, warmth;
+		appearance_t appearance;
+	} look; /* the picture's: a light at rest is drawn again when these change */
+	bool active, live, at_rest;
 } focus_t;
 
-/* The name's place on the screen: across it between the margins, standing on FOCUS_BASELINE. */
-#define FOCUS_NAME_W 432
-#define FOCUS_NAME_H 186
-#define FOCUS_NAME_RISE 182 /* its rows over the baseline */
-#define FOCUS_BASELINE 418 /* with the lines around it, midway between the top and the button */
 #define FOCUS_SOFT_OPA 190 /* the quieter text's, over the light: a grey would go muddy */
 
-/* Create before the page's text. A press stirs the light. */
-void focus_create(focus_t *f, lv_obj_t *parent, role_t bg, bool wordmark);
+/* Create before the page's text. A live light drifts for as long as it is drawn, and a press stirs it. Any other fades in,
+ * slows and is at rest after FOCUS_REST_MS: a frame of the light is most of the one core's time, which a page over long
+ * work (a first scan makes every cover) must leave to it. */
+#define FOCUS_REST_MS 3000
+void focus_create(focus_t *f, lv_obj_t *parent, role_t bg, bool live);
 void focus_resume(focus_t *f); /* exclude the time spent asleep or sliding */
-void focus_draw(focus_t *f);
+void focus_draw(focus_t *f); /* nothing to do, and nothing done, once at rest */
 void focus_free(focus_t *f); /* release the pixels until next shown */
 
 #endif

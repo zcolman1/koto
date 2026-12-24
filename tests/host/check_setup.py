@@ -48,7 +48,7 @@ def steps():
     go = ["wait 350", "dump"]
     out, ini = run([*go[1:], "tapon Get started", *go, "tapon Continue", *go, "tapon Not now", *go, "tapon Continue", *go,
                     "tapon Continue", *go, "tapon Back", *go, "tapon Continue", "wait 350", "tapon Finish", "wait 300"])
-    titles = ["Welcome to", "Appearance", "Wi-Fi", "Date & time", "Your library", "Now Playing", "Your library"]
+    titles = ["Welcome", "Appearance", "Wi-Fi", "Date & time", "Your library", "Now Playing", "Your library"]
     seen = pages(out)
     assert len(seen) == len(titles), out
     for title, labels in zip(titles, seen):
@@ -64,7 +64,7 @@ def quick_taps():
     seen = pages(out)
     assert "Now Playing" in seen[0] and "Your library" not in seen[0], out
     assert "Date & time" in seen[1] and "Your library" not in seen[1], out
-    assert "Welcome to" in seen[2] and "Appearance" in seen[3], out  # back to the first page, and on again
+    assert "Welcome" in seen[2] and "Appearance" in seen[3], out  # back to the first page, and on again
 
 
 def wifi():

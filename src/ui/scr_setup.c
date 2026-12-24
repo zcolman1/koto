@@ -54,6 +54,9 @@
 #define DOT_IDLE_W 8
 #define DOT_GAP 8
 #define DISC_D 148          /* the Wi-Fi step's */
+#define GREET_BOTTOM 410    /* the welcome's greeting ends here, the line under it starts at GREET_SUB_Y */
+#define GREET_SUB_Y 426
+#define GREET_WORDS 8
 #define SLIDE_MS 200        /* a page slide's (nav.c) */
 #define CLOCK_MS 1000
 #define WIFI_BACK_MS 1000   /* the Wi-Fi page shows the network connected for this long, then goes back to Setup */
@@ -72,6 +75,8 @@ static struct {
 	lv_obj_t *next_btn;
 	lv_obj_t *skip_btn, *wifi_btn; /* the Wi-Fi step's, in next_btn's place while there is no connection */
 	focus_t focus;                 /* the welcome's */
+	lv_obj_t *greet[GREET_WORDS + 1]; /* its words, then the line under them */
+	int n_greet;
 	/* Appearance */
 	picker_appearance_t app_picker;
 	lv_obj_t *swatch_disc[SWATCH_COUNT];
@@ -276,13 +281,28 @@ static void build_clock_step(void) {
 
 /* ---- the steps --------------------------------------------------------------- */
 
+/* The welcome's frame: the light, and the greeting rising into place a word at a time, then the line under it. */
+static void draw_welcome(void) {
+	enum { START = 200, STAGGER = 170, RISE_MS = 640, RISE = 22 };
+	focus_draw(&s.focus);
+	for (int i = 0; i < s.n_greet; i++) {
+		int32_t left = 256 - LV_CLAMP(0, ((int32_t)s.focus.elapsed - START - i * STAGGER) * 256 / RISE_MS, 256);
+		left = left * left / 256 * left / 256; /* fast, then settling */
+		int32_t full = i == s.n_greet - 1 ? FOCUS_SOFT_OPA : LV_OPA_COVER;
+		lv_opa_t opa = (lv_opa_t)(full * (256 - left) / 256);
+		if (lv_obj_get_style_text_opa(s.greet[i], 0) == opa) continue;
+		lv_obj_set_style_text_opa(s.greet[i], opa, 0);
+		lv_obj_set_style_translate_y(s.greet[i], RISE * left / 256, 0);
+	}
+}
+
 static void on_tick(lv_timer_t *t) {
 	(void)t;
 	if (s.step == STEP_CLOCK) {
 		refresh_clock();
 		return;
 	}
-	focus_draw(&s.focus);
+	draw_welcome();
 }
 
 /* What moves on a step: only while it is on show, still, and the screen is on. */
@@ -359,7 +379,7 @@ static void go_step(step_t to) {
 		slide_end();
 		return;
 	}
-	if (to == STEP_WELCOME) focus_draw(&s.focus); /* there as the page comes in */
+	if (to == STEP_WELCOME) draw_welcome(); /* there as the page comes in */
 	s.sliding = true;
 	lv_obj_remove_flag(s.pages[to], LV_OBJ_FLAG_HIDDEN);
 	lv_anim_t a;
@@ -521,22 +541,58 @@ static lv_obj_t *make_folder_row(lv_obj_t *card, const char *glyph, const char *
 	return r;
 }
 
+/* The greeting's font has U+0020-007E and 00C0-00FF (0xC3 and one more byte in UTF-8): a text with any other letter is
+ * in the headings'. */
+static bool greet_font_has(const char *text) {
+	for (const unsigned char *c = (const unsigned char *)text; *c; c++) {
+		if (*c < 0x80) continue;
+		if (*c != 0xC3 || !c[1]) return false;
+		c++;
+	}
+	return true;
+}
+
 static void build_step_welcome(lv_obj_t *box) {
 	/* The light is behind everything, the bar's space at the top too. */
 	lv_obj_set_y(box, 0);
 	lv_obj_set_height(box, ROOT_H);
 	focus_create(&s.focus, box, ROLE_BG_GROUPED, true);
-	lv_obj_t *l = make_line(box, type_body, ROLE_TEXT, FOCUS_BASELINE - FOCUS_NAME_RISE - 26 - lv_font_get_line_height(type_body));
-	/* TR: the name, koto, is written large under this line. */
-	lv_label_set_text(l, tr("Welcome to"));
-	l = lv_label_create(box);
+
+	/* TR: the welcome, in large letters on two short lines: a new line (\n) between them. */
+	const char *text = tr("Welcome\nto koto");
+	bool own = greet_font_has(text);
+	lv_obj_t *row = lv_obj_create(box);
+	lv_obj_remove_style_all(row);
+	lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	/* Its own height, not its words': they move as they come in. */
+	lv_obj_set_size(row, 480 - KIT_MARGIN, GREET_BOTTOM - TOP_BAR_Y);
+	lv_obj_set_pos(row, KIT_MARGIN / 2, TOP_BAR_Y);
+	lv_obj_add_flag(row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+	lv_obj_set_style_pad_column(row, own ? 16 : 10, 0);
+	if (own) lv_obj_set_style_pad_row(row, -15, 0); /* the font's lines leave room for accents over capitals */
+	for (const char *w = text; *w && s.n_greet < GREET_WORDS;) {
+		bool more = s.n_greet < GREET_WORDS - 1; /* the last label takes what is left */
+		size_t n = more ? strcspn(w, " \n") : strlen(w);
+		lv_obj_t *l = lv_label_create(row);
+		style_text(l, own ? &greet_semibold_74 : type_display, ROLE_TEXT);
+		if (own) lv_obj_set_style_text_letter_space(l, -3, 0);
+		lv_label_set_text_fmt(l, "%.*s", (int)n, w);
+		if (w > text && w[-1] == '\n') lv_obj_add_flag(l, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+		s.greet[s.n_greet++] = l;
+		w += n;
+		if (*w) w++;
+	}
+
+	lv_obj_t *l = lv_label_create(box);
 	style_text(l, type_label, ROLE_TEXT);
-	lv_obj_set_style_text_opa(l, FOCUS_SOFT_OPA, 0);
 	lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
 	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_width(l, 400);
-	lv_obj_set_pos(l, 40, FOCUS_BASELINE + 28);
-	lv_label_set_text(l, tr("A few quick choices. You can change them later in Settings."));
+	lv_obj_set_pos(l, 40, GREET_SUB_Y);
+	lv_label_set_text(l, tr("Let's set up your player."));
+	s.greet[s.n_greet++] = l;
 }
 
 static void build_step_look(lv_obj_t *box) {

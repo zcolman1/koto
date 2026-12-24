@@ -547,9 +547,6 @@ msgstr ""
 msgid "A change stops the sound for a moment, and is kept for this device."
 msgstr ""
 
-msgid "A few quick choices. You can change them later in Settings."
-msgstr ""
-
 msgid "A name can't contain /"
 msgstr ""
 
@@ -1166,6 +1163,9 @@ msgid "Connecting…"
 msgstr ""
 
 msgid "Continue"
+msgstr ""
+
+msgid "Continue in background"
 msgstr ""
 
 msgid "Continue listening"
@@ -2043,6 +2043,9 @@ msgid "Left"
 msgstr ""
 
 msgid "Length"
+msgstr ""
+
+msgid "Let's set up your player."
 msgstr ""
 
 msgid "Level"
@@ -3873,8 +3876,10 @@ msgctxt "weekday"
 msgid "Wednesday"
 msgstr ""
 
-#. TR: the name, koto, is written large under this line.
-msgid "Welcome to"
+#. TR: the welcome, in large letters on two short lines: a new line (\n) between them.
+msgid ""
+"Welcome\n"
+"to koto"
 msgstr ""
 
 msgid "When the screen is off"

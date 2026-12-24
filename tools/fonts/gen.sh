@@ -5,7 +5,7 @@
 #     Latin Extended subsets;
 #   - the lock screen's clock fonts (digits only): Inter Bold, DM Serif Display,
 #     Fredoka and Barlow Condensed (OFL), from @fontsource;
-#   - first run's name and count: Outfit Light (OFL), from @fontsource;
+#   - first run's greeting and count: Outfit SemiBold (OFL), from @fontsource;
 #   - Phosphor icon fonts (MIT) from @phosphor-icons/web, the glyphs listed in
 #     tools/fonts/icons.txt (one font per line, format in that file), and the icons
 #     Phosphor lacks from tools/fonts/own_icons.py.
@@ -193,11 +193,11 @@ lock tall "$barlow/files/barlow-condensed-latin-600-normal.woff" 148 290
 # The library count while it is first scanned, and Setup's clock: Inter Regular digits, the colon and a thin space, 88 px.
 "$conv" "${COMMON[@]}" --size 88 --lv-font-name count_regular_88 -o "$tmp/count_regular_88.c" \
 	--font "$inter/files/inter-latin-400-normal.woff" -r 0x30-0x3A,0x2009
-# First run: the three letters of koto, as wide as the screen's margins leave, and the library count.
-"$conv" "${COMMON[@]}" --size 256 --lv-font-name koto_light_256 -o "$tmp/koto_light_256.c" \
-	--font "$outfit/files/outfit-latin-300-normal.woff" --symbols kot
-"$conv" "${COMMON[@]}" --size 128 --lv-font-name scan_light_128 -o "$tmp/scan_light_128.c" \
-	--font "$outfit/files/outfit-latin-300-normal.woff" -r 0x20,0x25,0x30-0x39
+# First run: the greeting (Latin-1's letters, for translations), and the library count.
+"$conv" "${COMMON[@]}" --size 74 --lv-font-name greet_semibold_74 -o "$tmp/greet_semibold_74.c" \
+	--font "$outfit/files/outfit-latin-600-normal.woff" -r 0x20-0x7E,0xC0-0xFF
+"$conv" "${COMMON[@]}" --size 104 --lv-font-name scan_semibold_104 -o "$tmp/scan_semibold_104.c" \
+	--font "$outfit/files/outfit-latin-600-normal.woff" -r 0x20,0x25,0x30-0x39
 # The recap's hours: Inter Bold digits only, 200 px.
 "$conv" "${COMMON[@]}" --size 200 --lv-font-name recap_bold_200 -o "$tmp/recap_bold_200.c" \
 	--font "$inter/files/inter-latin-700-normal.woff" -r 0x30-0x39

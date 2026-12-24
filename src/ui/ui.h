@@ -877,6 +877,8 @@ void ui_volume_state(bool *shown, int *level, bool *grown);
 /* The toast's container, its icon and text labels inside (hidden when none shows): the host
  * checks read it. */
 struct _lv_obj_t *ui_toast_obj(void);
+/* The pill that tells how far a scan is, its label inside (hidden when none shows): for the host checks too. */
+struct _lv_obj_t *ui_pill_obj(void);
 /* Hides the toast now, if one shows. */
 void ui_toast_hide(void);
 /* The power page (powerpage.h), over everything: a slide to power off (0), Restart (1) and Cancel. on_choice gets

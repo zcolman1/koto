@@ -14,8 +14,10 @@
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
 
-/* As the welcome: a line, the count standing where the name stood, a line under it; then the track. */
-enum { TRACK_W = 292, TRACK_X = (480 - TRACK_W) / 2, TRACK_Y = FOCUS_BASELINE + 88, TRACK_H = 5, DIGIT_W = 75, DIGIT_H = 90, SPACE_W = 24 };
+/* As the welcome: the count standing where the greeting stood, a line over it and one under; then the track. */
+enum { BASELINE = 412, TRACK_W = 292, TRACK_X = (480 - TRACK_W) / 2, TRACK_Y = BASELINE + 88, TRACK_H = 5, DIGIT_W = 68, DIGIT_H = 75, SPACE_W = 20,
+	LEAVE_W = 312, LEAVE_H = 52 };
+#define LEAVE_AFTER 5.0f /* s of covers before the way out shows: a small library is ready by then */
 
 typedef enum { PH_STARTING, PH_SCANNING, PH_COVERS, PH_READY } phase_t;
 
@@ -27,8 +29,10 @@ static struct {
 	lv_obj_t *detail_lbl, *ready_lbl;
 	lv_obj_t *artist_lbl;
 	lv_obj_t *album_lbl;
-	lv_font_t digits;
+	lv_obj_t *leave_btn; /* while the covers are made: everything else is in the library by then */
+	lv_font_t digits, total; /* the count as it runs, and once it is done */
 	float next_sample, next_album;
+	uint32_t last_tick; /* lv_tick's, at the last frame */
 
 	lv_timer_t *timer;
 	phase_t phase;
@@ -53,14 +57,18 @@ static inline float clampf(float x, float lo, float hi) {
 
 /* ---- typography & lifecycle ------------------------------------------------- */
 
-/* Equal advances keep the leading digits still as the last ones change; the thin space between thousands is the font's
- * own space, narrower. */
-static bool count_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint32_t ch, uint32_t next) {
+/* The thin space between thousands is the font's own space, narrower. */
+static bool total_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint32_t ch, uint32_t next) {
 	bool thin = ch == 0x2009;
-	if (!scan_light_128.get_glyph_dsc(font, glyph, thin ? ' ' : ch, next)) return false;
-	if (thin) {
-		glyph->adv_w = SPACE_W;
-	} else if (ch >= '0' && ch <= '9') {
+	if (!scan_semibold_104.get_glyph_dsc(font, glyph, thin ? ' ' : ch, next)) return false;
+	if (thin) glyph->adv_w = SPACE_W;
+	return true;
+}
+
+/* Equal advances keep the leading digits still as the last ones change. */
+static bool count_glyph(const lv_font_t *font, lv_font_glyph_dsc_t *glyph, uint32_t ch, uint32_t next) {
+	if (!total_glyph(font, glyph, ch, next)) return false;
+	if (ch >= '0' && ch <= '9') {
 		glyph->ofs_x += (DIGIT_W - (int)glyph->adv_w) / 2;
 		glyph->adv_w = DIGIT_W;
 	}
@@ -73,6 +81,13 @@ static void fmt_count(size_t n, char *out, size_t cap) {
 	else if (n >= 1000000) snprintf(out, cap, "%zu %03zu %03zu", n / 1000000, (n / 1000) % 1000, n % 1000);
 	else if (n >= 1000) snprintf(out, cap, "%zu %03zu", n / 1000, n % 1000);
 	else snprintf(out, cap, "%zu", n);
+}
+
+static void show_leave(void) {
+	bool on = s.phase == PH_COVERS && !s.preview && s.phase_age >= LEAVE_AFTER;
+	if (on == !lv_obj_has_flag(s.leave_btn, LV_OBJ_FLAG_HIDDEN)) return;
+	if (on) lv_obj_fade_in(s.leave_btn, 600, 0);
+	lv_obj_set_flag(s.leave_btn, LV_OBJ_FLAG_HIDDEN, !on);
 }
 
 static void refresh_copy(void) {
@@ -98,18 +113,19 @@ static void refresh_copy(void) {
 	bool ready = s.phase == PH_READY && ui_library();
 	lv_obj_set_flag(s.ready_lbl, LV_OBJ_FLAG_HIDDEN, !ready);
 	/* Use the smaller fonts only for numbers wider than the screen. */
-	const lv_font_t *font = &s.digits;
+	const lv_font_t *font = s.phase == PH_READY ? &s.total : &s.digits;
 	if (s.phase != PH_COVERS && s.files_found >= 1000000)
 		font = s.files_found >= 10000000 ? type_display : &count_regular_88;
 	if (lv_obj_get_style_text_font(s.count_lbl, 0) != font)
 		lv_obj_set_style_text_font(s.count_lbl, font, 0);
 	kit_label_set(s.count_lbl, num);
 	kit_label_set(s.detail_lbl, detail);
-	lv_obj_set_y(s.count_lbl, FOCUS_BASELINE - (font->line_height - font->base_line));
+	lv_obj_set_y(s.count_lbl, BASELINE - (font->line_height - font->base_line));
 	/* Over the digits, or straight over the line that has none. */
-	lv_obj_set_y(s.ready_lbl, FOCUS_BASELINE - (num[0] ? DIGIT_H + 26 : 0) - lv_font_get_line_height(type_body));
+	lv_obj_set_y(s.ready_lbl, BASELINE - (num[0] ? DIGIT_H + 26 : 0) - lv_font_get_line_height(type_body));
 	lv_obj_set_flag(s.track, LV_OBJ_FLAG_HIDDEN, !num[0]);
 	lv_obj_set_flag(s.fill, LV_OBJ_FLAG_HIDDEN, !num[0]);
+	show_leave();
 }
 
 /* Read actual progress between commits. Give each discovery time to be read,
@@ -130,29 +146,36 @@ static void sample_scan(void) {
 }
 
 static void finish_to_home(void) {
-	if (!s.running) return;
+	if (!s.running || !s.timer) return; /* already on the way: a tap as the scan ends, a second tap */
 	/* Stay active until loading_hide, including the slide back to Home. */
-	if (s.timer) {
-		lv_timer_delete(s.timer);
-		s.timer = NULL;
-	}
+	lv_timer_delete(s.timer);
+	s.timer = NULL;
 	nav_set_home_stop(SCR_COUNT);
 	nav_home();
 	dac_bar_sync();
 }
 
+/* The scan goes on: Home shows its covers' count (ui.c's pill), and a later scan makes any that a restart left out. */
+static void on_leave(lv_event_t *e) {
+	(void)e;
+	finish_to_home();
+}
+
 static void on_tick(lv_timer_t *tm) {
 	(void)tm;
 	if (!s.running || s.screen_off) return;
-	float dt = (float)FOCUS_FRAME_MS / 1000.0f;
+	uint32_t now = lv_tick_get(), ms = LV_MIN(now - s.last_tick, 100u);
+	float dt = (float)ms / 1000.0f;
+	s.last_tick = now;
 	s.t += dt;
 	s.phase_age += dt;
 	sample_scan();
+	show_leave();
 
 	float target_ratio = s.phase == PH_READY ? 1.0f
 		: (s.phase == PH_COVERS && s.covers_total > 0) ? clampf((float)s.covers_done / (float)s.covers_total, 0.0f, 1.0f)
 		: 0.0f;
-	s.ratio_shown += (target_ratio - s.ratio_shown) * 0.24f;
+	s.ratio_shown += (target_ratio - s.ratio_shown) * 0.2f;
 
 	if (s.phase == PH_READY && !s.preview && s.phase_age >= s.ready_hold) {
 		finish_to_home();
@@ -185,6 +208,7 @@ static void loading_show(intptr_t arg, int32_t scroll_y) {
 	s.covers_done = 0;
 	s.covers_total = 0;
 	s.t = 0.0f;
+	s.last_tick = lv_tick_get();
 	s.phase_age = 0.0f;
 	s.ratio_shown = 0.0f;
 	s.ready_hold = 1.35f;
@@ -337,15 +361,30 @@ void loading_create(void) {
 	}
 	lv_obj_set_style_bg_opa(s.track, 56, 0);
 
-	s.digits = scan_light_128;
+	s.digits = scan_semibold_104;
 	s.digits.get_glyph_dsc = count_glyph;
+	s.total = scan_semibold_104;
+	s.total.get_glyph_dsc = total_glyph;
 	s.count_lbl = line_label(root, &s.digits, ROLE_TEXT, 0);
-	s.detail_lbl = line_label(root, type_body, ROLE_TEXT, FOCUS_BASELINE + 24);
+	s.detail_lbl = line_label(root, type_body, ROLE_TEXT, BASELINE + 24);
 	s.ready_lbl = line_label(root, type_body, ROLE_TEXT, 0);
 	lv_label_set_text(s.ready_lbl, tr("Library ready"));
 	s.artist_lbl = line_label(root, type_button, ROLE_TEXT, TRACK_Y + 34);
 	s.album_lbl = line_label(root, type_label, ROLE_TEXT, TRACK_Y + 70);
 	lv_obj_set_style_text_opa(s.album_lbl, FOCUS_SOFT_OPA, 0);
+
+	s.leave_btn = kit_button(root, KIT_BUTTON_SECONDARY, NULL, tr("Continue in background"), (480 - LEAVE_W) / 2,
+		800 - KIT_MARGIN - (KIT_BUTTON_H + LEAVE_H) / 2, LEAVE_W, on_leave, NULL);
+	/* A small pill, its middle where the setup's buttons have theirs; it takes a finger as they do. */
+	lv_obj_set_height(s.leave_btn, LEAVE_H);
+	lv_obj_set_style_radius(s.leave_btn, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_ext_click_area(s.leave_btn, (KIT_BUTTON_H - LEAVE_H) / 2);
+	lv_obj_set_style_text_font(kit_button_label(s.leave_btn), type_label, 0);
+	/* Clear, as the track is: the light shows through, and waiting stays the page's first offer. */
+	style_pressable(s.leave_btn, ROLE_TEXT, ROLE_TEXT);
+	lv_obj_set_style_bg_opa(s.leave_btn, 30, 0);
+	lv_obj_set_style_bg_opa(s.leave_btn, 64, LV_STATE_PRESSED);
+	lv_obj_add_flag(s.leave_btn, LV_OBJ_FLAG_HIDDEN);
 
 	nav_register(SCR_LOADING, &s.scr);
 }

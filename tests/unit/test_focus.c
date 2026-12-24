@@ -29,7 +29,7 @@ static void test_welcome(void) {
 		focus_draw(&m);
 		CHECK(memcmp(before, m.dsc.data, m.dsc.data_size) == 0);
 		/* Compare with the untouched backdrop at the same instant. The
-		 * lettering stays put even on repeated presses, and the light fades. */
+		 * presses' waves fade, and leave the light as it would have been. */
 		focus_t idle;
 		focus_create(&idle, page, ROLE_BG_GROUPED, true);
 		focus_draw(&idle);
@@ -62,7 +62,7 @@ static void test_loading(void) {
 	focus_create(&m, lv_screen_active(), ROLE_BG, false);
 	nighttint_set(80);
 	focus_draw(&m);
-	CHECK(m.dsc.data && !m.ink);
+	CHECK(m.dsc.data);
 	if (m.dsc.data) {
 		const uint16_t *px = (const uint16_t *)m.dsc.data;
 		size_t last = m.dsc.data_size / 2 - 1;
@@ -71,6 +71,44 @@ static void test_loading(void) {
 	nighttint_set(0);
 	focus_free(&m);
 	lv_obj_delete(m.image);
+}
+
+/* A light that is not live slows to a stop, then is drawn again only for a new colour, appearance or tint. */
+static void test_rest(void) {
+	focus_t m;
+	lv_obj_t *page = lv_obj_create(lv_screen_active());
+	focus_create(&m, page, ROLE_BG, false);
+	focus_draw(&m);
+	uint8_t *was = malloc(m.dsc.data_size);
+	CHECK(was && m.dsc.data);
+	if (was && m.dsc.data) {
+		for (int t = 0; t < FOCUS_REST_MS; t += 500) {
+			memcpy(was, m.dsc.data, m.dsc.data_size);
+			lv_tick_inc(500);
+			CHECK(!m.at_rest);
+			focus_draw(&m);
+			CHECK(memcmp(was, m.dsc.data, m.dsc.data_size) != 0);
+		}
+		CHECK(m.at_rest);
+		memcpy(was, m.dsc.data, m.dsc.data_size);
+		uint16_t *px = (uint16_t *)m.dsc.data;
+		px[0] ^= 0xffff; /* at rest it is not drawn at all: a mark on it stays */
+		lv_tick_inc(5000);
+		focus_draw(&m);
+		CHECK(px[0] == (uint16_t)(((uint16_t *)was)[0] ^ 0xffff));
+		nighttint_set(60);
+		focus_draw(&m);
+		CHECK(m.at_rest && memcmp(was, m.dsc.data, m.dsc.data_size) != 0);
+		nighttint_set(0);
+		focus_draw(&m);
+		CHECK(memcmp(was, m.dsc.data, m.dsc.data_size) == 0); /* where it stood */
+	}
+	free(was);
+	focus_free(&m);
+	focus_draw(&m); /* shown again: from the start */
+	CHECK(!m.at_rest && m.elapsed == 0);
+	focus_free(&m);
+	lv_obj_delete(page);
 }
 
 /* Changing just the accent re-colours both backdrops, even for a
@@ -106,56 +144,13 @@ static void test_accent(void) {
 	}
 }
 
-/* Pixels of the name that differ between two frames. */
-static int name_diff(const uint16_t *a, const uint16_t *b, int x0, int x1) {
-	int n = 0;
-	for (int y = FOCUS_BASELINE - FOCUS_NAME_RISE; y < FOCUS_BASELINE; y++) {
-		for (int x = x0; x < x1; x++) n += a[y * 480 + x] != b[y * 480 + x];
-	}
-	return n;
-}
-
-/* The same light with and without the name: nothing at first, then k before the last o, then all of it, k's stem solid
- * from its top to the baseline. */
-static void test_name(void) {
-	focus_t named, bare;
-	lv_obj_t *page = lv_obj_create(lv_screen_active());
-	focus_create(&named, page, ROLE_BG_GROUPED, true);
-	focus_create(&bare, page, ROLE_BG_GROUPED, false);
-	focus_draw(&named);
-	focus_draw(&bare);
-	CHECK(named.ink && !bare.ink && named.dsc.data && bare.dsc.data);
-	if (named.ink && named.dsc.data && bare.dsc.data) {
-		const uint16_t *a = (const uint16_t *)named.dsc.data, *b = (const uint16_t *)bare.dsc.data;
-		CHECK(name_diff(a, b, 0, 480) == 0);
-		lv_tick_inc(900);
-		focus_draw(&named);
-		focus_draw(&bare);
-		CHECK(name_diff(a, b, 24, 126) > 1000 && name_diff(a, b, 335, 456) == 0);
-		lv_tick_inc(1500);
-		focus_draw(&named);
-		focus_draw(&bare);
-		int whole = name_diff(a, b, 24, 456);
-		CHECK(name_diff(a, b, 335, 456) > 4000 && whole == name_diff(a, b, 0, 480));
-		uint16_t text = lv_color_to_u16(lv_color_hex(style_rgb(ROLE_TEXT)));
-		for (int y = FOCUS_BASELINE - FOCUS_NAME_RISE + 3; y < FOCUS_BASELINE - 1; y++) CHECK(a[y * 480 + 32] == text);
-		lv_tick_inc(5000);
-		focus_draw(&named);
-		focus_draw(&bare);
-		CHECK(name_diff(a, b, 0, 480) >= whole - 200); /* it stays (a pixel of the light can be the text's own) */
-	}
-	focus_free(&named);
-	focus_free(&bare);
-	CHECK(!named.ink);
-	lv_obj_delete(page);
-}
-
-/* The light reaches every edge of the screen, in both appearances. */
+/* The light reaches every edge of the screen, in both appearances, and on a dark page the lower half is about as bright
+ * as the upper one all the while it drifts. */
 static void test_cover(void) {
 	for (int light = 0; light <= 1; light++) {
 		style_init(light ? APPEARANCE_LIGHT : APPEARANCE_DARK, ACCENT_DEFAULT, ACCENT_ON_ALL);
 		focus_t m;
-		focus_create(&m, lv_screen_active(), ROLE_BG_GROUPED, false);
+		focus_create(&m, lv_screen_active(), ROLE_BG_GROUPED, true);
 		focus_draw(&m);
 		lv_tick_inc(2000);
 		focus_draw(&m);
@@ -167,6 +162,13 @@ static void test_cover(void) {
 				for (int x = 0; x < 240; x++) same += px[y * 480 + x] == bg;
 			}
 			CHECK(same == 0);
+			for (int i = 0; !light && i < 12; i++) {
+				long half[2] = {0, 0};
+				for (int k = 0; k < 480 * 800; k++) half[k >= 480 * 400] += (px[k] >> 11) + (px[k] >> 6 & 31) + (px[k] & 31);
+				CHECK(half[1] * 4 > half[0] * 3 && half[0] * 4 > half[1] * 3);
+				lv_tick_inc(1000);
+				focus_draw(&m);
+			}
 		}
 		focus_free(&m);
 		lv_obj_delete(m.image);
@@ -180,7 +182,7 @@ void run_focus_tests(void) {
 	RUN(test_welcome);
 	style_init(APPEARANCE_LIGHT, 333, ACCENT_ON_ALL);
 	RUN(test_loading);
+	RUN(test_rest);
 	RUN(test_accent);
-	RUN(test_name);
 	RUN(test_cover);
 }

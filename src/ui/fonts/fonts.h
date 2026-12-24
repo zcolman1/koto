@@ -24,8 +24,9 @@ extern const lv_font_t lock_bold, lock_serif, lock_rounded, lock_tall;
 extern const lv_font_t lock_bold_big, lock_serif_big, lock_rounded_big, lock_tall_big;
 /* Setup's clock and long library counts: Inter Regular, digits 0-9, ':' and U+2009, 88 px. */
 extern const lv_font_t count_regular_88;
-/* First run, Outfit Light: the letters k, o and t of the name, and the library count's digits, percent sign and space. */
-extern const lv_font_t koto_light_256, scan_light_128;
+/* First run, Outfit SemiBold: the greeting's letters (U+0020-007E and 00C0-00FF), and the library count's digits, percent
+ * sign and space. */
+extern const lv_font_t greet_semibold_74, scan_semibold_104;
 /* The recap's hours: Inter Bold, digits 0-9 only, 200 px. */
 extern const lv_font_t recap_bold_200;
 /* The clock font for a face, big for the big clock's: never NULL. An unknown face gives Bold. */
