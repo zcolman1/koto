@@ -1,6 +1,60 @@
 # Changes
 
-## 0.9.1 (beta, unreleased)
+## 0.9.2 (beta, unreleased)
+
+### Button actions
+- In **Settings > Controls > Button actions**, choose what a press, a double press or a hold of
+  each side button does, and what holding the power button does. The page shows each side
+  button's action right beside the button itself. **Headphone remote** does the same for one,
+  two and three clicks.
+- A button can play, shuffle or open a playlist, album or artist you pick, start a genre or a
+  radio station, or add the song playing to a playlist. It can also continue your book or
+  podcast, set the sleep timer, change the equalizer preset, or open a page such as Spotify,
+  Lyrics or this song's album, even with the screen off.
+- Hold Next for the previous track, or to start the song again once it is under way.
+
+### First-time setup
+- Setup opens with a welcome over moving light in your accent colour that fills the screen,
+  then asks one thing per page: appearance, Wi-Fi, date and time,
+  music folders and how Now Playing opens. The pages slide, and you can go back at any point.
+- Stay on the loading screen and every album cover is ready when you start. If that takes a
+  while, **Continue in background** opens Home early; a message counts the covers still to come.
+- Join Wi-Fi during setup and the time sets itself. Date & time shows a large clock with
+  just the time zone and 24-hour options. Skip Wi-Fi and you can set the time by hand.
+- Changing the time zone after the clock was set over Wi-Fi no longer leaves the time wrong,
+  and changing a clock option no longer drops the seconds.
+
+### Library and playback
+- Swipe right on a track's title in a list to add it to the queue, or left to add it to
+  Favourites or take it out. Slide back the other way before letting go to switch between
+  the two. A swipe that starts on the cover or the track number still goes
+  back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
+- **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
+  while it is paused, instead of starting again from the first track. Spotify and TIDAL
+  lists do the same.
+- Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
+- Track titles use the space beside short durations.
+- With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the
+  folder picker use the space the mini player would have taken. Home keeps the same
+  layout without a card, with the rows that need one dimmed.
+
+### Spotify
+- Spotify blocks some accounts, mostly newer ones, from playing in koto, even with paid Premium.
+  koto now tells you when that happens, or when Spotify refuses the sign-in, instead of skipping
+  every song.
+- When Spotify limits how fast songs can load, koto waits and tries again before it skips one.
+- Spotify's sign-in page says what you need, and that your phone only signs you in: you choose
+  the music on the R1.
+
+### Power page and settings
+- The power page has two buttons, **Power off** and **Restart**. Hold one until its ring closes.
+  The screen then says "Powering off" or "Restarting" and the ring keeps moving until the R1
+  is off, instead of freezing.
+- Delete, Clear and other red choices are easier to read in dark mode.
+- **Colour** in Display is now **Screen calibration**, so it isn't mistaken for the accent colour.
+  Equalizer settings are now called **presets**.
+
+## 0.9.1 (beta)
 
 **Updating from 0.9.0?** Copy `r1.upt` to the top level of the SD card and choose
 **Settings > System > Update from SD card**. Once you're on 0.9.1, you can get future
@@ -30,7 +84,6 @@ releases over Wi-Fi.
 - Open the queue's **…** menu to save local tracks as a playlist or clear everything
   except the song playing. Saved playlists leave out streamed songs.
 - Swiping across the title or artist no longer skips a track.
-- Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 
 ### Spotify and TIDAL
 - Tap the heart in Now Playing to like or unlike a song. Hold it to add the song to a
@@ -42,19 +95,9 @@ releases over Wi-Fi.
   and Up next show which service each song comes from.
 - On Spotify, tap **+** on an album to save it. Hold a song in a list or its title in
   Now Playing and choose **Go to song radio** to hear similar tracks.
-- Spotify blocks some accounts, mostly newer ones, from playing in koto, even with paid Premium.
-  koto now tells you when that happens, or when Spotify refuses the sign-in, instead of skipping
-  every song.
-- When Spotify limits how fast songs can load, koto waits and tries again before it skips one.
-- Spotify's sign-in page says what you need, and that your phone only signs you in: you choose
-  the music on the R1.
 - Online shows saved account names and waits until you open a service to connect.
 
 ### Library and playlists
-- Swipe right on a track's title in a list to add it to the queue, or left to add it to
-  Favourites or take it out. Slide back the other way before letting go to switch between
-  the two. A swipe that starts on the cover or the track number still goes
-  back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
 - Favourites, Spotify's Liked Songs and TIDAL's Tracks show up to nine covers from the
   songs you liked most recently.
 - Playlists get a backdrop made from the artwork, a total playing time and a **…** menu.
@@ -64,28 +107,13 @@ releases over Wi-Fi.
   credit the whole album to the first song's artist.
 - Search finds playlists by name and remembers recent searches. Tap one to repeat it or
   tap Clear to forget them.
-- **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
-  while it is paused, instead of starting again from the first track. Spotify and TIDAL
-  lists do the same.
-- Track titles use the space beside short durations.
 - Missing covers load before the album grid reappears. Empty lists hide the A–Z strip.
 
 ### Equalizer
-- See the active curve and a preview beside each saved preset. Tap **+** to create or
-  import one. Opening a preset to edit it leaves the sound as it was.
+- See the active curve and a preview beside each saved setting. Tap **+** to create or
+  import one. Opening a setting to edit it leaves the sound as it was.
 - Pick a band, then slide the scale, use **−** and **+**, or tap the value to type it.
   The scale pauses at 0 dB. Switch the EQ off and on in the editor to compare.
-
-### First-time setup
-- Setup opens with a welcome over moving light in your accent colour that fills the screen,
-  then asks one thing per page: appearance, Wi-Fi, date and time,
-  music folders and how Now Playing opens. The pages slide, and you can go back at any point.
-- Stay on the loading screen and every album cover is ready when you start. If that takes a
-  while, **Continue in background** opens Home early; a message counts the covers still to come.
-- Join Wi-Fi during setup and the time sets itself. Date & time shows a large clock with
-  just the time zone and 24-hour options. Skip Wi-Fi and you can set the time by hand.
-- Changing the time zone after the clock was set over Wi-Fi no longer leaves the time wrong,
-  and changing a clock option no longer drops the seconds.
 
 ### Podcasts and settings
 - A show's **Resume** button picks up the last unfinished episode you listened to,
@@ -96,25 +124,8 @@ releases over Wi-Fi.
 - Books, podcasts and the sleep timer show time remaining in the same format.
 - Search for a city in **Time zone** and see its UTC offset. Settings pages keep your
   scroll position when you return.
-- Delete, Clear and other red choices are easier to read in dark mode.
-- **Colour** in Display is now **Screen calibration**, so it isn't mistaken for the accent colour.
-- The power page has two buttons, **Power off** and **Restart**. Hold one until its ring closes.
-  The screen then says "Powering off" or "Restarting" and the ring keeps moving until the R1
-  is off, instead of freezing.
 - Menus and sheets stand out more clearly, especially in light mode. The controls at the
   top of an album poster adapt to the artwork behind each one.
-- With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the
-  folder picker use the space the mini player would have taken. Home keeps the same
-  layout without a card, with the rows that need one dimmed.
-- In **Settings > Controls > Button actions**, choose what a press, a double press or a hold of
-  each side button does, and what holding the power button does. The page shows each side
-  button's action right beside the button itself. **Headphone remote** does the same for one,
-  two and three clicks.
-- A button can play, shuffle or open a playlist, album or artist you pick, start a genre or a
-  radio station, or add the song playing to a playlist. It can also continue your book or
-  podcast, set the sleep timer, change the equalizer preset, or open a page such as Spotify,
-  Lyrics or this song's album, even with the screen off.
-- Hold Next for the previous track, or to start the song again once it is under way.
 
 ### Updates over Wi-Fi
 - **Settings > System > Updates** downloads signed releases to the SD card. You can keep

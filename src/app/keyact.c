@@ -77,7 +77,7 @@ static void start_shuffle(library_shuffle_t kind) {
 		ui_toast("%s", kind == LIBRARY_SHUFFLE_FAV_TRACKS ? tr("Shuffling favourites") :
 			kind == LIBRARY_SHUFFLE_FAV_ALBUMS ? tr("Shuffling favourite albums") :
 			kind == LIBRARY_SHUFFLE_ALBUMS ? tr("Shuffling albums") : tr("Shuffling all songs"));
-	else ui_toast("%s", !ui_library() ? tr("No card") : 
+	else ui_toast("%s", !ui_library() ? tr("No card") :
 		kind == LIBRARY_SHUFFLE_FAV_TRACKS || kind == LIBRARY_SHUFFLE_FAV_ALBUMS ? tr("No favourites yet") : tr("No music yet"));
 }
 
