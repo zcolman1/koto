@@ -10,7 +10,9 @@
 
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
+#include "src/core/uigate.h"
 #include "src/core/utf8.h"
+#include "src/device/display.h"
 #include "src/ui/backdrop.h"
 #include "src/ui/coverflow.h"
 #include "src/ui/cpanel.h"
@@ -1125,6 +1127,13 @@ void ui_power_sheet(void (*on_choice)(int choice)) {
 
 void ui_power_sheet_close(void) {
 	powerpage_close();
+}
+
+void ui_closing(bool restart) {
+	if (display_is_asleep()) return;
+	ui_toast_hide(); /* "Battery empty: powering off" has been read */
+	powerpage_closing(restart);
+	uigate_busy(false); /* no frame follows: whatever closes next runs at full speed */
 }
 
 bool ui_sheet_is_open(void) {

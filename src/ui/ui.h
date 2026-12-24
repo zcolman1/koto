@@ -886,11 +886,15 @@ struct _lv_obj_t *ui_toast_obj(void);
 struct _lv_obj_t *ui_pill_obj(void);
 /* Hides the toast now, if one shows. */
 void ui_toast_hide(void);
-/* The power page (powerpage.h), over everything: a slide to power off (0), Restart (1) and Cancel. on_choice gets
+/* The power page (powerpage.h), over everything: Power off (0) and Restart (1), each held, and Cancel. on_choice gets
  * the choice, or -1 when it closed otherwise (Cancel, screen off, another open). An open sheet closes first. */
 void ui_power_sheet(void (*on_choice)(int choice));
 /* Closes the power page if it is open (its on_choice gets -1), as at screen off. */
 void ui_power_sheet_close(void);
+/* The R1 is about to power off or restart, whoever asked: "Powering off" or "Restarting" on the panel now, its ring
+ * going round by itself until the process ends (powerpage_closing). The last thing drawn: no LVGL after it. Nothing
+ * with the screen off. */
+void ui_closing(bool restart);
 bool ui_sheet_is_open(void); /* any sheet (not the power page) */
 /* A sheet of a title and a paragraph, closed by a tap anywhere (an action refused, and why). Replaces an open sheet. */
 void ui_notice(const char *title, const char *body);

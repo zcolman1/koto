@@ -847,6 +847,100 @@ static void test_sheet_dismissal_reports_minus_one(void) {
 	idle();
 }
 
+/* The finger down at x, y for ms, and up again. */
+static void press_for(int32_t x, int32_t y, int ms) {
+	for (int t = 0; t < ms; t += 16) frame(true, x, y);
+	idle();
+}
+
+/* Power off (left) and Restart (right) are held until their ring has closed; anything shorter, or that wanders off,
+ * is nothing. The choice comes once, as the ring closes. */
+static void test_power_page_holds(void) {
+	enum { OFF_X = 124, RESTART_X = 356, Y = 354 };
+	setup();
+	if (!powerpage_root()) powerpage_create();
+	power_calls = 0;
+	powerpage_open(on_power);
+	for (int n = 0; n < 3; n++) { /* a moment apart: they do not add up */
+		for (int t = 0; t < POWERPAGE_HOLD_MS * 3 / 4; t += 16) frame(true, OFF_X, Y);
+		frame(false, OFF_X, Y);
+	}
+	idle();
+	/* The UI held up during a tap: the lift is read late, but no hold has come of it. */
+	for (int n = 0; n < 5; n++) frame(true, OFF_X, Y);
+	lv_tick_inc(POWERPAGE_HOLD_MS * 3);
+	frame(true, OFF_X, Y);
+	idle();
+	press_for(240, 550, POWERPAGE_HOLD_MS * 2); /* on neither */
+	CHECK(power_calls == 0 && powerpage_is_open());
+	for (int t = 0; t < POWERPAGE_HOLD_MS / 2; t += 16) frame(true, OFF_X, Y);
+	press_for(RESTART_X, Y, POWERPAGE_HOLD_MS * 2); /* a slide onto the other holds neither */
+	CHECK(power_calls == 0 && powerpage_is_open());
+	press_for(OFF_X + 100, Y, POWERPAGE_HOLD_MS * 2); /* the ring's edge */
+	CHECK(power_calls == 1 && power_choice == 0);
+	press_for(RESTART_X, Y, POWERPAGE_HOLD_MS * 2); /* it is chosen: nothing more counts */
+	CHECK(power_calls == 1);
+	powerpage_close();
+	CHECK(power_calls == 1);
+
+	powerpage_open(on_power);
+	press_for(RESTART_X, Y, POWERPAGE_HOLD_MS + 100);
+	CHECK(power_calls == 2 && power_choice == 1);
+	powerpage_close();
+
+	/* It has been heard while the button still slides, and closing (the screen going off) says nothing more. */
+	powerpage_open(on_power);
+	for (int t = 0; t < POWERPAGE_HOLD_MS + 100; t += 16) frame(true, RESTART_X, Y);
+	CHECK(power_calls == 3 && power_choice == 1 && powerpage_is_open());
+	powerpage_close();
+	idle();
+	CHECK(power_calls == 3 && !powerpage_is_open());
+
+	/* Cancel, and a hold left by it: -1, once. */
+	powerpage_open(on_power);
+	press_for(240, 720, 80);
+	CHECK(power_calls == 4 && power_choice == -1 && !powerpage_is_open());
+
+	/* Closed under the finger (the empty battery's warning): that touch does not go on to the page below. */
+	nav_go(SCR_ALBUM, 0);
+	idle();
+	powerpage_open(on_power);
+	for (int n = 0; n < 5; n++) frame(true, OFF_X, Y);
+	powerpage_close();
+	CHECK(power_calls == 5 && power_choice == -1);
+	for (int x = OFF_X; x <= 400; x += 20) frame(true, x, Y);
+	frame(false, 400, Y);
+	idle();
+	CHECK(nav_current() == &album && x_of(&album) == 0);
+	swipe_commit(); /* the next one does */
+	CHECK(nav_current() == &home);
+
+	/* Opened under a finger (the power key): what it is on gets no tap from its lift, and a page swipe goes back. */
+	at_album();
+	for (int n = 0; n < 5; n++) frame(true, 240, 160); /* its row */
+	powerpage_open(on_power);
+	press_for(240, 160, 80);
+	CHECK(clicks == 0 && powerpage_is_open());
+	powerpage_close();
+	press_for(240, 160, 80);
+	CHECK(clicks == 1);
+	for (int x = 40; x <= 300; x += 20) frame(true, x, 400);
+	CHECK(x_of(&album) > 0);
+	powerpage_open(on_power);
+	CHECK(x_of(&album) == 0);
+	press_for(300, 400, 80);
+	press_for(240, 720, 80); /* Cancel, by a tap */
+	CHECK(power_calls == 7 && !powerpage_is_open() && nav_current() == &album && x_of(&album) == 0);
+	nav_home();
+	idle();
+
+	/* The end of a run: up whatever showed, and it takes every touch. */
+	powerpage_closing(true);
+	CHECK(powerpage_is_open() && powerpage_touch(true, OFF_X, Y, 0) && power_calls == 7);
+	powerpage_close();
+	idle();
+}
+
 /* The sheet's parts, found the way the host dump finds them: the panel is the scrim's newest child
  * and its last child is the list, whose children are the rows in the order they were given. */
 static lv_obj_t *sheet_panel(void) {
@@ -1671,6 +1765,7 @@ void run_nav_tests(void) {
 	RUN(test_nav_root_styled_before_style_init);
 	RUN(test_touch_activity_slot);
 	RUN(test_sheet_dismissal_reports_minus_one);
+	RUN(test_power_page_holds);
 	RUN(test_sheet_rows_kinds);
 	RUN(test_sheet_open_is_action_rows);
 	RUN(test_sheet_stepper_row);

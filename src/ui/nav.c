@@ -1021,11 +1021,11 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 	(void)ud;
 	nav.touch_x = x;
 	nav.touch_y = y;
-	if (ui_volume_touch(pressed, x, y, now)) { /* the volume pop-up is over everything: a drag on it is its own */
+	if (powerpage_touch(pressed, x, y, now)) { /* the power page is over everything, the lock and the volume pop-up included */
 		nav.touch_down = pressed;
 		return;
 	}
-	if (powerpage_touch(pressed, x, y, now)) { /* the power page is over everything, the lock included */
+	if (ui_volume_touch(pressed, x, y, now)) { /* the volume pop-up is over everything else: a drag on it is its own */
 		nav.touch_down = pressed;
 		return;
 	}
@@ -1127,7 +1127,7 @@ void nav_cancel_touch(void) {
 	int32_t x = nav.touch_x, y = nav.touch_y;
 	uint32_t now = lv_tick_get();
 	ui_volume_touch(false, x, y, now);
-	powerpage_touch(false, x, y, now); /* the knob slides back */
+	powerpage_touch(false, x, y, now); /* a hold not over yet is let go */
 	recapview_touch(false, x, y, now); /* a drag down settles */
 	cpanel_touch(false, x, y, now);
 	sheet_touch(false, x, y, now);

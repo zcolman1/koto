@@ -98,6 +98,9 @@ releases over Wi-Fi.
   scroll position when you return.
 - Delete, Clear and other red choices are easier to read in dark mode.
 - **Colour** in Display is now **Screen calibration**, so it isn't mistaken for the accent colour.
+- The power page has two buttons, **Power off** and **Restart**. Hold one until its ring closes.
+  The screen then says "Powering off" or "Restarting" and the ring keeps moving until the R1
+  is off, instead of freezing.
 - Menus and sheets stand out more clearly, especially in light mode. The controls at the
   top of an album poster adapt to the artwork behind each one.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the

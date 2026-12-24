@@ -2,6 +2,7 @@
 #define R1_DEVICE_DISPLAY_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "lvgl.h"
 
@@ -67,6 +68,20 @@ bool display_is_asleep(void);
 /* display_create found R1_SCREEN_OFF=1 (a re-execute while the screen was off) and started asleep:
  * the panel never lit, display_wake lights it. */
 bool display_start_dark(void);
+/* After the last LVGL frame, for the seconds a shutdown takes: a thread of its own draws from now until the process ends
+ * (or is replaced), so the screen moves while the UI thread closes things. draw gets a whole page, off screen, that
+ * already holds the last frame but for what draw itself put there two calls ago, and the ms since the start; the page
+ * then goes on the panel. It must not touch LVGL, and nothing may draw with LVGL after this. A wake whose backlight is
+ * still to come is lit first, which is all that happens with a NULL draw. false when nothing is drawn (that, the host,
+ * a framebuffer that cannot flip, the screen off): the last frame stays. Once per process. */
+bool display_run_alone(void (*draw)(uint16_t *px, int32_t stride_px, uint32_t ms));
+/* What every LVGL frame gets on its way to the panel (a calibration preview, R1_NIGHT_FLUSH), on n pixels in place: for
+ * the colours draw is to use. */
+void display_tint(uint16_t *px, int32_t n);
+/* The same drawing, handed to a process of its own that goes on after koto has ended, through init's shutdown scripts
+ * and unmounts, until init kills everything: for just before the power off or reboot. Its pid (to kill, when that
+ * failed), or -1: nothing draws alone, or no process could be made and koto's thread goes on. */
+int display_alone_outlive(void);
 
 /* The backlight's range in the Control Panel and the display.brightness pref (sysfs takes 0-101;
  * 0 turns the backlight off, so the lowest step is 1). */

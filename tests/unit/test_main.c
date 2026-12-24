@@ -47,6 +47,7 @@ void run_kbdlogic_tests(void);
 void run_vlist_tests(void);
 void run_display_tests(void);
 void run_nighttint_tests(void);
+void run_closering_tests(void);
 void run_thumb_tests(void);
 void run_thumb_png_tests(void);
 void run_prefs_tests(void);
@@ -169,6 +170,7 @@ static const struct {
 	{"vlist", run_vlist_tests},
 	{"display", run_display_tests},
 	{"nighttint", run_nighttint_tests},
+	{"closering", run_closering_tests},
 	{"prefs", run_prefs_tests},
 	{"sound", run_sound_tests},
 	{"eqstore", run_eqstore_tests},

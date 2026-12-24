@@ -20,10 +20,13 @@
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -127,12 +130,21 @@ __attribute__((unused)) static bool pan_early_wait_wanted(void) {
 	return on;
 }
 
-/* RGB preview and optional R1_NIGHT_FLUSH=1 night mode on the area LVGL just
- * rendered, in place. Direct and full modes render into the whole page (stride 480); partial mode hands over a
- * packed strip. */
+/* RGB preview and optional R1_NIGHT_FLUSH=1 night mode, in place. */
+static void tint(uint16_t *p, int32_t stride, int32_t w, int32_t h) {
+	nighttint_apply(nighttint_current(), p, stride, w, h);
+	if (!preview_active) return;
+	for (int y = 0; y < h; y++, p += stride)
+		for (int x = 0; x < w; x++) {
+			uint16_t v = p[x];
+			p[x] = preview_r[v >> 11] | preview_g[(v >> 5) & 63] | preview_b[v & 31];
+		}
+}
+
+/* The area LVGL just rendered. Direct and full modes render into the whole page (stride 480); partial mode hands over
+ * a packed strip. */
 static void tint_area(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
-	const nighttint_t *t = nighttint_current();
-	if (t->identity && !preview_active) return;
+	if (nighttint_current()->identity && !preview_active) return;
 	int32_t w = lv_area_get_width(area), h = lv_area_get_height(area);
 	uint16_t *p = (uint16_t *)px;
 	int32_t stride = w;
@@ -140,13 +152,11 @@ static void tint_area(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
 		stride = lv_display_get_horizontal_resolution(disp);
 		p += (int64_t)area->y1 * stride + area->x1;
 	}
-	nighttint_apply(t, p, stride, w, h);
-	if (!preview_active) return;
-	for (int y = 0; y < h; y++, p += stride)
-		for (int x = 0; x < w; x++) {
-			uint16_t v = p[x];
-			p[x] = preview_r[v >> 11] | preview_g[(v >> 5) & 63] | preview_b[v & 31];
-		}
+	tint(p, stride, w, h);
+}
+
+void display_tint(uint16_t *px, int32_t n) {
+	tint(px, n, n, 1);
 }
 
 static bool (*frame_read_wants)(lv_obj_t *pressed); /* display_set_frame_read */
@@ -468,6 +478,67 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
 		if (frame_reads()) read_timer_from_now(); /* the next frame's reading comes first */
 	}
 	lv_display_flush_ready(disp);
+}
+
+/* display_run_alone's drawing, on its thread and then in the process that outlives koto: only system calls and draw. No
+ * uigate or profiler here (fb_pan's): those are the UI thread's. */
+static struct {
+	void (*draw)(uint16_t *px, int32_t stride_px, uint32_t ms);
+	double t0;
+	pthread_t thread;
+	bool running;
+	atomic_bool stop;
+} alone;
+
+static void alone_loop(void) {
+	uint32_t yoff = fb_var.yoffset;
+	int failed = 0;
+	while (!atomic_load(&alone.stop)) {
+		yoff = yoff ? 0 : fb_var.yres;
+		alone.draw((uint16_t *)(void *)(fb_mem + (yoff ? fb_page_size : 0)), 480, (uint32_t)(now_ms() - alone.t0));
+		fb_var.yoffset = yoff;
+		double t = now_ms();
+		if (ioctl(fb_fd, FBIOPAN_DISPLAY, &fb_var) == 0) failed = 0;
+		else if (++failed == 100) return; /* one or two are passed over; a panel gone is left alone */
+		/* The pan waits for the refresh. One that did not may have come too late for it: the page drawn next is still in
+		 * view (old_page_wait's case). Nor may this take the CPU from the shutdown, were no pan ever to wait. */
+		if (now_ms() - t < 2.0) usleep((useconds_t)(PAN_LATE_MS * 1000));
+	}
+}
+
+static void *alone_main(void *arg) {
+	(void)arg;
+	alone_loop();
+	return NULL;
+}
+
+static bool alone_start(void) {
+	/* Every signal stays the UI thread's: its waits are what they interrupt. */
+	sigset_t all, was;
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &was);
+	atomic_store(&alone.stop, false);
+	alone.running = pthread_create(&alone.thread, NULL, alone_main, NULL) == 0;
+	pthread_sigmask(SIG_SETMASK, &was, NULL);
+	return alone.running;
+}
+
+/* The child of display_alone_outlive: nothing of koto's that the shutdown waits for or unmounts. */
+static void alone_child(void) {
+	signal(SIGTERM, SIG_IGN);
+	signal(SIGINT, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	setsid();
+	if (chdir("/") < 0) _exit(0);
+	/* The name S92's stop, which waits for koto to be gone, knows this one by (and ps shows). */
+	prctl(PR_SET_NAME, "closing", 0, 0, 0);
+	long max = sysconf(_SC_OPEN_MAX);
+	if (max < 0 || max > 4096) max = 4096;
+	for (int fd = 0; fd < max; fd++)
+		if (fd != fb_fd) close(fd); /* the log and whatever else is on /data or the card */
+	atomic_store(&alone.stop, false);
+	alone_loop();
+	_exit(0);
 }
 
 /* NULL (with everything closed) when the framebuffer cannot flip. */
@@ -900,6 +971,44 @@ void display_sleep(void) {
 	/* LVGL resumes the refresh timer on any invalidation, so switch that off. */
 	if (lv_display_get_default()) lv_display_enable_invalidation(lv_display_get_default(), false);
 	set_timers(false);
+}
+
+bool display_run_alone(void (*draw)(uint16_t *px, int32_t stride_px, uint32_t ms)) {
+	if (asleep) return false;
+	if (bl_timer) { /* a wake's light still to come: no LVGL timer runs any more */
+		lv_timer_delete(bl_timer);
+		bl_timer = NULL;
+#if defined(R1_TARGET)
+		usleep((useconds_t)wake_bl_ms * 1000);
+#endif
+		light_panel();
+	}
+#if defined(R1_TARGET)
+	if (!draw || alone.draw || fb_fd < 0) return false;
+	old_page_wait();
+	memcpy(fb_mem + (fb_var.yoffset ? 0 : fb_page_size), fb_mem + (fb_var.yoffset ? fb_page_size : 0), fb_page_size);
+	alone.draw = draw;
+	alone.t0 = now_ms();
+	return alone_start();
+#else
+	(void)draw;
+	return false;
+#endif
+}
+
+int display_alone_outlive(void) {
+#if defined(R1_TARGET)
+	if (!alone.running) return -1;
+	atomic_store(&alone.stop, true);
+	pthread_join(alone.thread, NULL);
+	alone.running = false;
+	pid_t pid = fork();
+	if (pid == 0) alone_child();
+	if (pid < 0) alone_start(); /* until koto ends, then */
+	return pid;
+#else
+	return -1;
+#endif
 }
 
 void display_wake(void) {

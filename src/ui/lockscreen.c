@@ -812,18 +812,6 @@ static void slide(int32_t to) {
 	lv_anim_start(&a);
 }
 
-/* As cpanel.c's: LVGL drops the press under the finger, so nothing on the lock (the play button) or under it
- * clicks. Outside a pointer read (a raise from a key) the pointer is looked up. */
-static void drop_press(void) {
-	lv_indev_t *pointer = lv_indev_active();
-	for (lv_indev_t *i = lv_indev_get_next(NULL); i && !pointer; i = lv_indev_get_next(i))
-		if (lv_indev_get_type(i) == LV_INDEV_TYPE_POINTER) pointer = i;
-	if (pointer) {
-		lv_indev_reset(pointer, NULL);
-		lv_indev_wait_release(pointer);
-	}
-}
-
 /* The gesture forgets the touch: a touch held through this is nobody's, to its release. */
 static void forget(void) {
 	reset_gesture();
@@ -839,7 +827,7 @@ static void show(bool preview) {
 	if (!preview && !ls.prefs.on) return;
 	/* A finger on the glass at the raise (a key, the timeout): from here every reading is the lock's, so the layers
 	 * under it hear that touch end now, before the panel and the sheet close (their forget would else swallow the
-	 * first touch after unlocking). LVGL's press is dropped below (drop_press). */
+	 * first touch after unlocking). LVGL's press is dropped below (touch_drop_press). */
 	if (!ls.up && ls.touching) nav_cancel_touch();
 	if (sheet_is_open()) sheet_close(); /* its fn hears -1, as for a tap outside */
 	cpanel_close_now();
@@ -848,7 +836,7 @@ static void show(bool preview) {
 	set_y(&ls, 0);
 	ls.up = true;
 	forget();
-	if (ls.touching) drop_press();
+	if (ls.touching) touch_drop_press();
 	if (!was_up) {
 		lv_obj_remove_flag(ls.root, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_move_foreground(ls.root); /* over Now Playing, the panel and the status bar */
@@ -944,7 +932,7 @@ bool lockscreen_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 	int32_t dy;
 	switch (edgepull_feed(&ls.g, pressed, x, H - y, now, &dy)) {
 	case SWIPE_BEGIN:
-		drop_press();
+		touch_drop_press();
 		touch_set_gesture_active(true);
 		lv_anim_delete(&ls, set_y);
 		set_y(&ls, -dy);
@@ -962,6 +950,14 @@ bool lockscreen_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 		break;
 	}
 	return true; /* nothing moves under it */
+}
+
+void lockscreen_let_go(void) {
+	ls.touching = ls.swallow = false;
+	if (!ls.ready || !ls.up) return;
+	reset_gesture();
+	touch_set_gesture_active(false);
+	if (ls.y != 0 && !lv_anim_get(&ls, set_y)) slide(0);
 }
 
 void lockscreen_refresh(void) {

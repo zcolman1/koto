@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -167,6 +169,24 @@ def test_init_script_execs_koto():
     text = (OVERLAYS / "r1player/etc/init.d/S92_03_start_music_player").read_text()
     assert "PL01=/usr/bin/koto.sh" in text
     assert "hiby_player" not in text
+
+
+@pytest.mark.parametrize("comm, waits", [("closing", 0), ("koto", 16)])
+def test_init_stop_waits_for_koto_only(tmp_path, comm, waits):
+    """pidof koto also finds koto's "closing" process, which draws on until init kills it."""
+    log = tmp_path / "log"
+    p = subprocess.Popen(["sh", "-c", f"printf {comm} >/proc/$$/comm; echo; read x"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE)
+    try:
+        p.stdout.readline()
+        for name, body in {"pidof": f"echo {p.pid}", "killall": "", "usleep": f'echo waited >>"{log}"'}.items():
+            (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+            (tmp_path / name).chmod(0o755)
+        subprocess.run(["sh", OVERLAYS / "r1player/etc/init.d/S92_03_start_music_player", "stop"], check=True,
+                       env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    finally:
+        p.communicate(b"\n")
+    assert (log.read_text().count("waited") if log.exists() else 0) == waits
 
 
 def test_refuses_non_r1_image(stock_upt, tmp_path, monkeypatch):

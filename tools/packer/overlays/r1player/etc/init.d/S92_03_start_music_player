@@ -5,6 +5,15 @@
 
 PL01=/usr/bin/koto.sh
 
+# Whether koto still runs. Its "closing" process does not count: it only draws "Powering off" (display.c's
+# display_alone_outlive) until init kills everything, but pidof knows it by its program file, koto's.
+koto_runs() {
+	for p in $(pidof koto); do
+		[ "$(cat "/proc/$p/comm" 2>/dev/null)" = closing ] || return 0
+	done
+	return 1
+}
+
 case "$1" in
   start)
 	echo -n "Starting $0 : begin "
@@ -20,7 +29,7 @@ case "$1" in
 	echo -n "Stopping $0 : "
 	killall -TERM koto.sh 2>/dev/null
 	i=0
-	while pidof koto >/dev/null && [ $i -lt 16 ]; do
+	while koto_runs && [ $i -lt 16 ]; do
 		usleep 500000
 		i=$((i + 1))
 	done

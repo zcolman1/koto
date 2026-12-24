@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -644,9 +646,18 @@ bool system_power(bool reboot) {
 	if (fd < 0) fprintf(stderr, "koto: cannot write %s: %s\n", path, strerror(errno));
 	else close(fd);
 	printf("koto: stopping for the %s\n", reboot ? "reboot" : "power off");
+	int ring = display_alone_outlive(); /* "Restarting" goes on moving while init stops everything, koto first */
 	if (power_exec(reboot)) return true;
+	if (ring > 0) {
+		kill(ring, SIGKILL);
+		waitpid(ring, NULL, 0); /* off the framebuffer before a re-execute opens it */
+	}
 	unlink(path); /* still running: an end from now on is the script's to count */
 	return false;
+}
+
+bool system_update_next(void) {
+	return sys.pending == PEND_UPDATE;
 }
 
 static int bootmode(const char *arg) {

@@ -109,6 +109,7 @@ static uint64_t mono_ms(void) {
 
 static void act(unsigned bits);
 static void arm(void);
+static void empty_tick(lv_timer_t *t);
 
 /* ---- standby's inputs ----------------------------------------------------------- */
 
@@ -452,6 +453,8 @@ static void on_power_choice(int choice) {
 }
 
 void duties_power_sheet(void) {
+	if (d.empty_timer) empty_tick(d.empty_timer); /* a cable just in calls it off, else it is said again */
+	if (d.empty_timer || d.quitting) return;      /* the page would cover the warning */
 	ui_power_sheet(on_power_choice); /* an open one closes first: its -1 comes now */
 	d.sheet_open = true;
 	update_busy();
@@ -536,6 +539,7 @@ static void empty_tick(lv_timer_t *t) {
  * in by then calls off (unless the battery emptied on the cable). The places are saved first, should it not last. */
 static void battery_empty(void) {
 	if (d.empty_timer || d.quitting) return;
+	if (d.sheet_open) ui_power_sheet_close(); /* it would cover the warning */
 	printf("power: the battery is empty: powering off in %d s\n", EMPTY_WARN_MS / 1000);
 	fflush(stdout);
 	player_save_now();
