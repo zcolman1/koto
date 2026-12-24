@@ -15,28 +15,32 @@
  * a switch or zone change is saved at once, the wheels when Set manually is left. */
 static nav_screen_t scr, set_scr;
 static lv_obj_t *header, *set_header, *col;
-static bool save_on_leave; /* Set manually holds this page's wheels (Setup's save at its Get started) */
 
-/* The controls to the clock (set_clock toasts a refusal). */
-static void save(void) {
+bool datetime_page_save(void) {
 	const ui_actions_t *a = ui_actions();
 	ui_clock_t c;
 	datetime_get(&c);
-	if (a && a->set_clock && a->set_clock(&c)) datetime_saved();
+	if (!a || !a->set_clock) return true;
+	if (!a->set_clock(&c)) return false;
+	datetime_saved();
+	return true;
+}
+
+static void save(void) {
+	datetime_page_save();
 }
 
 lv_obj_t *datetime_set_page_root(void) {
 	return set_scr.root;
 }
 
-void datetime_set_page_adopt(bool save) {
+void datetime_set_page_adopt(void) {
 	lv_obj_t *wheels = datetime_wheels();
 	if (!wheels) return;
 	lv_obj_set_pos(wheels, 0, KIT_TOPBAR_H);
 	lv_obj_set_height(wheels, ROOT_H - KIT_TOPBAR_H);
 	kit_bottom_inset(wheels);
 	nav_header_track(set_header, wheels);
-	save_on_leave = save;
 }
 
 /* Set automatically: clock.auto, saved at once (the network sets the clock on its next connect). */
@@ -65,7 +69,7 @@ static void build(int32_t scroll_y) {
 	const ui_actions_t *a = ui_actions();
 	ui_clock_t c = {.year = 2026, .month = 1, .day = 1, .hour = 12, .minute = 0, .h24 = true, .show = true};
 	if (a && a->get_clock) a->get_clock(&c);
-	col = datetime_create(scr.root, &c, set_scr.root);
+	col = datetime_create(scr.root, &c, set_scr.root, false);
 	lv_obj_add_event_cb(col, on_col_deleted, LV_EVENT_DELETE, NULL);
 	add_title();
 	datetime_on_change(save);
@@ -75,7 +79,7 @@ static void build(int32_t scroll_y) {
 	lv_obj_set_height(col, ROOT_H - KIT_TOPBAR_H);
 	kit_bottom_inset(col); /* the last control scrolls clear of the mini player */
 	nav_header_track(header, col); /* the bar's title and hairline show while it is scrolled */
-	datetime_set_page_adopt(true);
+	datetime_set_page_adopt();
 	if (scroll_y > 0) {
 		lv_obj_update_layout(col);
 		lv_obj_scroll_to_y(col, scroll_y, LV_ANIM_OFF);
@@ -102,6 +106,7 @@ static bool set_available(intptr_t arg, const char *state) {
 static void set_show(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
 	(void)scroll_y;
+	datetime_wheels_now();
 }
 
 static int32_t set_scroll_y(void) {
@@ -110,7 +115,7 @@ static int32_t set_scroll_y(void) {
 
 /* Set manually is left (back, a swipe, a jump elsewhere): a wheel moved, the clock is set to them. */
 static void set_hide(void) {
-	if (save_on_leave && datetime_wheels_touched()) save();
+	if (datetime_wheels_touched()) save();
 	datetime_hidden();
 }
 

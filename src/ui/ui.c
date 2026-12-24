@@ -367,6 +367,10 @@ lv_obj_t *ui_toast_obj(void) {
 	return ui.toast;
 }
 
+lv_obj_t *ui_pill_obj(void) {
+	return ui.pill;
+}
+
 void ui_toast_hide(void) {
 	if (!ui.toast) return;
 	if (ui.toast_timer) {

@@ -5,6 +5,7 @@
 #     Latin Extended subsets;
 #   - the lock screen's clock fonts (digits only): Inter Bold, DM Serif Display,
 #     Fredoka and Barlow Condensed (OFL), from @fontsource;
+#   - first run's greeting and count: Outfit SemiBold (OFL), from @fontsource;
 #   - Phosphor icon fonts (MIT) from @phosphor-icons/web, the glyphs listed in
 #     tools/fonts/icons.txt (one font per line, format in that file), and the icons
 #     Phosphor lacks from tools/fonts/own_icons.py.
@@ -27,6 +28,7 @@ PHOSPHOR_WEB=2.1.2
 FONTSOURCE_DM_SERIF_DISPLAY=5.3.0
 FONTSOURCE_FREDOKA=5.3.1
 FONTSOURCE_BARLOW_CONDENSED=5.3.1
+FONTSOURCE_OUTFIT=5.3.1
 
 gen=build/fontgen
 out=src/ui/fonts
@@ -34,6 +36,7 @@ inter=$gen/node_modules/@fontsource/inter
 dmserif=$gen/node_modules/@fontsource/dm-serif-display
 fredoka=$gen/node_modules/@fontsource/fredoka
 barlow=$gen/node_modules/@fontsource/barlow-condensed
+outfit=$gen/node_modules/@fontsource/outfit
 phosphor=$gen/node_modules/@phosphor-icons/web
 conv=$gen/node_modules/.bin/lv_font_conv
 
@@ -73,7 +76,7 @@ die() {
 npm install --prefix "$gen" --ignore-scripts --no-audit --no-fund \
 	"lv_font_conv@$LV_FONT_CONV" "@fontsource/inter@$FONTSOURCE_INTER" \
 	"@fontsource/dm-serif-display@$FONTSOURCE_DM_SERIF_DISPLAY" "@fontsource/fredoka@$FONTSOURCE_FREDOKA" \
-	"@fontsource/barlow-condensed@$FONTSOURCE_BARLOW_CONDENSED" \
+	"@fontsource/barlow-condensed@$FONTSOURCE_BARLOW_CONDENSED" "@fontsource/outfit@$FONTSOURCE_OUTFIT" \
 	"@phosphor-icons/web@$PHOSPHOR_WEB"
 
 # 2. Phosphor names to code points: "$gen/cp-<weight>.txt", lines of "name HEX".
@@ -187,9 +190,14 @@ lock bold "$inter/files/inter-latin-700-normal.woff" 136 280
 lock serif "$dmserif/files/dm-serif-display-latin-400-normal.woff" 150 308
 lock rounded "$fredoka/files/fredoka-latin-600-normal.woff" 138 284
 lock tall "$barlow/files/barlow-condensed-latin-600-normal.woff" 148 290
-# The library count while it is first scanned: Inter Regular digits and a thin space, 88 px.
+# The library count while it is first scanned, and Setup's clock: Inter Regular digits, the colon and a thin space, 88 px.
 "$conv" "${COMMON[@]}" --size 88 --lv-font-name count_regular_88 -o "$tmp/count_regular_88.c" \
-	--font "$inter/files/inter-latin-400-normal.woff" -r 0x30-0x39,0x2009
+	--font "$inter/files/inter-latin-400-normal.woff" -r 0x30-0x3A,0x2009
+# First run: the greeting (Latin-1's letters, for translations), and the library count.
+"$conv" "${COMMON[@]}" --size 74 --lv-font-name greet_semibold_74 -o "$tmp/greet_semibold_74.c" \
+	--font "$outfit/files/outfit-latin-600-normal.woff" -r 0x20-0x7E,0xC0-0xFF
+"$conv" "${COMMON[@]}" --size 104 --lv-font-name scan_semibold_104 -o "$tmp/scan_semibold_104.c" \
+	--font "$outfit/files/outfit-latin-600-normal.woff" -r 0x20,0x25,0x30-0x39
 # The recap's hours: Inter Bold digits only, 200 px.
 "$conv" "${COMMON[@]}" --size 200 --lv-font-name recap_bold_200 -o "$tmp/recap_bold_200.c" \
 	--font "$inter/files/inter-latin-700-normal.woff" -r 0x30-0x39
@@ -225,6 +233,7 @@ cp "$inter/LICENSE" third_party/fonts/Inter-OFL.txt
 cp "$dmserif/LICENSE" third_party/fonts/DMSerifDisplay-OFL.txt
 cp "$fredoka/LICENSE" third_party/fonts/Fredoka-OFL.txt
 cp "$barlow/LICENSE" third_party/fonts/BarlowCondensed-OFL.txt
+cp "$outfit/LICENSE" third_party/fonts/Outfit-OFL.txt
 cp "$phosphor/LICENSE" third_party/fonts/Phosphor-LICENSE.txt
 
 echo "gen.sh: $(ls "$out"/*.c | wc -l) fonts and $(echo "$sorted" | wc -l) icons in $out"

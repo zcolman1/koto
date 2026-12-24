@@ -1,6 +1,7 @@
 /* The date and time controls: rollers for the date and the time, and two cards of rows (kit_card_group): Set manually
- * and a Time zone row that opens the zone page (scr_zones.h), then the 24-hour clock and Show time switches. Setup and
- * the Date & time page in Settings use them, each on bg_grouped. One set exists at a time. */
+ * and a Time zone row that opens the zone page (scr_zones.h), then the 24-hour clock and Show time switches. Setup
+ * (the brief form: one card) and the Date & time page in Settings use them, each on bg_grouped. One set exists at a
+ * time. */
 #ifndef R1_UI_DATETIME_H
 #define R1_UI_DATETIME_H
 
@@ -12,15 +13,14 @@
  * title at the top (a child of the column, moved to index 0). With
  * wheels_parent NULL the Date and Time wheels are in the column; else they are in a column of
  * their own on wheels_parent (the Set manually page, SCR_DATETIME_SET: datetime_wheels, the caller
- * places it), and the column has a Set manually row (the wheels' date and time) that opens that page. */
-lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wheels_parent);
-/* A row at the first card's end that opens page (the name at left, a caret at right): the column is kept for the
- * return, as from the zone page. Its value label (empty), NULL before datetime_create. Setup's Wi-Fi row. */
-lv_obj_t *datetime_add_link(const char *name, screen_id_t page);
-/* A row, for a caller that orders the first card's (lv_obj_move_to_index: its hairlines follow); NULL for Set manually
- * without it. The first card has Set manually, Time zone and what the caller added, the second the switches. */
-typedef enum { DATETIME_ROW_MANUAL, DATETIME_ROW_ZONE, DATETIME_ROW_24H, DATETIME_ROW_SHOW } datetime_row_t;
-lv_obj_t *datetime_row(datetime_row_t which);
+ * places it), and the column has a Set manually row (the wheels' date and time) that opens that page.
+ * brief (Setup, which shows the time itself): one card, Time zone, 24-hour clock and Set manually, that one with no
+ * value; Show time stays as init has it. */
+lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wheels_parent, bool brief);
+/* Shows or hides the brief form's Set manually row (the network has set the clock: there is nothing to set). */
+void datetime_show_manual(bool show);
+/* The wheels to the clock as it is now, unless one was pressed (Set manually opens: the column may be old). */
+void datetime_wheels_now(void);
 /* The wheels' own column, NULL when they are in the controls' column or there is none. */
 lv_obj_t *datetime_wheels(void);
 /* The clock was set from the controls: until a wheel is pressed again, datetime_get reads the clock as it is,
@@ -29,7 +29,7 @@ void datetime_saved(void);
 /* A wheel was pressed since datetime_create or datetime_saved. */
 bool datetime_wheels_touched(void);
 /* fn runs (on the next loop turn) after each change of the 24-hour clock or Show time switch or the zone;
- * NULL for none (Setup saves at its Done). Kept across datetime_create. */
+ * NULL for none. Kept across datetime_create. */
 void datetime_on_change(void (*fn)(void));
 /* A switch row (text at left, the switch at right, a tap anywhere on the row toggles it and sends the
  * switch LV_EVENT_VALUE_CHANGED) at the top of the first card: the Date & time page's Set automatically.

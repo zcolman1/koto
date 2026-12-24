@@ -70,6 +70,17 @@ releases over Wi-Fi.
 - Pick a band, then slide the scale, use **−** and **+**, or tap the value to type it.
   The scale pauses at 0 dB. Switch the EQ off and on in the editor to compare.
 
+### First-time setup
+- Setup opens with a welcome over moving light in your accent colour that fills the screen,
+  then asks one thing per page: appearance, Wi-Fi, date and time,
+  music folders and how Now Playing opens. The pages slide, and you can go back at any point.
+- Stay on the loading screen and every album cover is ready when you start. If that takes a
+  while, **Continue in background** opens Home early; a message counts the covers still to come.
+- Join Wi-Fi during setup and the time sets itself. Date & time shows a large clock with
+  just the time zone and 24-hour options. Skip Wi-Fi and you can set the time by hand.
+- Changing the time zone after the clock was set over Wi-Fi no longer leaves the time wrong,
+  and changing a clock option no longer drops the seconds.
+
 ### Podcasts and settings
 - A show's **Resume** button picks up the last unfinished episode you listened to,
   even when a newer one is out. With none in progress, **Play latest** downloads the newest

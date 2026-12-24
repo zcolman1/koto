@@ -452,9 +452,10 @@ typedef struct {
 	void (*file_copy_cancel)(const char *src_abs); /* the copy of src_abs, running or queued (as file_copy took it) */
 
 	/* The clock (Setup, the Date & time page). get_clock: now, local, and the prefs.
-	 * set_clock writes clock.offset_min, clock.24h and clock.show, sets the time
+	 * set_clock writes clock.offset_min, clock.24h and clock.show, sets the time (unless c has the clock's own
+	 * minute: its seconds stay, and once the network has set it another zone moves the time shown, not the clock)
 	 * and refreshes the bar; on failure none of that happens. setup_done marks
-	 * setup.done (Setup's Get started, after its set_clock: never another page's). */
+	 * setup.done (Setup's last button: never another page's). */
 	void (*get_clock)(ui_clock_t *out);
 	bool (*set_clock)(const ui_clock_t *c); /* false: refused, nothing changed (a toast shows) */
 	void (*setup_done)(void);
@@ -567,6 +568,7 @@ typedef struct {
 	void (*wifi_forget)(const char *ssid);
 	bool (*clock_auto)(void);
 	void (*set_clock_auto)(bool on); /* saves clock.auto */
+	bool (*clock_synced)(void); /* the network has set the clock this run */
 
 	/* Last.fm (lastfm.h): lastfm_state fills the page's state; sign in (the password goes no further than the
 	 * call), send the plays that wait, sign out (the plays go), sending automatically on or off, discard the plays that
@@ -877,6 +879,8 @@ void ui_volume_state(bool *shown, int *level, bool *grown);
 /* The toast's container, its icon and text labels inside (hidden when none shows): the host
  * checks read it. */
 struct _lv_obj_t *ui_toast_obj(void);
+/* The pill that tells how far a scan is, its label inside (hidden when none shows): for the host checks too. */
+struct _lv_obj_t *ui_pill_obj(void);
 /* Hides the toast now, if one shows. */
 void ui_toast_hide(void);
 /* The power page (powerpage.h), over everything: a slide to power off (0), Restart (1) and Cancel. on_choice gets

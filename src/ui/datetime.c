@@ -41,14 +41,16 @@ static struct {
 	lv_obj_t *clock_card; /* the first card: Set manually, Time zone and what the caller adds (the second has the switches) */
 	lv_obj_t *wheels; /* the Date and Time wheels' column: the Set manually page's, or col itself */
 	lv_obj_t *manual_value; /* the Set manually row's date and time; NULL with the wheels in col */
-	lv_obj_t *day, *month, *year, *hour, *ampm, *minute, *zone_value, *sw24, *swshow;
+	lv_obj_t *manual_row;
+	lv_obj_t *day, *month, *year, *hour, *ampm, *minute, *zone_value, *sw24, *swshow; /* swshow: NULL in the brief form */
+	bool show; /* the brief form's Show time: as it was */
 	char zone_name[64]; /* the named zone ("" = the fixed offset): from init, then the zone page's choice */
 	int offset_min;     /* the fixed offset, kept as it is while no zone is chosen */
 	bool touched; /* a control was pressed since datetime_create */
 	bool wheels_touched; /* a wheel was pressed since datetime_create or datetime_saved: else datetime_get reads now */
 } dt;
 
-static void (*changed_fn)(void); /* datetime_on_change's: Date & time saves each change; Setup waits for Done */
+static void (*changed_fn)(void); /* datetime_on_change's: both pages that hold the controls save each change */
 
 /* After the change's own handlers (24-hour clock lays the hour wheel out again first). */
 static void changed_async(void *ud) {
@@ -263,12 +265,13 @@ static void on_24h(lv_event_t *e) {
 	manual_refresh();
 }
 
-/* The rows of a card can be added to and moved (Setup orders its own), so each has a hairline and the last one's hides. */
+/* The rows of a card can be added to, moved and hidden, so each has a hairline and the last one shown hides its own. */
 static void card_lines(lv_obj_t *card) {
-	int32_t n = (int32_t)lv_obj_get_child_count(card);
-	for (int32_t i = 0; i < n; i++) {
-		lv_obj_t *line = lv_obj_get_child(lv_obj_get_child(card, i), ROW_LINE);
-		if (line) lv_obj_set_flag(line, LV_OBJ_FLAG_HIDDEN, i == n - 1); /* none yet: the row is being made */
+	bool last = true;
+	for (int32_t i = (int32_t)lv_obj_get_child_count(card) - 1; i >= 0; i--) {
+		lv_obj_t *r = lv_obj_get_child(card, i), *line = lv_obj_get_child(r, ROW_LINE);
+		if (line) lv_obj_set_flag(line, LV_OBJ_FLAG_HIDDEN, last); /* none yet: the row is being made */
+		if (!lv_obj_has_flag(r, LV_OBJ_FLAG_HIDDEN)) last = false;
 	}
 }
 
@@ -387,13 +390,22 @@ static lv_obj_t *column(lv_obj_t *parent) {
 	lv_obj_remove_style_all(c);
 	lv_obj_set_width(c, 480);
 	lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_add_flag(c, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_set_scroll_dir(c, LV_DIR_VER);
 	return c;
 }
 
-lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wheels_parent) {
+/* The Date and Time wheels to c's (the hour as the 24-hour switch has it), a value they do not hold clamped. */
+static void wheels_set(const ui_clock_t *c, bool h24) {
+	lv_roller_set_selected(dt.day, (uint32_t)clampi(c->day, 1, 31) - 1, LV_ANIM_OFF);
+	lv_roller_set_selected(dt.month, (uint32_t)clampi(c->month, 1, 12) - 1, LV_ANIM_OFF);
+	lv_roller_set_selected(dt.year, (uint32_t)clampi(c->year, YEAR_MIN, YEAR_MAX) - YEAR_MIN, LV_ANIM_OFF);
+	lv_roller_set_selected(dt.minute, (uint32_t)clampi(c->minute, 0, 59), LV_ANIM_OFF);
+	set_hours(h24, clampi(c->hour, 0, 23));
+}
+
+lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wheels_parent, bool brief) {
 	if (dt.col) lv_obj_delete(dt.col);
 	char opts[256];
 	dt.col = column(parent);
@@ -418,9 +430,6 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	numbers(opts, sizeof opts, YEAR_MIN, YEAR_MAX, false);
 	dt.year = roller(r, opts);
 	row_done(r, ROLE_CARD);
-	lv_roller_set_selected(dt.day, (uint32_t)clampi(init->day, 1, 31) - 1, LV_ANIM_OFF);
-	lv_roller_set_selected(dt.month, (uint32_t)clampi(init->month, 1, 12) - 1, LV_ANIM_OFF);
-	lv_roller_set_selected(dt.year, (uint32_t)clampi(init->year, YEAR_MIN, YEAR_MAX) - YEAR_MIN, LV_ANIM_OFF);
 
 	r = row(wheel_card(tr("Time")), ROLE_PRESSED);
 	dt.hour = roller(r, "0");
@@ -430,37 +439,42 @@ lv_obj_t *datetime_create(lv_obj_t *parent, const ui_clock_t *init, lv_obj_t *wh
 	dt.minute = roller(r, opts);
 	lv_obj_move_to_index(dt.ampm, ROW_FIRST + 2); /* hour, minute, then AM/PM */
 	row_done(r, ROLE_CARD);
-	lv_roller_set_selected(dt.minute, (uint32_t)clampi(init->minute, 0, 59), LV_ANIM_OFF);
 	line_space = ROLLER_LINE_SPACE; /* a sheet's (datetime_time_row) */
 
 	dt.clock_card = rows_card();
-	if (wheels_parent) dt.manual_value = link_row(tr("Set manually"), on_link_row, (void *)(intptr_t)SCR_DATETIME_SET);
-	dt.zone_value = link_row(tr("Time zone"), on_zone_row, NULL);
+	dt.show = init->show;
+	if (brief) {
+		dt.zone_value = link_row(tr("Time zone"), on_zone_row, NULL);
+		dt.sw24 = switch_row(dt.clock_card, tr("24-hour clock"), init->h24, true);
+		dt.manual_row = lv_obj_get_parent(link_row(tr("Set manually"), on_link_row, (void *)(intptr_t)SCR_DATETIME_SET));
+	} else {
+		if (wheels_parent) dt.manual_value = link_row(tr("Set manually"), on_link_row, (void *)(intptr_t)SCR_DATETIME_SET);
+		dt.zone_value = link_row(tr("Time zone"), on_zone_row, NULL);
+		spacer(dt.col, CARD_GAP);
+		lv_obj_t *display = rows_card();
+		dt.sw24 = switch_row(display, tr("24-hour clock"), init->h24, true);
+		dt.swshow = switch_row(display, tr("Show time"), init->show, true);
+	}
 	zone_refresh();
-
-	spacer(dt.col, CARD_GAP);
-	lv_obj_t *display = rows_card();
-	dt.sw24 = switch_row(display, tr("24-hour clock"), init->h24, true);
-	dt.swshow = switch_row(display, tr("Show time"), init->show, true);
 	lv_obj_add_event_cb(dt.sw24, on_24h, LV_EVENT_VALUE_CHANGED, NULL);
-	set_hours(init->h24, clampi(init->hour, 0, 23));
+	wheels_set(init, init->h24);
 	manual_refresh();
 	return dt.col;
 }
 
-lv_obj_t *datetime_add_link(const char *name, screen_id_t page) {
-	return dt.col ? link_row(name, on_link_row, (void *)(intptr_t)page) : NULL;
+void datetime_show_manual(bool show) {
+	if (!dt.manual_row || lv_obj_has_flag(dt.manual_row, LV_OBJ_FLAG_HIDDEN) == !show) return;
+	lv_obj_set_flag(dt.manual_row, LV_OBJ_FLAG_HIDDEN, !show);
+	card_lines(dt.clock_card);
 }
 
-lv_obj_t *datetime_row(datetime_row_t which) {
-	if (!dt.col) return NULL;
-	switch (which) {
-	case DATETIME_ROW_MANUAL: return dt.manual_value ? lv_obj_get_parent(dt.manual_value) : NULL;
-	case DATETIME_ROW_ZONE: return lv_obj_get_parent(dt.zone_value);
-	case DATETIME_ROW_24H: return lv_obj_get_parent(dt.sw24);
-	case DATETIME_ROW_SHOW: return lv_obj_get_parent(dt.swshow);
-	}
-	return NULL;
+void datetime_wheels_now(void) {
+	const ui_actions_t *a = ui_actions();
+	if (!dt.col || dt.wheels_touched || !a || !a->get_clock) return;
+	ui_clock_t now;
+	a->get_clock(&now);
+	wheels_set(&now, h24_on());
+	manual_refresh();
 }
 
 lv_obj_t *datetime_wheels(void) {
@@ -494,7 +508,7 @@ void datetime_get(ui_clock_t *out) {
 	memset(out, 0, sizeof *out);
 	if (!dt.col) return;
 	out->h24 = h24_on();
-	out->show = lv_obj_has_state(dt.swshow, LV_STATE_CHECKED);
+	out->show = dt.swshow ? lv_obj_has_state(dt.swshow, LV_STATE_CHECKED) : dt.show;
 	out->year = YEAR_MIN + (int)lv_roller_get_selected(dt.year);
 	out->month = 1 + (int)lv_roller_get_selected(dt.month);
 	out->day = 1 + (int)lv_roller_get_selected(dt.day);

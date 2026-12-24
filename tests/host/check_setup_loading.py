@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""USB asks once at Home after setup, as long as a host is still attached."""
+"""After setup: USB asks once at Home, as long as a host is still attached; and the covers can be left to the background."""
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +10,7 @@ BIN = ROOT / "build/host/koto"
 TRACK = ROOT / "build/fixtures/lib/The Beatles/Abbey Road/01.flac"
 
 
-def check(initial, change, expect_prompt):
+def check(initial, change, expect_prompt, leave=False):
     with tempfile.TemporaryDirectory(prefix="koto-setup-") as tmp:
         base = Path(tmp)
         card = base / "card"
@@ -23,11 +23,19 @@ def check(initial, change, expect_prompt):
         udc.mkdir(parents=True)
         (udc / "state").write_text(initial + "\n")
         # The ready message alone lasts longer than this timeout. Home gets a fresh second.
-        (base / "settings.ini").write_text("display.timeout=1\n")
-        commands = ["wait 250", "dump", *["tapon Continue"] * 3, "tapon Get started", "wait 150"]
+        (base / "settings.ini").write_text(f"display.timeout={30 if leave else 1}\n")
+        commands = ["wait 250", "dump", "tapon Get started", "tapon Continue", "tapon Not now",
+                    *["tapon Continue"] * 2, "tapon Finish", "wait 150"]
         if change:
             commands.append("udc " + change)
-        commands += ["wait 850", "dump", "wait 800", "dump", "quit"]
+        if leave:  # within the ready message, a scan with covers to make: two quick taps are one
+            commands += ["await scanned 5000", "scanevent started", "wait 100", "dump", "scanevent covers 3 10", "wait 400", "dump",
+                         "wait 5200", "dump",
+                         "tapon Continue in background", "scanevent failed" if leave == "failed" else "scanevent covers 4 10",
+                         "wait 500", "scanevent covers 5 10", "wait 100", "dump", "depth", "scanevent done 1", "wait 500", "dump",
+                         "quit"]
+        else:
+            commands += ["wait 850", "dump", "wait 800", "dump", "quit"]
         script = base / "verify.txt"
         script.write_text("\n".join(commands) + "\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("R1_")}
@@ -36,11 +44,22 @@ def check(initial, change, expect_prompt):
                    R1_VERIFY=str(script), R1_UDC=str(udc.parent), R1_CARD_DEV=str(dev),
                    R1_CONFIGFS=str(base / "configfs"), R1_MOUNTS=str(base / "mounts"))
         run = subprocess.run([str(BIN)], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             timeout=12)
+                             timeout=20)
         out = run.stdout
+        if leave:
+            assert run.returncode == 0 and out.count("dump: end") == 6 and "tapon: none" not in out, out
+            _, listing, early, covers, home, done, _ = out.split("dump: end")
+            assert "Continue in background" not in listing, out  # nothing to go on with yet
+            # Waiting comes first: the way out shows only once the covers have taken a while.
+            assert "Preparing album covers" in early and "Continue in background" not in early, out
+            assert "Continue in background" in covers and "Preparing album covers" in covers and "30%" in covers, out
+            assert "Home" in home and "Preparing album covers" not in home and "5 of 10" in home, out
+            assert "Home" in done and "of 10" not in done, out
+            print(f"ok: left while the covers are made, {leave}")
+            return
         assert run.returncode == 0 and out.count("dump: end") == 3, out
         setup, loading, home, _ = out.split("dump: end")
-        assert "Continue" in setup and "USB connected" not in setup, out
+        assert "Welcome" in setup and "USB connected" not in setup, out
         assert "Library ready" in loading and "USB connected" not in loading, out
         assert "Home" in home and ("USB connected" in home) == expect_prompt, out
         print(f"ok: USB {initial} at startup, {change or 'unchanged'} during loading")
@@ -50,3 +69,5 @@ if __name__ == "__main__":
     check("configured", None, True)
     check("configured", "not attached", False)
     check("not attached", "configured", True)
+    check("not attached", None, False, "covers")
+    check("not attached", None, False, "failed")

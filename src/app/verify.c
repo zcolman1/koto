@@ -968,7 +968,7 @@ static uint32_t count_objs(lv_obj_t *o) {
 }
 
 /* The roots dump reads, in its order: the lock screen, the recap, the Control Panel or the page on top (and Now
- * Playing, the status bar), then the open sheet, the power page and the toast. */
+ * Playing, the status bar), then the open sheet, the power page, the toast and the scan's pill. */
 static size_t dump_roots(lv_obj_t **r) {
 	const nav_screen_t *s = nav_current();
 	lv_obj_t *top = nowplaying_top_root();
@@ -990,6 +990,7 @@ static size_t dump_roots(lv_obj_t **r) {
 	if (sheet_is_open()) r[n++] = sheet_root(); /* the sheet is on the top layer */
 	if (powerpage_is_open()) r[n++] = powerpage_root(); /* over everything, on the top layer */
 	if (ui_toast_obj()) r[n++] = ui_toast_obj(); /* and so is the toast (hidden: not dumped) */
+	if (ui_pill_obj()) r[n++] = ui_pill_obj(); /* and the scan's pill */
 	return n;
 }
 
