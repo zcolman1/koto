@@ -50,7 +50,8 @@ bool pq_insert(playqueue_t *q, size_t first, size_t count, size_t at);
  * in the order they were asked for. Tracks lined up elsewhere (behind a jump, further on after a step back) do not
  * count. 0 on an empty queue. pq_insert_next is pq_insert there and pq_move_next pq_move, and what they place is
  * lined up; an entry lined up and still to come stays where it is. pq_set_shuffle keeps those still to come next;
- * pq_clear and a wrap under REPEAT_ALL forget what was lined up; pq_move takes entries in and out of it by where they are put. */
+ * pq_clear and a wrap under REPEAT_ALL forget what was lined up; pq_move takes entries in and out of it by where they
+ * are put. */
 size_t pq_next_pos(const playqueue_t *q);
 bool pq_insert_next(playqueue_t *q, size_t first, size_t count);
 bool pq_move_next(playqueue_t *q, size_t from); /* false: from >= n or from == q->pos */
