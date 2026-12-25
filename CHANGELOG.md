@@ -286,5 +286,6 @@ A review before the release led to these fixes:
 - **Disconnect means disconnect.** Headphones you disconnect yourself are no longer reconnected
   when you turn Bluetooth off and on, or when the R1 wakes or restarts. Connecting them from the
   Bluetooth page, or headphones that connect by themselves (taken out of the case, say), ends
-  that. Headphones that leave on their own (switched off, out of range) still reconnect as before.
+  that. The same goes for headphones that leave on their own (switched off, out of range, or
+  taken by your phone), so koto doesn't take them back from your phone.
 - **About shows the release version,** and the log is quieter.
