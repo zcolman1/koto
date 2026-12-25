@@ -438,7 +438,7 @@ typedef struct {
 	bool (*queue_move)(size_t from, size_t to);
 	bool (*queue_remove)(size_t pos);
 	bool (*queue_clear)(void); /* all but the playing track; ui_queue_changed is called before it returns */
-	/* Play next (next=true) or Add to queue: paths (absolute, borrowed for the call), n >= 1; label for the toast
+	/* Play next (next=true: behind the tracks it lined up before) or Add to queue (the end): paths (absolute, borrowed for the call), n >= 1; label for the toast
 	 * when n == 1 (the title). Nothing loaded: they become the queue and play. Returns false when refused (toasted;
 	 * a book's or a show queue's: "Not while a book plays", "Not while a podcast plays"). */
 	bool (*queue_add)(const char *const *paths, size_t n, bool next, const char *title);

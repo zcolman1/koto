@@ -47,7 +47,8 @@ typedef enum { ENGINE_STOPPED, ENGINE_PLAYING, ENGINE_PAUSED } engine_state_t;
  *            paused there (EV_TRACK at once, with that ms); released, the
  *            place moves (that EV_TRACK too; the output stays closed).
  *   CMD_MOVE pos -> to (pq_move); the track playing plays on, and the next is
- *            whatever then follows it, gaplessly.
+ *            whatever then follows it, gaplessly. value 1 (Play next):
+ *            pq_move_next, whatever to says.
  *   CMD_REMOVE pos (pq_remove): refused for the current position, and out of
  *            range.
  *   CMD_CLEAR (pq_clear): every entry but the current one goes; the track
@@ -58,8 +59,8 @@ typedef enum { ENGINE_STOPPED, ENGINE_PLAYING, ENGINE_PAUSED } engine_state_t;
  *            (engine_play's or engine_restore's n, plus those inserted
  *            since; removed ones still count): otherwise refused, so that
  *            caller and engine never number them differently. value 1 (Play
- *            next) puts them just after the current position, whatever pos
- *            says: the queue may have moved on since the caller looked (a
+ *            next) puts them after the current position and what Play next
+ *            has lined up there (pq_insert_next), whatever pos says: the queue may have moved on since the caller looked (a
  *            track change it has not heard of yet, a gapless next already
  *            opened, a wrap under REPEAT_ALL, a Prev in flight). Otherwise
  *            at pos: past the end is the end, and at or before the current

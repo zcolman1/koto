@@ -25,13 +25,15 @@
   and changing a clock option no longer drops the seconds.
 
 ### Library and playback
-- Swipe right on a track's title in a list to add it to the queue, or left to add it to
+- Swipe right on a track's title in a list to play it next, or left to add it to
   Favourites or take it out. Slide back the other way before letting go to switch between
   the two. A swipe that starts on the cover or the track number still goes
   back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
 - **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
   while it is paused, instead of starting again from the first track. Spotify and TIDAL
   lists do the same.
+- Choose **Play next** for several songs and they play in the order you chose them, before the
+  rest of the queue. **Add to queue** still puts a song at the end.
 - Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 - Track titles use the space beside short durations.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the

@@ -683,6 +683,15 @@ msgstr ""
 msgid "Added to Tracks"
 msgstr ""
 
+msgid "Added to Up next"
+msgstr ""
+
+#, c-format
+msgid "Added to Up next: %s track"
+msgid_plural "Added to Up next: %s tracks"
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Added to queue"
 msgstr ""
 
@@ -2926,6 +2935,11 @@ msgstr ""
 msgid "Play next"
 msgstr ""
 
+#. TR: under an icon beside a track swiped right: play it next. 80 px at the most
+msgctxt "swipe"
+msgid "Play next"
+msgstr ""
+
 msgid "Play or pause"
 msgstr ""
 
@@ -3059,11 +3073,6 @@ msgstr ""
 msgid "Quality"
 msgstr ""
 
-msgid "Queue"
-msgstr ""
-
-#. TR: under an icon beside a track swiped right: add it to the queue. 80 px at the most
-msgctxt "swipe"
 msgid "Queue"
 msgstr ""
 

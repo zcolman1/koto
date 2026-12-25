@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A swipe on a track in a list (needs `make host fixtures`): right adds it to the queue, left makes it a favourite or no
+"""A swipe on a track in a list (needs `make host fixtures`): right plays it next, left makes it a favourite or no
 more one. On what lies left of the title a swipe is still the page's, and with the setting off everywhere."""
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -106,7 +106,7 @@ def check_page(what, rig):
     out = rig.run(start, *path, "depth", f"drag {x - 10} {y} {x + ROW} {y} 200", "wait 800", "queue", "depth")
     before, after = depths(out)
     assert queue(out) == [39] and after == before - 1, f"{what}: {queue(out)} {before} {after}"
-    return f"{what}: right queues, left makes a favourite and takes it back; short, slanted or left of the title: none"
+    return f"{what}: right plays next, left makes a favourite and takes it back; short, slanted or left of the title: none"
 
 
 def check_cross(rig):
@@ -175,8 +175,37 @@ def check_now_playing(rig):
     return "with Now Playing a swipe left away, the duration opens it and the title makes a favourite"
 
 
+def check_queue_fifo(rig):
+    """Tracks swiped right play next in the order swiped, ahead of the rest; Add to queue is the end."""
+    start = f"queueadd end {rig.lib}/m/39.flac {rig.lib}/m/38.flac {rig.lib}/m/37.flac"
+    path = PAGES["Tracks"]
+    out = rig.run(start, *path, "dumpg")
+    rows = [tuple(map(int, m)) for m in re.findall(r"^dumpg: (\d+) (\d+) \d+ (\d+) Song (\d+)$", out, re.M)]
+    rows = [r for r in rows if 200 < r[1] < 600]
+    assert len(rows) >= 3, f"fifo: not enough rows: {rows}"
+
+    def swipe_right(row):
+        x, y, h, song = row
+        x = max(x, 68) + 4
+        y += h // 2
+        return f"drag {x} {y} {x + ROW} {y + 20} 200", song
+
+    s0, song0 = swipe_right(rows[0])
+    s1, song1 = swipe_right(rows[1])
+    s2, song2 = swipe_right(rows[2])
+    out = rig.run(start, "wait 100", "key play down", "key play up", *path, s0, "wait 400", s1, "wait 400", "queue",
+                  f"queueadd next {rig.lib}/m/36.flac", "wait 300", s2, "wait 400",
+                  f"queueadd end {rig.lib}/m/35.flac", "wait 300", "queue")
+    queues = [queue(chunk) for chunk in re.split(r"^queue: n=.*$", out, flags=re.M)[:-1]]
+    assert len(queues) == 2, out
+    assert queues[0] == [39, song0, song1, 38, 37], f"fifo: {queues[0]}"
+    assert queues[1] == [39, song0, song1, 36, song2, 38, 37, 35], f"fifo after next: {queues[1]}"
+    return "tracks swiped right play next in that order, ahead of the rest"
+
+
 def main():
-    checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [check_cross, check_off, check_now_playing, check_search_rebind]
+    checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [
+        check_queue_fifo, check_cross, check_off, check_now_playing, check_search_rebind]
 
     def one(check):
         with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:

@@ -131,8 +131,8 @@ void trackswipe_row(lv_obj_t *row, const trackswipe_row_t *def) {
 static void show_side(int dir) {
 	t.dir = dir;
 	if (dir > 0) {
-		/* TR: under an icon beside a track swiped right: add it to the queue. 80 px at the most */
-		rowact_look(&t.act, ICON_QUEUE, trc("swipe", "Queue"), ROLE_ACCENT_FILL, ROLE_ON_ACCENT);
+		/* TR: under an icon beside a track swiped right: play it next. 80 px at the most */
+		rowact_look(&t.act, ICON_QUEUE, trc("swipe", "Play next"), ROLE_ACCENT_FILL, ROLE_ON_ACCENT);
 	} else {
 		if (!t.fav_read) {
 			userdata_t *u = ui_userdata();
@@ -177,7 +177,7 @@ static void commit(void) {
 	if (t.dir > 0) {
 		const ui_actions_t *a = ui_actions();
 		const char *path = t.track.path;
-		if (a && a->queue_add) a->queue_add(&path, 1, false, t.track.title); /* toasts, refused too */
+		if (a && a->queue_add) a->queue_add(&path, 1, true, t.track.title); /* toasts, refused too */
 	} else if (t.rel[0]) {
 		t.tell = rows_set_favourite(t.rel, false, !t.fav);
 	}

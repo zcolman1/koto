@@ -1,4 +1,4 @@
-/* A swipe on a track in a list: right adds it to the queue, left makes it a favourite (or no more one). The band
+/* A swipe on a track in a list: right plays it next (behind others lined up so), left makes it a favourite (or no more one). The band
  * beside the row (rowact.h) says which before the finger lets go, and the row springs back. A finger that turns round
  * takes the row through its place to the other side, and the other action.
  *

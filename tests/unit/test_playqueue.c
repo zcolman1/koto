@@ -518,7 +518,74 @@ static void test_peek_matches_advance(void) {
 	pq_free(&e);
 }
 
+/* Play next lines tracks up in the order asked for, ahead of the rest, also after Previous; the end is not among them. */
+static void test_pq_next_order(void) {
+	playqueue_t q;
+	pq_init(&q, 0, 0);
+	CHECK(pq_next_pos(&q) == 0);
+	CHECK(pq_insert_next(&q, 0, 1) && q.n == 1 && q.pos == 0);
+	pq_free(&q);
+
+	pq_init(&q, 4, 0);
+	CHECK(pq_next_pos(&q) == 1);
+	CHECK(pq_insert_next(&q, 4, 1) && pq_insert_next(&q, 5, 2));
+	CHECK(order_is(&q, (size_t[]){0, 4, 5, 6, 1, 2, 3}, 7));
+	CHECK(pq_advance(&q, false) == 4);
+	CHECK(pq_back(&q) == 0); /* 4 is still to come: behind all three */
+	CHECK(pq_insert_next(&q, 7, 1));
+	CHECK(order_is(&q, (size_t[]){0, 4, 5, 6, 7, 1, 2, 3}, 8));
+	CHECK(pq_jump(&q, 4) && pq_next_pos(&q) == 5); /* the last of them plays */
+	CHECK(pq_jump(&q, 5) && pq_insert_next(&q, 8, 1)); /* past them: a new line */
+	CHECK(order_is(&q, (size_t[]){0, 4, 5, 6, 7, 1, 8, 2, 3}, 9));
+	CHECK(pq_jump(&q, 1) && pq_next_pos(&q) == 2); /* 8 is further on: not counted */
+	pq_free(&q);
+
+	pq_init(&q, 1, 0);
+	CHECK(pq_insert_next(&q, 1, 1) && pq_insert(&q, 2, 1, q.n) && pq_insert_next(&q, 3, 1));
+	CHECK(order_is(&q, (size_t[]){0, 1, 3, 2}, 4));
+	pq_set_repeat(&q, REPEAT_ALL);
+	CHECK(pq_jump(&q, 3) && pq_advance(&q, false) == 0 && pq_next_pos(&q) == 1); /* a wrap forgets */
+	pq_free(&q);
+}
+
+/* The edits keep the line: removes, moves, clear and shuffle. */
+static void test_pq_next_edits(void) {
+	playqueue_t q, c;
+	pq_init(&q, 5, 1);
+	CHECK(pq_insert_next(&q, 5, 3));
+	CHECK(order_is(&q, (size_t[]){0, 1, 5, 6, 7, 2, 3, 4}, 8) && pq_next_pos(&q) == 5);
+	CHECK(pq_remove(&q, 0) && pq_next_pos(&q) == 4);
+	CHECK(pq_remove(&q, 6) && pq_next_pos(&q) == 4);
+	CHECK(pq_remove(&q, 2) && pq_next_pos(&q) == 3);
+	CHECK(order_is(&q, (size_t[]){1, 5, 7, 2, 3}, 5));
+	CHECK(pq_move(&q, 1, 2) && pq_next_pos(&q) == 3); /* within */
+	CHECK(pq_move(&q, 4, 1) && pq_next_pos(&q) == 4); /* into */
+	CHECK(order_is(&q, (size_t[]){1, 3, 7, 5, 2}, 5));
+	CHECK(pq_move(&q, 2, 4) && pq_next_pos(&q) == 3); /* out */
+	CHECK(pq_move(&q, 3, 3) && pq_next_pos(&q) == 3);
+	CHECK(pq_move(&q, 1, 0) && q.pos == 1 && pq_next_pos(&q) == 3); /* before the current */
+	CHECK(order_is(&q, (size_t[]){3, 1, 5, 2, 7}, 5));
+	CHECK(pq_move_next(&q, 4) && order_is(&q, (size_t[]){3, 1, 5, 7, 2}, 5) && pq_next_pos(&q) == 4);
+	CHECK(pq_move_next(&q, 2) && order_is(&q, (size_t[]){3, 1, 5, 7, 2}, 5)); /* lined up: stays */
+	CHECK(pq_move_next(&q, 0) && order_is(&q, (size_t[]){1, 5, 7, 3, 2}, 5) && q.pos == 0 && pq_next_pos(&q) == 4);
+	CHECK(!pq_move_next(&q, 0) && !pq_move_next(&q, 5));
+	pq_copy(&c, &q);
+	CHECK(pq_next_pos(&c) == 4);
+	CHECK(pq_clear(&c) && pq_next_pos(&c) == 1);
+	pq_free(&c);
+	pq_set_shuffle(&q, true, 7, SIZE_MAX);
+	CHECK(pq_next_pos(&q) == q.pos + 1);
+	CHECK(pq_insert_next(&q, 8, 1) && pq_insert_next(&q, 9, 1));
+	CHECK(q.order[q.pos + 1] == 8 && q.order[q.pos + 2] == 9);
+	pq_set_shuffle(&q, false, 0, SIZE_MAX);
+	CHECK(pq_next_pos(&q) == q.pos + 1);
+	CHECK(pq_move_next(&q, q.n - 1) && pq_next_pos(&q) == q.pos + 2); /* a line of one, by a move */
+	pq_free(&q);
+}
+
 void run_playqueue_tests(void) {
+	RUN(test_pq_next_order);
+	RUN(test_pq_next_edits);
 	RUN(test_peek_matches_advance);
 	RUN(test_linear_advance_to_end);
 	RUN(test_repeat_all_wraps);

@@ -16,6 +16,7 @@ static uint32_t xorshift32(uint32_t *s) {
 void pq_init(playqueue_t *q, size_t n, size_t start) {
 	q->n = n;
 	q->pos = 0;
+	q->next_at = q->next_end = 0;
 	q->order = n ? malloc(n * sizeof *q->order) : NULL;
 	q->list = n ? malloc(n * sizeof *q->list) : NULL;
 	if (!q->order || !q->list) { /* empty, also if malloc failed */
@@ -56,7 +57,7 @@ void pq_free(playqueue_t *q) {
 	free(q->order);
 	free(q->list);
 	q->order = q->list = NULL;
-	q->n = q->pos = 0;
+	q->n = q->pos = q->next_at = q->next_end = 0;
 }
 
 size_t pq_current(const playqueue_t *q) {
@@ -70,6 +71,7 @@ long pq_advance(playqueue_t *q, bool user) {
 		q->pos++;
 	} else if (q->repeat == REPEAT_ALL) {
 		q->pos = 0;
+		q->next_at = q->next_end = 0;
 	} else {
 		return -1;
 	}
@@ -126,10 +128,39 @@ bool pq_jump(playqueue_t *q, size_t pos) {
 	return true;
 }
 
+/* The lined up range after an entry at pos went, and after count entries came in at `at`. */
+static void next_removed(playqueue_t *q, size_t pos) {
+	if (pos < q->next_at) q->next_at--;
+	if (pos < q->next_end) q->next_end--;
+}
+
+static void next_inserted(playqueue_t *q, size_t at, size_t count) {
+	if (at < q->next_at) q->next_at += count;
+	if (at < q->next_end) q->next_end += count;
+}
+
+/* The lined up range takes in the next track, or starts or ends right there. */
+static bool next_live(const playqueue_t *q) {
+	return q->pos + 1 >= q->next_at && q->pos + 1 <= q->next_end;
+}
+
+size_t pq_next_pos(const playqueue_t *q) {
+	if (!q->n) return 0;
+	return next_live(q) ? q->next_end : q->pos + 1;
+}
+
 bool pq_move(playqueue_t *q, size_t from, size_t to) {
 	if (from >= q->n || to >= q->n) return false;
 	if (!q->shuffle) move_in(q->list, from, to); /* the list is the order */
 	move_in(q->order, from, to);
+	/* Lined up: as a remove at from, then an insert at to. One of them stays so up to their end; another joins them
+	 * only ahead of one. */
+	bool lined = from >= q->next_at && from < q->next_end;
+	next_removed(q, from);
+	if (lined && to == q->next_end)
+		q->next_end++;
+	else
+		next_inserted(q, to, 1);
 	if (q->pos == from) {
 		q->pos = to;
 	} else if (from < q->pos && to >= q->pos) {
@@ -144,6 +175,7 @@ bool pq_remove(playqueue_t *q, size_t pos) {
 	if (pos >= q->n || pos == q->pos) return false;
 	remove_in(q->list, q->n, find_in(q->list, q->n, q->order[pos]));
 	remove_in(q->order, q->n, pos);
+	next_removed(q, pos);
 	q->n--;
 	if (q->pos > pos) q->pos--;
 	return true;
@@ -154,6 +186,7 @@ bool pq_clear(playqueue_t *q) {
 	q->order[0] = q->list[0] = q->order[q->pos];
 	q->n = 1;
 	q->pos = 0;
+	q->next_at = q->next_end = 0;
 	return true;
 }
 
@@ -179,7 +212,29 @@ bool pq_insert(playqueue_t *q, size_t first, size_t count, size_t at) {
 	insert_in(q->order, q->n, at, first, count);
 	insert_in(q->list, q->n, lat, first, count);
 	if (q->n && at <= q->pos) q->pos += count;
+	next_inserted(q, at, count);
 	q->n = n;
+	return true;
+}
+
+bool pq_insert_next(playqueue_t *q, size_t first, size_t count) {
+	bool live = q->n && next_live(q);
+	size_t at = pq_next_pos(q), start = live ? q->next_at : at;
+	if (!pq_insert(q, first, count, at)) return false;
+	q->next_at = start;
+	q->next_end = at + count;
+	return true;
+}
+
+bool pq_move_next(playqueue_t *q, size_t from) {
+	if (from >= q->n || from == q->pos) return false;
+	bool live = next_live(q);
+	if (live && from > q->pos && from >= q->next_at && from < q->next_end) return true;
+	size_t to = pq_next_pos(q);
+	if (from < to) to--;
+	pq_move(q, from, to);
+	if (!live) q->next_at = to;
+	q->next_end = to + 1;
 	return true;
 }
 
@@ -195,7 +250,7 @@ void pq_copy(playqueue_t *dst, const playqueue_t *src) {
 		free(dst->order);
 		free(dst->list);
 		dst->order = dst->list = NULL;
-		dst->n = dst->pos = 0;
+		dst->n = dst->pos = dst->next_at = dst->next_end = 0;
 		return;
 	}
 	memcpy(dst->order, src->order, src->n * sizeof *dst->order);
@@ -208,6 +263,7 @@ void pq_set_shuffle(playqueue_t *q, bool on, uint32_t seed, size_t first) {
 		return;
 	}
 	size_t cur = q->order[q->pos];
+	q->next_at = q->next_end = 0;
 	if (!on) {
 		memcpy(q->order, q->list, q->n * sizeof *q->order);
 		q->pos = pq_find(q, cur);

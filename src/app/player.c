@@ -2469,23 +2469,36 @@ static void episode_renumbered(void) {
 	if (episode_of(app.book)) sleep_book_renumbered(pq_find(&app.q, app.ep_at));
 }
 
-static bool act_queue_move(size_t from, size_t to) {
+/* next: Play next's (pq_move_next), whatever to says. */
+static bool queue_move(size_t from, size_t to, bool next) {
 	if (book_queue() || from >= app.q.n || to >= app.q.n || q_guess_refuses()) return false;
-	engine_cmd_t c = {.type = CMD_MOVE, .pos = from, .to = to};
+	engine_cmd_t c = {.type = CMD_MOVE, .pos = from, .to = to, .value = next};
 	if (!engine_cmd(app.engine, &c)) {
 		ui_toast(tr("Busy"));
 		return false;
 	}
 	app.q_sent++;
 	q_sync_pos();
-	pq_move(&app.q, from, to);
+	if (next)
+		pq_move_next(&app.q, from);
+	else
+		pq_move(&app.q, from, to);
 	episode_renumbered();
 	save_soon();
 	return true;
 }
 
-/* paths (n, copied) into the queue: next after the track loaded, else at its end; nothing loaded, they play (as a tap
- * on the first). Toasted either way. */
+static bool act_queue_move(size_t from, size_t to) {
+	return queue_move(from, to, false);
+}
+
+/* Play next's toast for what went to queue position at: right after the track loaded, or behind others lined up. */
+static const char *next_said(size_t at) {
+	return at == app.q.pos + 1 ? tr("Playing next") : tr("Added to Up next");
+}
+
+/* paths (n, copied) into the queue: next after the track loaded and those Play next lined up before, else at its end;
+ * nothing loaded, they play (as a tap on the first). Toasted either way. */
 static bool queue_insert(const char *const *paths, size_t n, bool next, const char *title) {
 	/* Next: after the track shown, where the engine must be too. */
 	if (next && !unpark()) return false;
@@ -2505,8 +2518,8 @@ static bool queue_insert(const char *const *paths, size_t n, bool next, const ch
 		return false;
 	}
 	q_sync_pos();
-	size_t at = next && app.q.n ? app.q.pos + 1 : app.q.n;
-	/* Next: after the engine's own current track (CMD_INSERT value 1); at is
+	size_t at = next ? pq_next_pos(&app.q) : app.q.n;
+	/* Next: by the engine's own current track (CMD_INSERT value 1); at is
 	 * where it lands in our copy until the EV_QUEUE settles it. */
 	engine_cmd_t c = {.type = CMD_INSERT, .paths = paths, .n = n, .value = next, .pos = at, .to = app.n};
 	if (!engine_cmd(app.engine, &c)) {
@@ -2519,17 +2532,22 @@ static bool queue_insert(const char *const *paths, size_t n, bool next, const ch
 	app.paths = grown;
 	app.paths_owned = true;
 	app.paths_gen++;
-	pq_insert(&app.q, app.n, n, at); /* out of memory: the engine's copy brings them */
+	/* Out of memory: the engine's copy brings them. */
+	if (next)
+		pq_insert_next(&app.q, app.n, n);
+	else
+		pq_insert(&app.q, app.n, n, at);
 	app.n += n;
 	save_soon();
 	if (n == 1)
-		ui_toast("%s: %s", next ? tr("Playing next") : tr("Added to queue"), title && *title ? title : base_name(paths[0]));
+		ui_toast("%s: %s", next ? next_said(at) : tr("Added to queue"), title && *title ? title : base_name(paths[0]));
 	else {
 		char count[24];
 		fmt_count(count, sizeof count, n);
 		/* TR: %s is a count, "1,204" */
-		ui_toast(next ? trn("Playing next: %s track", "Playing next: %s tracks", (long)n)
-					  : trn("Added to queue: %s track", "Added to queue: %s tracks", (long)n),
+		ui_toast(next && at == app.q.pos + 1 ? trn("Playing next: %s track", "Playing next: %s tracks", (long)n)
+				 : next ? trn("Added to Up next: %s track", "Added to Up next: %s tracks", (long)n)
+						: trn("Added to queue: %s track", "Added to queue: %s tracks", (long)n),
 				 count);
 	}
 	ui_queue_changed();
@@ -2546,7 +2564,7 @@ static bool act_queue_add(const char *const *paths, size_t n, bool next, const c
 }
 
 /* An episode's Play next / Add to queue: only into a show queue (which then mixes shows), never music or a book's.
- * One queued already moves there instead (after the playing one, or to the end); the playing one stays. */
+ * One queued already moves there instead (as Play next puts it, or to the end); the playing one stays. */
 static void act_episode_queue(int64_t id, bool next) {
 	ud_episode_t e;
 	bool loaded = app.n > 0 && (app.queued || app.restoring);
@@ -2568,9 +2586,9 @@ static void act_episode_queue(int64_t id, bool next) {
 			ui_toast(tr("Already playing"));
 			return;
 		}
-		size_t to = !next ? app.q.n - 1 : from < app.q.pos ? app.q.pos : app.q.pos + 1;
-		if (from == to || act_queue_move(from, to)) {
-			ui_toast("%s: %s", next ? tr("Playing next") : tr("Moved to the end"), e.title);
+		size_t to = app.q.n - 1;
+		if ((!next && from == to) || queue_move(from, to, next)) {
+			ui_toast("%s: %s", next ? next_said(pq_find(&app.q, i)) : tr("Moved to the end"), e.title);
 			ui_queue_changed();
 		}
 		return;
