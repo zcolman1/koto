@@ -209,6 +209,46 @@ def check_queue_fifo(rig):
     return "tracks swiped right play next in that order, ahead of the rest"
 
 
+SHUFFLE = ["key next down", "wait 900", "key next up", "wait 300"]
+
+
+def shuffle_queues(rig, *lines):
+    """The queue at each "queue" of the lines, with a hold of Next for shuffle."""
+    rig.prefs("buttons.next.hold=shuffle")
+    out = rig.run(FULL.format(rig.lib), "wait 300", *lines)
+    return [queue(chunk) for chunk in re.split(r"^queue: n=.*$", out, flags=re.M)[:-1]]
+
+
+def check_shuffle_lined(rig):
+    """Shuffle, on and off, keeps what is lined up next."""
+    lined = [30, 31, 32]
+    batch = "queueadd next " + " ".join(f"{rig.lib}/m/{i}.flac" for i in lined)
+    rest = "queueadd end " + " ".join(f"{rig.lib}/m/{i}.flac" for i in range(12))
+    before, on, off = shuffle_queues(rig, rest, batch, "wait 300", "queue", *SHUFFLE, "queue", *SHUFFLE, "queue")
+    assert before == off == [39, *lined, 38, *range(12)], f"{before} {off}"
+    assert on[:4] == [39, *lined] and on != before and sorted(on) == sorted(before), on
+    return "shuffle, on and off, keeps what is lined up next"
+
+
+def check_shuffle_tap(what, rig):
+    """A tapped track plays first, the rest in order or, with shuffle on, shuffled."""
+    path = PAGES[what]
+    con = sqlite3.connect(rig.base / "db/user.db")
+    con.executemany("INSERT INTO favourites(path, added) VALUES(?, ?)", [(f"m/{i:02}.flac", i) for i in range(9)])
+    con.commit()
+    con.close()
+    dump = rig.run(FULL.format(rig.lib), *path, "dumpg")
+    rows = [tuple(map(int, m)) for m in re.findall(r"^dumpg: (\d+) (\d+) \d+ (\d+) Song (\d+)$", dump, re.M)]
+    x, y, h, song = [r for r in rows if 200 < r[1] < 600][1]
+    tap = [*path, f"tap {max(x, 68) + 4} {y + h // 2}", "wait 800", "queue"]
+    (straight,), (mixed,) = shuffle_queues(rig, *tap), shuffle_queues(rig, *SHUFFLE, *tap)
+    in_order = lambda q: q in (sorted(q), sorted(q)[::-1])
+    assert len(straight) >= 9 and song in straight and in_order(straight), f"{what}: {straight}"
+    assert mixed[0] == song and sorted(mixed) == sorted(straight), f"{what}: {song} {mixed}"
+    assert not in_order(mixed[1:]), f"{what}: not shuffled: {mixed}"
+    return f"{what}: a tapped track plays first and leaves shuffle as it was"
+
+
 UNDO = (430, 664)  # the button, in the toast over the mini player
 
 
@@ -262,7 +302,8 @@ def check_undo_touch(rig):
 
 def main():
     checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [
-        check_queue_fifo, check_undo, check_undo_touch, check_cross, check_off, check_now_playing, check_search_rebind]
+        (lambda rig, w=w: check_shuffle_tap(w, rig)) for w in PAGES] + [
+        check_queue_fifo, check_shuffle_lined, check_undo, check_undo_touch, check_cross, check_off, check_now_playing, check_search_rebind]
 
     def one(check):
         with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:

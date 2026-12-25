@@ -654,7 +654,7 @@ static void tl_tap(lv_event_t *e) {
 	if (t->artist && strchr(it[i].id, ':'))
 		list_open(svc_key(t->v.svc, it[i].id), it[i].cover, it[i].title,
 			!strncmp(it[i].id, "album:", 6) ? lv_obj_get_child(lv_event_get_current_target(e), TL_ART) : NULL);
-	else if (it[i].playable) tl_play(t, i, 0);
+	else if (it[i].playable) tl_play(t, i, -1);
 }
 
 /* The actions a song's hold sheet can offer. */

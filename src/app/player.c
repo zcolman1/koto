@@ -1967,8 +1967,9 @@ static bool send_shuffle(bool on) {
 	engine_cmd_t c = {.type = CMD_SET_SHUFFLE, .value = on, .ms = seed, .pos = first};
 	if (!engine_cmd(app.engine, &c)) return false;
 	app.q_sent++;
-	/* Built from the list (the same in both copies) and an explicit first
-	 * track, so even a guessed order is the engine's from here. */
+	/* Built from the list (the same in both copies), an explicit first track
+	 * and the tracks lined up (none in a guessed order: Play next waits for
+	 * the engine's), so even a guessed order is the engine's from here. */
 	pq_set_shuffle(&app.q, on, seed, first);
 	app.q_guessed = false;
 	return true;

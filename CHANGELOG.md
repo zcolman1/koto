@@ -34,6 +34,9 @@
   lists do the same.
 - Choose **Play next** for several songs and they play in the order you chose them, before the
   rest of the queue. **Add to queue** still puts a song at the end.
+- Turning shuffle on or off keeps the songs you chose with **Play next** next, in their order.
+- Tapping a song keeps shuffle on if it was on: that song plays first, then the rest of its
+  list shuffled. **Play** still plays a list in order.
 - Added something to the queue by mistake? Tap **Undo** in the message that follows a swipe,
   **Play next** or **Add to queue**. An album or playlist comes out again in one go.
 - Hold the heart to add the song to a playlist and you return to Now Playing afterwards.

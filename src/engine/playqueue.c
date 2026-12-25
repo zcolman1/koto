@@ -283,36 +283,88 @@ void pq_copy(playqueue_t *dst, const playqueue_t *src) {
 	memcpy(dst->list, src->list, src->n * sizeof *dst->list);
 }
 
+/* The tracks lined up, taken out of the way of a new order. */
+typedef struct {
+	size_t n, *track;
+	unsigned char *in; /* a bit per track number: one of them */
+} lined_t;
+
+static bool lined_has(const lined_t *l, size_t track) {
+	return l->n && (l->in[track / 8] >> track % 8 & 1);
+}
+
+static void lined_free(lined_t *l) {
+	free(l->track);
+	free(l->in);
+}
+
+/* The lined up tracks from position `from` on, but for `but`. None when out of memory: they are then as any other. */
+static lined_t lined_take(const playqueue_t *q, size_t from, size_t but) {
+	lined_t l = {0};
+	if (!next_live(q) || q->pos + 1 == q->next_end) return l;
+	size_t max = 0;
+	for (size_t i = 0; i < q->n; i++)
+		if (q->list[i] > max) max = q->list[i];
+	l.track = malloc((q->next_end - from) * sizeof *l.track);
+	l.in = calloc(max / 8 + 1, 1);
+	if (!l.track || !l.in) {
+		lined_free(&l);
+		return (lined_t){0};
+	}
+	for (size_t i = from; i < q->next_end; i++) {
+		size_t t = q->order[i];
+		if (t == but) continue;
+		l.track[l.n++] = t;
+		l.in[t / 8] |= (unsigned char)(1u << t % 8);
+	}
+	return l;
+}
+
 void pq_set_shuffle(playqueue_t *q, bool on, uint32_t seed, size_t first) {
 	if (q->n == 0) {
 		q->shuffle = on;
 		return;
 	}
-	size_t cur = q->order[q->pos];
-	q->next_at = q->next_end = 0;
+	size_t cur = q->order[q->pos], k = 0;
 	if (!on) {
-		memcpy(q->order, q->list, q->n * sizeof *q->order);
-		q->pos = pq_find(q, cur);
+		lined_t l = lined_take(q, q->pos + 1, cur);
+		for (size_t i = 0; i < q->n; i++) {
+			size_t t = q->list[i];
+			if (lined_has(&l, t)) continue;
+			q->order[k++] = t;
+			if (t != cur) continue;
+			q->pos = k - 1;
+			for (size_t m = 0; m < l.n; m++) q->order[k++] = l.track[m];
+		}
+		memcpy(q->list, q->order, q->n * sizeof *q->list);
+		q->next_at = l.n ? q->pos + 1 : 0;
+		q->next_end = l.n ? q->pos + 1 + l.n : 0;
 		q->shuffle = false;
+		lined_free(&l);
 		return;
 	}
 	q->shuffle = true;
 	q->seed = seed ? seed : PQ_DEFAULT_SEED;
 	if (find_in(q->list, q->n, first) == q->n) first = cur;
-	/* The anchor first, every other track after it in list order, then
-	 * Fisher-Yates over the rest. */
-	q->order[0] = first;
-	size_t k = 1;
+	/* The anchor first, then the tracks lined up (behind the current one, when that is not the anchor), every other
+	 * track after them in list order, then Fisher-Yates over those. */
+	lined_t l = lined_take(q, first == cur ? q->pos + 1 : q->pos, first);
+	q->order[k++] = first;
+	for (size_t m = 0; m < l.n; m++) q->order[k++] = l.track[m];
+	size_t base = k;
 	for (size_t i = 0; i < q->n; i++)
-		if (q->list[i] != first) q->order[k++] = q->list[i];
+		if (q->list[i] != first && !lined_has(&l, q->list[i])) q->order[k++] = q->list[i];
 	uint32_t s = q->seed;
-	for (size_t i = q->n - 1; i > 1; i--) {
-		size_t j = 1 + xorshift32(&s) % i; /* 1..i */
+	for (size_t i = q->n - 1; i > base; i--) {
+		size_t j = base + xorshift32(&s) % (i - base + 1); /* base..i */
 		size_t t = q->order[i];
 		q->order[i] = q->order[j];
 		q->order[j] = t;
 	}
 	q->pos = pq_find(q, cur);
+	q->next_at = l.n ? q->pos + 1 : 0;
+	q->next_end = l.n ? base : 0;
+	lined_free(&l);
 }
 
 void pq_set_repeat(playqueue_t *q, repeat_t r) {

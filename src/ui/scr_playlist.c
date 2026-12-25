@@ -652,7 +652,7 @@ static void request(action_t action, size_t target) {
 	switch (action) {
 	case PLAY: play_from(0, 0); break;
 	case SHUFFLE: play_from((size_t)rand() % s.n, 1); break;
-	case PLAY_ROW: play_from(target, 0); break;
+	case PLAY_ROW: play_from(target, -1); break;
 	case ROW_SHEET: open_row_sheet(target); break;
 	case EDIT:
 		s.editing = true;

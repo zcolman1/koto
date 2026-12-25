@@ -351,7 +351,7 @@ typedef struct {
 } ui_amb_state_t;
 
 typedef struct {
-	/* shuffle: -1 keep, 0 off, 1 on. label: saved as the queue's source.
+	/* shuffle: -1 keep (a tap on a track), 0 off (Play), 1 on. label: saved as the queue's source.
 	 * origin: opaque text saved with the label (the page the queue came from); NULL or "" for none. */
 	void (*play)(const char *const *paths, size_t n, size_t start, int shuffle, const char *label,
 				 const char *origin);

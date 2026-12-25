@@ -308,7 +308,7 @@ static void on_tap(lv_event_t *e) {
 		nav_go(SCR_ALBUM, (intptr_t)s.albums[album].id);
 		return;
 	}
-	rows_play(&s.q, grouped() ? groups_track_index(&s.groups, row) : row, 0, s.label);
+	rows_play(&s.q, grouped() ? groups_track_index(&s.groups, row) : row, -1, s.label);
 }
 
 /* A press on an album's header: its page's backdrop starts building. */
