@@ -321,9 +321,69 @@ fm_result_t filemove_run(library_t *lib, userdata_t *ud, const char *old_abs, co
 	return res;
 }
 
+/* A scan's moves, by old path. */
+typedef struct {
+	const char *old, *new;
+} move_t;
+typedef struct {
+	const char *root;
+	move_t *v;
+	size_t n;
+} moves_t;
+
+static int cmp_moves(const void *a, const void *b) {
+	return strcmp(((const move_t *)a)->old, ((const move_t *)b)->old);
+}
+
+/* plfile_follow's: a playlist entry's new place, when a scan found it moved and that still holds: the new file is there
+ * and the old one is not (or is the same file, a change of case on the card). */
+static char *entry_moved(void *ctx, const char *abs) {
+	const moves_t *m = ctx;
+	size_t rl = strlen(m->root);
+	move_t key = {.old = abs + rl + 1};
+	const move_t *hit = bsearch(&key, m->v, m->n, sizeof *m->v, cmp_moves);
+	if (!hit) return NULL;
+	size_t cap = rl + 1 + strlen(hit->new) + 1;
+	char *to = malloc(cap);
+	struct stat st;
+	if (!to) return NULL;
+	snprintf(to, cap, "%s/%s", m->root, hit->new);
+	bool gone = lstat(abs, &st) != 0 && (errno == ENOENT || errno == ENOTDIR);
+	if ((gone || same_file(abs, to)) && lstat(to, &st) == 0 && S_ISREG(st.st_mode)) return to;
+	free(to);
+	return NULL;
+}
+
+/* The library's playlists follow the moves. One that cannot be is logged and left as it was. */
+static void playlists_follow(library_t *lib, const lib_moves_t *moves) {
+	moves_t m = {.root = library_root(lib), .n = moves->n[0]};
+	if (!m.n) return;
+	int64_t t0 = now_ms();
+	char **paths = NULL;
+	size_t n = 0, files = 0, entries = 0;
+	m.v = malloc(m.n * sizeof *m.v);
+	if (!m.v || !playlist_paths(lib, &paths, &n)) fprintf(stderr, "filemove: out of memory for the playlists\n");
+	if (m.v) {
+		for (size_t i = 0; i < m.n; i++) m.v[i] = (move_t){moves->olds[0][i], moves->news[0][i]};
+		qsort(m.v, m.n, sizeof *m.v, cmp_moves);
+		for (size_t i = 0; i < n; i++) {
+			size_t changed = 0;
+			pl_err_t rc = plfile_follow(paths[i], m.root, entry_moved, &m, &changed);
+			if (rc != PL_OK) fprintf(stderr, "filemove: playlist %s did not follow (%d)\n", paths[i], (int)rc);
+			files += changed > 0;
+			entries += changed;
+		}
+	}
+	free_paths(paths, n);
+	free(m.v);
+	printf("filemove: %zu entries in %zu of %zu playlists followed in %lld ms\n", entries, files, n,
+		   (long long)(now_ms() - t0));
+}
+
 bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx) {
 	lib_moves_t m;
 	if (!lib || !ud || !library_moves(lib, &m)) return false;
+	playlists_follow(lib, &m); /* first: a power cut before the moves are taken has them all followed again */
 	int64_t t0 = now_ms();
 	const char *const *old_ids = (const char *const *)m.olds[1], *const *new_ids = (const char *const *)m.news[1];
 	bool ok = userdata_files_moved(ud, (const char *const *)m.olds[0], (const char *const *)m.news[0], m.n[0], old_ids,

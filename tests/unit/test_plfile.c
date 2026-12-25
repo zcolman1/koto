@@ -366,6 +366,66 @@ static void test_plfile_unreadable_not_saved(void) {
 	env_free(&e);
 }
 
+/* "<root>/Old/..." is now "<root>/#New/..."; "Music/a.mp3" is "Rock/\xc3\xa9.mp3". */
+static char *moved_for_test(void *ud, const char *abs) {
+	const char *root = ud, *rel = abs + strlen(root) + 1, *to = NULL;
+	if (strcmp(rel, "Old/x.mp3") == 0) to = "#New/x.mp3";
+	if (strcmp(rel, "Music/a.mp3") == 0) to = "Rock/\xc3\xa9.mp3";
+	char *out = to ? malloc(strlen(root) + strlen(to) + 2) : NULL;
+	if (out) sprintf(out, "%s/%s", root, to);
+	return out;
+}
+
+/* Only the moved files' lines change, each in its own form; all else stays byte for byte. */
+static void follow_case(const env_t *e, const char *name, const char *before, const char *after, size_t want) {
+	char path[200];
+	snprintf(path, sizeof path, "%s/%s", e->root, name);
+	FILE *f = fopen(path, "wb");
+	CHECK(f != NULL);
+	if (!f) return;
+	fputs(before, f);
+	fclose(f);
+	size_t changed = 99;
+	CHECK(plfile_follow(path, e->root, moved_for_test, (void *)e->root, &changed) == PL_OK);
+	CHECK(changed == want);
+	char *text = read_all(path);
+	CHECK(text && strcmp(text, after) == 0);
+	if (text && strcmp(text, after) != 0) fprintf(stderr, "got: %s\n", text);
+	free(text);
+}
+
+static void test_plfile_follow(void) {
+	env_t e;
+	env_init(&e);
+	char dir[200];
+	snprintf(dir, sizeof dir, "%s/Playlists", e.root);
+	CHECK(mkdir(dir, 0755) == 0);
+	follow_case(&e, "Playlists/mixed.m3u8",
+				"\xEF\xBB\xBF#EXTM3U\r\n#PLAYLIST:Mine\r\n#EXTINF:12,A - B\r\n../Music/a.mp3\r\nhttp://x.y/z\r\n"
+				"../../outside.mp3\r\n\r\n  ../Music/a.mp3 \r\n../Music/b.mp3",
+				"\xEF\xBB\xBF#EXTM3U\r\n#PLAYLIST:Mine\r\n#EXTINF:12,A - B\r\n../Rock/\xc3\xa9.mp3\r\nhttp://x.y/z\r\n"
+				"../../outside.mp3\r\n\r\n  ../Rock/\xc3\xa9.mp3 \r\n../Music/b.mp3", 2);
+	follow_case(&e, "Playlists/forms.m3u",
+				"D:\\Music\\a.mp3\n/Music/a.mp3\n/sdcard/Music/a.mp3\n..\\Music\\a.mp3\n../Old/../Music/a.mp3\nD:\\Old\\x.mp3\n",
+				"D:\\Rock\\\xc3\xa9.mp3\n/Rock/\xc3\xa9.mp3\n/sdcard/Rock/\xc3\xa9.mp3\n..\\Rock\\\xc3\xa9.mp3\n../Rock/\xc3\xa9.mp3\nD:\\#New\\x.mp3\n",
+				6);
+	/* A folder whose name would make the line a comment. A line that is not UTF-8 stays as it is. */
+	follow_case(&e, "root.m3u", "Old/x.mp3\nMusic/\xe9.mp3", "./#New/x.mp3\nMusic/\xe9.mp3", 1);
+	follow_case(&e, "none.m3u", "Music/b.mp3\n", "Music/b.mp3\n", 0);
+	follow_case(&e, "empty.m3u", "", "", 0);
+
+	/* UTF-16: refused. */
+	char path[200];
+	snprintf(path, sizeof path, "%s/u16.m3u", e.root);
+	FILE *f = fopen(path, "wb");
+	CHECK(f && fwrite("a\0b\0\n\0", 1, 6, f) == 6);
+	if (f) fclose(f);
+	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_UNREADABLE);
+	snprintf(path, sizeof path, "%s/missing.m3u", e.root);
+	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_IO);
+	env_free(&e);
+}
+
 void run_plfile_tests(void) {
 	RUN(test_plfile_save_cut_short);
 	RUN(test_plfile_unreadable_not_saved);
@@ -373,4 +433,5 @@ void run_plfile_tests(void) {
 	RUN(test_plfile_create_rename_delete);
 	RUN(test_plfile_edit);
 	RUN(test_plfile_save);
+	RUN(test_plfile_follow);
 }

@@ -529,11 +529,38 @@ static void test_filemove_follow_untagged(void) {
 	env_free(&e);
 }
 
+/* Playlists follow a scan's moves; not an entry whose old file is back by then. */
+static void test_filemove_follow_playlists(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "A");
+	make_dir(&e, "B");
+	make_dir(&e, "Playlists");
+	copy_fixture(&e, "A/1.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "A/2.flac");
+	write_text(&e, "Playlists/one.m3u8", "#EXTM3U\n#EXTINF:1,x\n../A/1.flac\n");
+	write_text(&e, "Playlists/two.m3u8", "../A/2.flac\n");
+	if (!env_open(&e)) {
+		env_free(&e);
+		return;
+	}
+	move_outside(&e, "A/1.flac", "B/new.flac");
+	move_outside(&e, "A/2.flac", "B/2.flac");
+	CHECK(scan(e.lib));
+	copy_from(&e, "build/fixtures/album_2.flac", "A/2.flac");
+	CHECK(filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(lists_only(&e, "Playlists/one.m3u8", "B/new.flac"));
+	CHECK(lists_only(&e, "Playlists/two.m3u8", "A/2.flac"));
+	CHECK(!exists(&e, "Playlists/one.m3u8.koto-old") && !exists(&e, "Playlists/one.m3u8.tmp"));
+	env_free(&e);
+}
+
 void run_filemove_tests(void) {
 	RUN(test_filemove_follow_scan);
 	RUN(test_filemove_follow_two_scans);
 	RUN(test_filemove_follow_copies);
 	RUN(test_filemove_follow_untagged);
+	RUN(test_filemove_follow_playlists);
 	RUN(test_filemove_folder);
 	RUN(test_filemove_playlist_inside_moved_folder);
 	RUN(test_filemove_file);

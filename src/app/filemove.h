@@ -49,6 +49,8 @@ bool filemove_listed(const char *abs);
 void filemove_rename_fn_for_test(int (*fn)(const char *, const char *));
 
 /* user.db follows the files the last scans found moved on a computer (library_moves): favourites, plays, book places.
+ * The library's playlists follow too, only the lines of the files moved changing (plfile_follow); a playlist that
+ * itself moved is read from where it is now, so its relative entries may name nothing that moved.
  * followed (may be NULL) hears of the album identities that changed, its paths "/". True when anything followed; what
  * fails is tried again at the next call. */
 bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx);

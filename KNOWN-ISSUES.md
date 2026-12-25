@@ -23,7 +23,8 @@ install and recovery.
 - **Some moved files lose their history.** When you rename or move files on a computer, koto finds
   them at its next scan and keeps their favourites, play counts and book places. It can't when you
   also change their tags or convert them, when a scan ran while they were off the card, or when there
-  are several copies it can't tell apart. Playlists aren't changed.
+  are several copies it can't tell apart. Playlists follow the files too, unless the playlist itself
+  was also moved to another folder or is saved as UTF-16.
 
 ## Updates and the stock player
 

@@ -391,6 +391,115 @@ static pl_err_t write_atomic(const char *path, const char *dir, const char *text
 	return ok ? PL_OK : PL_IO;
 }
 
+/* The one path a playlist line (n bytes) lists, malloc'd; NULL when it lists none. */
+static char *line_path(const char *line, size_t n, const char *dir, const char *root) {
+	char **v = NULL, *path = NULL;
+	if (m3u_parse(line, n, dir, root, &v) == 1) {
+		path = v[0];
+		v[0] = NULL;
+	}
+	m3u_free(v, path ? 1 : 0);
+	return path;
+}
+
+static bool lists(const char *line, const char *dir, const char *root, const char *want) {
+	char *path = line_path(line, strlen(line), dir, root);
+	bool same = path && strcmp(path, want) == 0;
+	free(path);
+	return same;
+}
+
+/* Line (n bytes), which lists old, written for new in the same form; NULL when it cannot be (or memory ran out). */
+static char *line_moved(const char *line, size_t n, const char *old, const char *new, const char *dir, const char *root) {
+	bool back = memchr(line, '\\', n) && !memchr(line, '/', n);
+	const char *old_rel = old + strlen(root) + 1, *new_rel = new + strlen(root) + 1;
+	size_t on = strlen(old_rel), rl = 0;
+	bool drive = n > 2 && line[1] == ':', whole = (drive || line[0] == '/' || line[0] == '\\') && n > on;
+	for (size_t i = 0; whole && i < on; i++) {
+		char c = line[n - on + i];
+		whole = (c == '\\' ? '/' : c) == old_rel[i];
+	}
+	/* From the root: what came before the path stays. Else relative, as m3u_write has it past its first line. */
+	char *rel = whole ? NULL : m3u_write(&(m3u_entry_t){.path = new}, 1, dir, root, &rl);
+	const char *tail = whole ? new_rel : rel ? strchr(rel, '\n') + 1 : NULL;
+	size_t head = whole ? n - on : 2, tn = tail ? strcspn(tail, "\n") : 0; /* 2: room for "./" */
+	char *out = tail ? malloc(head + tn + 1) : NULL;
+	if (out) {
+		memcpy(out, whole ? line : "./", head);
+		memcpy(out + head, tail, tn);
+		out[head + tn] = '\0';
+		for (char *c = out + (whole ? head : 0); back && *c; c++)
+			if (*c == '/')
+				*c = '\\';
+		/* "./" only for a path that would read as something else without it ("#1 Hits/..." is a comment). */
+		if (!whole && lists(out + 2, dir, root, new))
+			memmove(out, out + 2, tn + 1);
+		if (!lists(out, dir, root, new)) {
+			free(out);
+			out = NULL;
+		}
+	}
+	free(rel);
+	return out;
+}
+
+pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, void *ud, size_t *changed) {
+	if (changed)
+		*changed = 0;
+	if (!abs_path || !root || !fn)
+		return PL_IO;
+	plfile_recover(abs_path);
+	size_t len = 0, n = 0, listed, o = 0, cap = 0, kept = 0; /* kept: text before it is in out */
+	char *text = slurp(abs_path, 0, &len), *dir = dir_of(abs_path), *out = NULL;
+	pl_err_t rc = !text || !dir ? PL_IO : nul_line(text, len, &listed) ? PL_UNREADABLE : PL_OK;
+	size_t pos = rc == PL_OK && len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+	while (rc == PL_OK && pos < len) {
+		size_t s = pos;
+		while (pos < len && text[pos] != '\r' && text[pos] != '\n')
+			pos++;
+		size_t e = pos++;
+		while (s < e && (text[s] == ' ' || text[s] == '\t'))
+			s++;
+		while (e > s && (text[e - 1] == ' ' || text[e - 1] == '\t'))
+			e--;
+		char *old = e > s && text[s] != '#' ? line_path(text + s, e - s, dir, root) : NULL;
+		char *new = old ? fn(ud, old) : NULL;
+		char *line = new ? line_moved(text + s, e - s, old, new, dir, root) : NULL;
+		if (line) {
+			size_t ll = strlen(line), need = o + (s - kept) + ll + (len - e) + 1;
+			if (need > cap) {
+				char *grown = realloc(out, need + need / 4);
+				if (grown) {
+					out = grown;
+					cap = need + need / 4;
+				} else {
+					rc = PL_IO;
+				}
+			}
+			if (rc == PL_OK) {
+				memcpy(out + o, text + kept, s - kept);
+				memcpy(out + o + (s - kept), line, ll);
+				o += s - kept + ll;
+				kept = e;
+				n++;
+			}
+		}
+		free(line);
+		free(new);
+		free(old);
+	}
+	if (rc == PL_OK && n) {
+		memcpy(out + o, text + kept, len - kept); /* (room was kept for it) */
+		rc = write_atomic(abs_path, dir, out, o + (len - kept));
+	}
+	if (rc == PL_OK && changed)
+		*changed = n;
+	free(out);
+	free(text);
+	free(dir);
+	return rc;
+}
+
 pl_err_t plfile_save(const plfile_t *p, const char *root, plfile_extinf_fn fn, void *ud) {
 	if (p && p->truncated)
 		return PL_FULL;
