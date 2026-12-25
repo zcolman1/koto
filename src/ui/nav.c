@@ -1046,6 +1046,10 @@ static void on_touch(bool pressed, int32_t x, int32_t y, uint32_t now, void *ud)
 		nav.touch_down = pressed;
 		return;
 	}
+	if (ui_toast_touch(pressed, x, y)) { /* a toast's Undo: the page under it does not move */
+		nav.touch_down = pressed;
+		return;
+	}
 	if (lockscreen_touch(pressed, x, y, now)) { /* the lock first: nothing under it moves, no panel pull */
 		nav.touch_down = pressed;
 		return;
@@ -1146,6 +1150,7 @@ void nav_cancel_touch(void) {
 	int32_t x = nav.touch_x, y = nav.touch_y;
 	uint32_t now = lv_tick_get();
 	ui_volume_touch(false, x, y, now);
+	ui_toast_touch(false, x, y);
 	powerpage_touch(false, x, y, now); /* a hold not over yet is let go */
 	recapview_touch(false, x, y, now); /* a drag down settles */
 	cpanel_touch(false, x, y, now);

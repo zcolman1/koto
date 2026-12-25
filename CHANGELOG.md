@@ -34,6 +34,8 @@
   lists do the same.
 - Choose **Play next** for several songs and they play in the order you chose them, before the
   rest of the queue. **Add to queue** still puts a song at the end.
+- Added something to the queue by mistake? Tap **Undo** in the message that follows a swipe,
+  **Play next** or **Add to queue**. An album or playlist comes out again in one go.
 - Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 - Track titles use the space beside short durations.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the

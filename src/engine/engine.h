@@ -50,7 +50,8 @@ typedef enum { ENGINE_STOPPED, ENGINE_PLAYING, ENGINE_PAUSED } engine_state_t;
  *            whatever then follows it, gaplessly. value 1 (Play next):
  *            pq_move_next, whatever to says.
  *   CMD_REMOVE pos (pq_remove): refused for the current position, and out of
- *            range.
+ *            range. value 1 (Undo): the n tracks numbered from pos instead,
+ *            wherever they are now (pq_remove_tracks); the current one stays.
  *   CMD_CLEAR (pq_clear): every entry but the current one goes; the track
  *            playing plays on.
  *   CMD_INSERT paths (n of them, copied: the caller's are only read in

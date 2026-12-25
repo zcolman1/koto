@@ -583,7 +583,32 @@ static void test_pq_next_edits(void) {
 	pq_free(&q);
 }
 
+/* Undo: a batch goes by its track numbers, wherever it is; the current track and the rest stay in order. */
+static void test_pq_remove_tracks(void) {
+	playqueue_t q;
+	pq_init(&q, 5, 1);
+	CHECK(pq_insert_next(&q, 5, 2) && pq_insert_next(&q, 7, 2) && pq_insert(&q, 9, 1, q.n));
+	CHECK(order_is(&q, (size_t[]){0, 1, 5, 6, 7, 8, 2, 3, 4, 9}, 10));
+	CHECK(pq_remove_tracks(&q, 7, 2) && pq_next_pos(&q) == 4); /* the earlier ones stay lined up */
+	CHECK(order_is(&q, (size_t[]){0, 1, 5, 6, 2, 3, 4, 9}, 8) && list_is(&q, q.order, 8));
+	CHECK(!pq_remove_tracks(&q, 7, 2) && !pq_remove_tracks(&q, 5, 0) && q.n == 8);
+	CHECK(pq_move(&q, 3, 0) && q.pos == 2); /* 6 before the current track */
+	CHECK(pq_remove_tracks(&q, 5, 2) && q.pos == 1 && pq_current(&q) == 1 && pq_next_pos(&q) == 2);
+	CHECK(order_is(&q, (size_t[]){0, 1, 2, 3, 4, 9}, 6));
+	pq_set_shuffle(&q, true, 7, SIZE_MAX);
+	CHECK(pq_insert(&q, 10, 3, q.n) && pq_jump(&q, pq_find(&q, 11)));
+	CHECK(pq_remove_tracks(&q, 10, 3) && q.n == 7 && pq_current(&q) == 11); /* the one playing stays */
+	CHECK(!pq_remove_tracks(&q, 10, 3));
+	pq_set_shuffle(&q, false, 0, SIZE_MAX);
+	CHECK(pq_current(&q) == 11 && q.n == 7 && pq_find(&q, 10) == 7 && pq_find(&q, 12) == 7);
+	pq_free(&q);
+	pq_init(&q, 0, 0);
+	CHECK(!pq_remove_tracks(&q, 0, 1));
+	pq_free(&q);
+}
+
 void run_playqueue_tests(void) {
+	RUN(test_pq_remove_tracks);
 	RUN(test_pq_next_order);
 	RUN(test_pq_next_edits);
 	RUN(test_peek_matches_advance);

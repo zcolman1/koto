@@ -807,11 +807,32 @@ static void q_sync_pos(void) {
 
 static void drops_clear(void);
 
+/* What the toast's Undo takes out again: the tracks the last Play next or Add to queue brought, by their numbers
+ * (they keep them wherever they are moved). n 0: nothing. */
+static struct {
+	size_t first, n;
+} undo;
+
+/* Track numbers start over (another queue): what Undo stood for is gone. */
+static void undo_forget(void) {
+	if (undo.n) ui_toast_undo_drop();
+	undo.n = 0;
+}
+
+/* The queue or its track changed: Undo goes once nothing of it is left but, at most, the track playing. */
+static void undo_check(void) {
+	if (!undo.n) return;
+	for (size_t i = 0; i < app.q.n; i++)
+		if (i != app.q.pos && app.q.order[i] >= undo.first && app.q.order[i] - undo.first < undo.n) return;
+	undo_forget();
+}
+
 /* engine_play accepted n tracks from `start`. Shuffled (when the queue was)
  * with the engine's own seed: until its EV_QUEUE only the first track is
  * known. */
 static void q_played(size_t n, size_t start) {
 	bool shuffle = app.q.shuffle;
+	undo_forget();
 	drops_clear(); /* a delete's pending drops were for the queue this one replaces */
 	pq_free(&app.q);
 	pq_init(&app.q, n, start);
@@ -824,6 +845,7 @@ static void q_played(size_t n, size_t start) {
 /* engine_restore accepted: the queue it builds (engine.c's do_restore). */
 static void q_restored(size_t n, size_t index, bool shuffle, uint32_t seed, size_t first, const size_t *order,
 					   int repeat) {
+	undo_forget();
 	drops_clear(); /* as q_played */
 	pq_free(&app.q);
 	size_t idx = index < n ? index : 0;
@@ -870,6 +892,7 @@ static void q_answered(uint64_t seq) {
 	app.q_guessed = false;
 	pq_set_repeat(&app.q, (repeat_t)app.engine_repeat); /* not kept current in the copy */
 	q_sync_pos();
+	undo_check();
 	ui_queue_changed();
 	if (spotify_path(player_loaded_path())) spotify_prepare_next(); /* the order is known now */
 }
@@ -1158,6 +1181,7 @@ static void handle_event(const engine_event_t *ev) {
 		if (went_back) listen_flush();
 		listen_sync(app.state == ENGINE_PLAYING);
 		q_sync_pos();
+		undo_check();
 		if (app.current >= 0 && spotify_path(app.paths[app.current])) {
 			/* (lost as it opened: PAUSED, its length unknown) */
 			spotify_track_started(app.paths[app.current], ev->state == ENGINE_PLAYING || ev->duration_ms > 0);
@@ -2497,6 +2521,28 @@ static const char *next_said(size_t at) {
 	return at == app.q.pos + 1 ? tr("Playing next") : tr("Added to Up next");
 }
 
+static void episode_renumbered(void);
+
+/* The toast's Undo. By track number, so neither a guessed order nor a move since matters; a track of it that plays
+ * by now plays on and stays. */
+static void queue_undo(void) {
+	size_t first = undo.first, n = undo.n;
+	undo.n = 0;
+	if (!n) return;
+	engine_cmd_t c = {.type = CMD_REMOVE, .value = 1, .pos = first, .n = n};
+	if (!engine_cmd(app.engine, &c)) {
+		ui_toast(tr("Busy"));
+		return;
+	}
+	app.q_sent++;
+	q_sync_pos();
+	pq_remove_tracks(&app.q, first, n);
+	episode_renumbered();
+	save_soon();
+	ui_toast(tr("Removed from queue"));
+	ui_queue_changed();
+}
+
 /* paths (n, copied) into the queue: next after the track loaded and those Play next lined up before, else at its end;
  * nothing loaded, they play (as a tap on the first). Toasted either way. */
 static bool queue_insert(const char *const *paths, size_t n, bool next, const char *title) {
@@ -2537,19 +2583,16 @@ static bool queue_insert(const char *const *paths, size_t n, bool next, const ch
 		pq_insert_next(&app.q, app.n, n);
 	else
 		pq_insert(&app.q, app.n, n, at);
+	undo.first = app.n;
+	undo.n = n;
 	app.n += n;
 	save_soon();
-	if (n == 1)
-		ui_toast("%s: %s", next ? next_said(at) : tr("Added to queue"), title && *title ? title : base_name(paths[0]));
-	else {
-		char count[24];
-		fmt_count(count, sizeof count, n);
-		/* TR: %s is a count, "1,204" */
-		ui_toast(next && at == app.q.pos + 1 ? trn("Playing next: %s track", "Playing next: %s tracks", (long)n)
-				 : next ? trn("Added to Up next: %s track", "Added to Up next: %s tracks", (long)n)
-						: trn("Added to queue: %s track", "Added to queue: %s tracks", (long)n),
-				 count);
-	}
+	char count[48], what[256];
+	fmt_tracks(count, sizeof count, n);
+	if (n == 1) snprintf(what, sizeof what, "%s", title && *title ? title : base_name(paths[0]));
+	else if (title && *title) snprintf(what, sizeof what, "%.180s \xc2\xb7 %s", title, count);
+	else snprintf(what, sizeof what, "%s", count);
+	ui_toast_undo(next ? next_said(at) : tr("Added to queue"), what, queue_undo);
 	ui_queue_changed();
 	return true;
 }

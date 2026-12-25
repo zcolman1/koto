@@ -686,20 +686,8 @@ msgstr ""
 msgid "Added to Up next"
 msgstr ""
 
-#, c-format
-msgid "Added to Up next: %s track"
-msgid_plural "Added to Up next: %s tracks"
-msgstr[0] ""
-msgstr[1] ""
-
 msgid "Added to queue"
 msgstr ""
-
-#, c-format
-msgid "Added to queue: %s track"
-msgid_plural "Added to queue: %s tracks"
-msgstr[0] ""
-msgstr[1] ""
 
 msgid "Added to the playlist"
 msgstr ""
@@ -2960,13 +2948,6 @@ msgstr ""
 msgid "Playing next"
 msgstr ""
 
-#. TR: %s is a count, "1,204"
-#, c-format
-msgid "Playing next: %s track"
-msgid_plural "Playing next: %s tracks"
-msgstr[0] ""
-msgstr[1] ""
-
 msgid "Playing now"
 msgstr ""
 
@@ -3182,6 +3163,9 @@ msgid "Removed from Liked Songs"
 msgstr ""
 
 msgid "Removed from Tracks"
+msgstr ""
+
+msgid "Removed from queue"
 msgstr ""
 
 msgid "Removed from the playlist"
@@ -4072,6 +4056,10 @@ msgid "Unavailable"
 msgstr ""
 
 msgid "Undated"
+msgstr ""
+
+#. TR: the button of a toast ("Playing next"): takes the tracks out of the queue again. 150 px at the most
+msgid "Undo"
 msgstr ""
 
 msgid "Unknown"

@@ -181,6 +181,32 @@ bool pq_remove(playqueue_t *q, size_t pos) {
 	return true;
 }
 
+bool pq_remove_tracks(playqueue_t *q, size_t first, size_t count) {
+	if (!q->n) return false;
+	size_t cur = q->order[q->pos], kept = 0, pos = q->pos, next_at = q->next_at, next_end = q->next_end;
+	for (size_t i = 0; i < q->n; i++) {
+		size_t t = q->order[i];
+		if (t != cur && t >= first && t - first < count) {
+			if (i < q->pos) pos--;
+			if (i < q->next_at) next_at--;
+			if (i < q->next_end) next_end--;
+		} else {
+			q->order[kept++] = t;
+		}
+	}
+	if (kept == q->n) return false;
+	kept = 0;
+	for (size_t i = 0; i < q->n; i++) {
+		size_t t = q->list[i];
+		if (t == cur || t < first || t - first >= count) q->list[kept++] = t;
+	}
+	q->n = kept;
+	q->pos = pos;
+	q->next_at = next_at;
+	q->next_end = next_end;
+	return true;
+}
+
 bool pq_clear(playqueue_t *q) {
 	if (q->n < 2) return false;
 	q->order[0] = q->list[0] = q->order[q->pos];

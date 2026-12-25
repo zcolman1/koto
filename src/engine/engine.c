@@ -1062,7 +1062,7 @@ static void edit_queue(engine_t *e, const engine_cmd_t *c) {
 	} else if (c->type == CMD_CLEAR) {
 		changed = pq_clear(&e->pq);
 	} else {
-		changed = pq_remove(&e->pq, c->pos);
+		changed = c->value ? pq_remove_tracks(&e->pq, c->pos, c->n) : pq_remove(&e->pq, c->pos);
 	}
 	if (changed) e->npast = 0;
 	flush_track_event(e);

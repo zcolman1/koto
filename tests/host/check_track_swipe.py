@@ -209,9 +209,60 @@ def check_queue_fifo(rig):
     return "tracks swiped right play next in that order, ahead of the rest"
 
 
+UNDO = (430, 664)  # the button, in the toast over the mini player
+
+
+RIGHT, LEFT = "drag 200 400 440 400 200", "drag 400 400 160 400 200"
+
+
+def after(rig, *lines):
+    """The queue after lines on Tracks, which stays the page, and the output."""
+    out = rig.run(FULL.format(rig.lib), *PAGES["Tracks"], "depth", *lines, "wait 300", "queue", "dump", "depth")
+    assert len(set(depths(out))) == 1, depths(out)
+    return queue(out), out
+
+
+def check_undo(rig):
+    """The toast's Undo takes out what was added last and nothing else."""
+    x, y = UNDO
+    batch = "queueadd next " + " ".join(f"{rig.lib}/m/{i}.flac" for i in (30, 31, 32))
+    for name, drag, said in (("right", RIGHT, "Playing next"), ("left", LEFT, "Added to queue")):
+        got, out = after(rig, drag, "wait 500")
+        texts = re.findall(r"^dump: -?\d+ (.*)$", out, re.M)
+        assert len(got) == 3 and texts[texts.index(said) + 1].startswith("Song ") and "Undo" in texts, f"{name}: {texts}"
+        got, out = after(rig, drag, "wait 500", f"tap {x} {y}")
+        assert got == [39, 38] and "Removed from queue" in out and not re.search("^dump: .* Undo$", out, re.M), f"{name}: {out[-900:]}"
+
+    got, out = after(rig, RIGHT, "wait 500", batch, "wait 300")
+    assert len(got) == 6 and re.search(r"^dump: -?\d+ 3 tracks$", out, re.M), out[-900:]
+    before = [t for t in got if t not in (30, 31, 32)]
+    got, _ = after(rig, RIGHT, "wait 500", batch, "wait 300", f"tap {x} {y}")
+    assert got == before, f"a batch: {got}, not {before}"  # the swipe before it stays
+    got, _ = after(rig, batch, "wait 300", "queuemove 2 4", "wait 200", f"tap {x} {y}")
+    assert got == [39, 38], f"moved since: {got}"
+    got, _ = after(rig, batch, "wait 300", "key next down", "key next up", "wait 500", f"tap {x} {y}")
+    assert got == [39, 30, 38], f"one of them plays: {got}"
+    got, out = after(rig, batch.rsplit(" ", 2)[0], "wait 300", "key next down", "key next up", "wait 500")
+    assert got == [39, 30, 38] and not re.search("^dump: .* Undo$", out, re.M), f"the only one plays: {out[-900:]}"
+
+    return "Undo takes the last swipe or batch out again, wherever it is, but not a track that plays"
+
+
+def check_undo_touch(rig):
+    """The button has its touches to itself, and holds the toast; without one it goes after 3 s."""
+    x, y = UNDO
+    got, _ = after(rig, RIGHT, "wait 500", f"drag {x - 40} {y} {x - 340} {y} 200", "wait 500")
+    assert len(got) == 3, f"slid off the button: {got}"
+    got, out = after(rig, RIGHT, "wait 3700")
+    assert len(got) == 3 and not re.search("^dump: .* Undo$", out, re.M), out[-900:]
+    got, _ = after(rig, RIGHT, "wait 500", f"finger {x} {y}", "wait 4000", "finger up")
+    assert got == [39, 38], f"held past its time: {got}"
+    return "Undo's touches are its own, a finger on it holds the toast, and it goes after 3 s"
+
+
 def main():
     checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [
-        check_queue_fifo, check_cross, check_off, check_now_playing, check_search_rebind]
+        check_queue_fifo, check_undo, check_undo_touch, check_cross, check_off, check_now_playing, check_search_rebind]
 
     def one(check):
         with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:

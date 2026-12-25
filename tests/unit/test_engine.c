@@ -3554,6 +3554,7 @@ static void test_engine_queue_copy_matches_paused(void) {
 			m = (engine_cmd_t){.type = CMD_MOVE, .pos = a, .to = b};
 		} else if (op < 6) {
 			m = (engine_cmd_t){.type = CMD_REMOVE, .pos = a};
+			if (b % 4 == 0) m = (engine_cmd_t){.type = CMD_REMOVE, .value = 1, .pos = a, .n = 2}; /* by number (Undo) */
 		} else if (op < 7) {
 			m = (engine_cmd_t){.type = CMD_JUMP, .pos = a % local.n};
 		} else if (op < 9) {
@@ -3568,7 +3569,10 @@ static void test_engine_queue_copy_matches_paused(void) {
 		}
 		switch (m.type) {
 		case CMD_MOVE: pq_move(&local, m.pos, m.to); break;
-		case CMD_REMOVE: pq_remove(&local, m.pos); break;
+		case CMD_REMOVE:
+			if (m.value) pq_remove_tracks(&local, m.pos, m.n);
+			else pq_remove(&local, m.pos);
+			break;
 		case CMD_JUMP: pq_jump(&local, m.pos); break;
 		default: pq_set_shuffle(&local, m.value, (uint32_t)m.ms, m.pos); break;
 		}

@@ -35,6 +35,9 @@ size_t pq_find(const playqueue_t *q, size_t track);   /* its position in order, 
 bool pq_jump(playqueue_t *q, size_t pos);             /* false: pos >= n */
 bool pq_move(playqueue_t *q, size_t from, size_t to); /* the entry ends at `to`; false: either >= n */
 bool pq_remove(playqueue_t *q, size_t pos);           /* false: pos >= n or pos == q->pos */
+/* The tracks first .. first+count-1 that are in the queue go, wherever they are, but for the current one, as
+ * pq_remove of each. False: none went. */
+bool pq_remove_tracks(playqueue_t *q, size_t first, size_t count);
 bool pq_clear(playqueue_t *q);                        /* every entry but the current one goes; false: there is no other */
 /* Tracks first .. first+count-1 (new indices: in neither array) enter the
  * order at `at` (pos + 1: next; n: the end), shuffled or not: they are not
