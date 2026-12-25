@@ -11,7 +11,7 @@
  * audiobook positions and how often, and when last, each track was played. One connection, the UI thread's: every call below
  * belongs to the thread that opened it. Each write is one statement, but for
  * userdata_forget_prefix, userdata_listen_add and userdata_listen_reset: one
- * transaction each. The file is never deleted. */
+ * transaction each (as are the moves). The file is never deleted. */
 
 typedef struct userdata userdata_t;
 
@@ -71,6 +71,13 @@ bool userdata_forget_prefix(userdata_t *ud, const char *root, const char *rel_pr
  * either side, user.db as it was. */
 bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_rel, const char *const *old_ids,
 						  const char *const *new_ids, size_t n_ids);
+
+/* The files a scan found moved (library_moves), each olds[i] now at news[i]; exact paths, not folders. Favourites, plays,
+ * books, bookmarks and play_log follow, and the album identities as in userdata_paths_moved. Unlike there, what the new
+ * path already has is kept: its plays are added to, and its own favourite or book place stands. Doing it again changes
+ * nothing. One transaction; false on error (logged), user.db as it was. */
+bool userdata_files_moved(userdata_t *ud, const char *const *olds, const char *const *news, size_t n,
+						  const char *const *old_ids, const char *const *new_ids, size_t n_ids);
 
 /* One play's copy for the recap's log. day is the local YYYY-MM-DD of now (listen_day). */
 typedef struct {

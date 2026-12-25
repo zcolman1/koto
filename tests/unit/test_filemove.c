@@ -40,10 +40,10 @@ static void write_text(const env_t *e, const char *rel, const char *text) {
 	CHECK(fclose(f) == 0);
 }
 
-static void copy_fixture(const env_t *e, const char *rel) {
+static void copy_from(const env_t *e, const char *src, const char *rel) {
 	char p[256];
 	path_in(e, rel, p, sizeof p);
-	FILE *in = fopen(FIXTURE, "rb"), *out = fopen(p, "wb");
+	FILE *in = fopen(src, "rb"), *out = fopen(p, "wb");
 	bool ok = in && out;
 	char buf[8192];
 	size_t n;
@@ -51,6 +51,10 @@ static void copy_fixture(const env_t *e, const char *rel) {
 	if (in) fclose(in);
 	if (out && fclose(out) != 0) ok = false;
 	CHECK(ok);
+}
+
+static void copy_fixture(const env_t *e, const char *rel) {
+	copy_from(e, FIXTURE, rel);
 }
 
 static bool exists(const env_t *e, const char *rel) {
@@ -388,7 +392,148 @@ static void test_filemove_unmade_rename_fails(void) {
 	env_free(&e);
 }
 
+/* As a computer moves it: koto is not told. */
+static void move_outside(const env_t *e, const char *from, const char *to) {
+	char a[256], b[256];
+	path_in(e, from, a, sizeof a);
+	path_in(e, to, b, sizeof b);
+	CHECK(rename(a, b) == 0);
+}
+
+static size_t followed_ids;
+static void count_followed(void *ctx, const char *old_rel, const char *new_rel, const char *const *old_ids,
+						   const char *const *new_ids, size_t n) {
+	(void)ctx;
+	(void)old_ids;
+	(void)new_ids;
+	CHECK(strcmp(old_rel, "/") == 0 && strcmp(new_rel, "/") == 0);
+	followed_ids += n;
+}
+
+/* Files moved and renamed on a computer: the next scan finds them, and user.db follows once. A file deleted, with
+ * nothing like it on the card, keeps its rows where they are. */
+static void test_filemove_follow_scan(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "A");
+	make_dir(&e, "Audiobooks");
+	copy_from(&e, "build/fixtures/album_1.flac", "A/1.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "A/2.flac");
+	copy_from(&e, "build/fixtures/album_3.flac", "A/3.flac");
+	copy_from(&e, "build/fixtures/tone.mp3", "Audiobooks/b.mp3");
+	if (!env_open(&e)) {
+		env_free(&e);
+		return;
+	}
+	CHECK(!filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_set_favourite(e.ud, "A/1.flac", true, 1000) && userdata_set_favourite(e.ud, "A/3.flac", true, 1001));
+	for (int i = 0; i < 3; i++) CHECK(userdata_played(e.ud, "A/1.flac", 1000 + i, NULL));
+	CHECK(userdata_played(e.ud, "A/2.flac", 1000, NULL));
+	userdata_book_t b = {.file = "Audiobooks/b.mp3", .pos_ms = 123, .played_at = 5};
+	CHECK(userdata_book_put(e.ud, "Audiobooks/b.mp3", &b));
+	CHECK(userdata_bookmark_add(e.ud, "Audiobooks/b.mp3", "Audiobooks/b.mp3", 10, 1));
+
+	make_dir(&e, "B");
+	move_outside(&e, "A/1.flac", "B/01 new name.flac");
+	move_outside(&e, "A/2.flac", "B/2.flac");
+	move_outside(&e, "Audiobooks/b.mp3", "Audiobooks/c.mp3");
+	char gone[256];
+	path_in(&e, "A/3.flac", gone, sizeof gone);
+	CHECK(unlink(gone) == 0);
+	CHECK(scan(e.lib));
+	/* Played at its new path before user.db followed: the plays add up. */
+	CHECK(userdata_played(e.ud, "B/2.flac", 2000, NULL));
+	CHECK(filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_is_favourite(e.ud, "B/01 new name.flac") && !userdata_is_favourite(e.ud, "A/1.flac"));
+	CHECK(userdata_play_count(e.ud, "B/01 new name.flac") == 3 && userdata_play_count(e.ud, "A/1.flac") == 0);
+	CHECK(userdata_play_count(e.ud, "B/2.flac") == 2);
+	CHECK(userdata_is_favourite(e.ud, "A/3.flac"));
+	userdata_book_t got;
+	CHECK(userdata_book_get(e.ud, "Audiobooks/c.mp3", &got) && got.pos_ms == 123 &&
+		  strcmp(got.file, "Audiobooks/c.mp3") == 0);
+	CHECK(!userdata_book_get(e.ud, "Audiobooks/b.mp3", &got));
+	CHECK(!filemove_follow_scan(e.lib, e.ud, NULL, NULL)); /* taken */
+	CHECK(scan(e.lib) && !filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_play_count(e.ud, "B/2.flac") == 2);
+	env_free(&e);
+}
+
+/* Two scans before user.db hears (a power cut after the first): it goes where the file is in the end. */
+static void test_filemove_follow_two_scans(void) {
+	env_t e;
+	env_init(&e);
+	copy_fixture(&e, "a.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "x.flac");
+	if (!env_open(&e)) {
+		env_free(&e);
+		return;
+	}
+	CHECK(userdata_set_favourite(e.ud, "a.flac", true, 1000) && userdata_set_favourite(e.ud, "x.flac", true, 1001));
+	move_outside(&e, "a.flac", "b.flac");
+	move_outside(&e, "x.flac", "y.flac");
+	CHECK(scan(e.lib));
+	move_outside(&e, "b.flac", "c.flac");
+	move_outside(&e, "y.flac", "x.flac"); /* and back */
+	CHECK(scan(e.lib));
+	CHECK(filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_is_favourite(e.ud, "c.flac") && !userdata_is_favourite(e.ud, "b.flac") &&
+		  !userdata_is_favourite(e.ud, "a.flac"));
+	CHECK(userdata_is_favourite(e.ud, "x.flac") && !userdata_is_favourite(e.ud, "y.flac"));
+	env_free(&e);
+}
+
+/* Copies of one file: followed by its name when only one new place has it, else not at all. */
+static void test_filemove_follow_copies(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "A");
+	make_dir(&e, "B");
+	copy_fixture(&e, "A/one.flac");
+	copy_fixture(&e, "A/copy.flac");
+	if (!env_open(&e)) {
+		env_free(&e);
+		return;
+	}
+	CHECK(userdata_set_favourite(e.ud, "A/one.flac", true, 1000));
+	move_outside(&e, "A/one.flac", "B/one.flac");
+	CHECK(scan(e.lib) && filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_is_favourite(e.ud, "B/one.flac") && !userdata_is_favourite(e.ud, "A/copy.flac"));
+	move_outside(&e, "B/one.flac", "B/p.flac");
+	move_outside(&e, "A/copy.flac", "B/q.flac");
+	CHECK(scan(e.lib) && !filemove_follow_scan(e.lib, e.ud, NULL, NULL));
+	CHECK(userdata_is_favourite(e.ud, "B/one.flac"));
+	env_free(&e);
+}
+
+/* Untagged files: a renamed one has another title, and its mtime tells. The folder's album, a favourite, follows it. */
+static void test_filemove_follow_untagged(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Tape");
+	copy_from(&e, "build/fixtures/mono_s16_44k.wav", "Tape/x.wav");
+	if (!env_open(&e)) {
+		env_free(&e);
+		return;
+	}
+	lib_album_t al;
+	char id[512], now[512];
+	CHECK(library_albums(e.lib, NULL, 0, 1, &al) == 1 && library_album_identity(e.lib, al.id, id, sizeof id));
+	CHECK(userdata_set_favourite_album(e.ud, id, true, 1) && userdata_set_favourite(e.ud, "Tape/x.wav", true, 1));
+	move_outside(&e, "Tape", "Reel");
+	move_outside(&e, "Reel/x.wav", "Reel/y.wav");
+	followed_ids = 0;
+	CHECK(scan(e.lib) && filemove_follow_scan(e.lib, e.ud, count_followed, NULL));
+	CHECK(followed_ids == 1 && userdata_is_favourite(e.ud, "Reel/y.wav"));
+	CHECK(library_albums(e.lib, NULL, 0, 1, &al) == 1 && library_album_identity(e.lib, al.id, now, sizeof now));
+	CHECK(strcmp(id, now) != 0 && userdata_is_favourite_album(e.ud, now) && !userdata_is_favourite_album(e.ud, id));
+	env_free(&e);
+}
+
 void run_filemove_tests(void) {
+	RUN(test_filemove_follow_scan);
+	RUN(test_filemove_follow_two_scans);
+	RUN(test_filemove_follow_copies);
+	RUN(test_filemove_follow_untagged);
 	RUN(test_filemove_folder);
 	RUN(test_filemove_playlist_inside_moved_folder);
 	RUN(test_filemove_file);

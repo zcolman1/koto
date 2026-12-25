@@ -32,6 +32,8 @@
 - **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
   while it is paused, instead of starting again from the first track. Spotify and TIDAL
   lists do the same.
+- Rename or move music on a computer and it keeps its favourites, play counts, book places and
+  bookmarks. koto recognises the files at its next scan.
 - Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 - Track titles use the space beside short durations.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the

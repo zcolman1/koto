@@ -4462,6 +4462,104 @@ bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, ui
 	return ok;
 }
 
+/* --- files moved while koto was not looking (on a computer) ------------------- */
+
+/* Run by remove_unseen while the rows of the files gone are still there: which of them is a file still on the card,
+ * under another path. A pair is one of each with the same size, length and codec, and the same title, artist and album
+ * tags or (an untagged file's title is its name) the same mtime. Only a pair that nothing else matches counts, or
+ * failing that the only one of the same file name; anything less certain is left alone. The pairs go into moved
+ * (made when first needed), for library_moves, in the transaction that deletes the rows. */
+#define FOLLOW_PAIRS_MAX 100000 /* more is a card of copies, not of files moved: nothing is followed */
+#define FOLLOW_PAIRS_TEXT "100000"
+#define FOLLOW_NAME(t) "substr(CAST(" t ".path AS BLOB), length(CAST(" t ".folder AS BLOB)) + (" t ".folder <> '') + 1)"
+#define FOLLOW_ALONE(same) /* pair p is the only one (of the same name) for both its files */                    \
+	" NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.old = p.old AND q.new <> p.new" same ")"                    \
+	" AND NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.new = p.new AND q.old <> p.old" same ")"
+#define FOLLOW_ACCEPT(where, same) /* neither file is in an accepted pair already */                             \
+	"INSERT INTO temp.follow(old, new) SELECT p.old, p.new FROM temp.pairs p WHERE " where                       \
+	" p.old NOT IN (SELECT old FROM temp.follow) AND p.new NOT IN (SELECT new FROM temp.follow) AND" FOLLOW_ALONE(same)
+#define FOLLOW_DROP                                                                                              \
+	"DROP TABLE IF EXISTS temp.gone; DROP TABLE IF EXISTS temp.pairs; DROP TABLE IF EXISTS temp.follow;"         \
+	"DROP TABLE IF EXISTS temp.step;"
+
+/* A count, or -1 (logged). */
+static int64_t follow_count(library_writer_t *w, const char *sql) {
+	int64_t n = -1;
+	if (int_query(w->db, sql, &n) == SQLITE_OK)
+		return n;
+	log_db(w->db, "moved files");
+	return -1;
+}
+
+static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
+	char sql[512];
+	snprintf(sql, sizeof sql,
+			 "INSERT INTO temp.gone SELECT id, size, duration_ms FROM tracks WHERE size > 0 AND duration_ms > 0"
+			 " AND seen <> %u AND id NOT IN (SELECT id FROM temp.checked WHERE scan = %u)",
+			 (unsigned)scan_id, (unsigned)scan_id);
+	if (!exec(w, FOLLOW_DROP "CREATE TEMP TABLE gone(id INTEGER PRIMARY KEY, size INTEGER, duration_ms INTEGER)") ||
+		!exec(w, sql))
+		return false;
+	int64_t n = follow_count(w, "SELECT count(*) FROM temp.gone");
+	if (n <= 0)
+		return n == 0;
+	/* One pass over the tracks, each looked up among the gone. */
+	if (!exec(w, "CREATE INDEX temp.gone_as ON gone(size, duration_ms);"
+				 "CREATE TEMP TABLE pairs(old INTEGER, new INTEGER, named INTEGER);"
+				 "CREATE TEMP TABLE follow(old INTEGER PRIMARY KEY, new INTEGER UNIQUE)"))
+		return false;
+	if (!exec(w, "INSERT INTO temp.pairs SELECT o.id, n.id, " FOLLOW_NAME("o") " = " FOLLOW_NAME("n")
+				 " FROM tracks n CROSS JOIN temp.gone g ON g.size = n.size AND g.duration_ms = n.duration_ms"
+				 " CROSS JOIN tracks o ON o.id = g.id WHERE n.id NOT IN (SELECT id FROM temp.gone) AND n.codec = o.codec"
+				 " AND ((n.title = o.title AND n.artist = o.artist AND n.album = o.album)"
+				 " OR (n.mtime = o.mtime AND n.mtime > 0)) LIMIT " FOLLOW_PAIRS_TEXT) ||
+		(n = follow_count(w, "SELECT count(*) FROM temp.pairs")) < 0)
+		return false;
+	if (n == 0)
+		return true;
+	if (n >= FOLLOW_PAIRS_MAX) {
+		fprintf(stderr, "library: too many copies to tell which files moved\n");
+		return true;
+	}
+	if (!exec(w, "CREATE INDEX temp.pairs_old ON pairs(old, new); CREATE INDEX temp.pairs_new ON pairs(new, old)") ||
+		!exec(w, FOLLOW_ACCEPT("", "")) ||
+		!exec(w, FOLLOW_ACCEPT(" p.named AND", " AND q.named")) ||
+		(n = follow_count(w, "SELECT count(*) FROM temp.follow")) < 0)
+		return false;
+	if (n == 0)
+		return true;
+	/* This scan's moves: the files' paths, and the identity of an album whose files are all gone from it and, those
+	 * followed, all in one other album. */
+	if (!exec(w, "CREATE TEMP TABLE step(album INTEGER, old TEXT, new TEXT, PRIMARY KEY(album, old));"
+				 "INSERT INTO temp.step SELECT 0, o.path, n.path FROM temp.follow f JOIN tracks o ON o.id = f.old"
+				 " JOIN tracks n ON n.id = f.new;"
+				 "INSERT INTO temp.step SELECT 1, a.identity, b.identity FROM (SELECT o.album_id was, min(n.album_id) now"
+				 " FROM temp.follow f CROSS JOIN tracks o ON o.id = f.old CROSS JOIN tracks n ON n.id = f.new"
+				 " GROUP BY o.album_id HAVING count(DISTINCT n.album_id) = 1) m"
+				 " JOIN albums a ON a.id = m.was JOIN albums b ON b.id = m.now WHERE a.id <> b.id AND NOT EXISTS"
+				 " (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.id NOT IN (SELECT id FROM temp.gone))"))
+		return false;
+	/* Moves of an earlier scan not taken yet (a power cut) go on to where their files are now. */
+	if (!exec(w, "CREATE TABLE IF NOT EXISTS moved(album INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL,"
+				 " PRIMARY KEY(album, old));"
+				 "UPDATE moved SET new = s.new FROM temp.step s WHERE s.album = moved.album AND s.old = moved.new;"
+				 "INSERT OR REPLACE INTO moved(album, old, new) SELECT album, old, new FROM temp.step;"
+				 "DELETE FROM moved WHERE old = new"))
+		return false;
+	printf("library: %lld files moved on the card\n", (long long)n);
+	return true;
+}
+
+/* follow_rows in a savepoint of its own: when it fails the scan goes on without it. */
+static void follow_moved(library_writer_t *w, uint32_t scan_id) {
+	if (!exec(w, "SAVEPOINT follow"))
+		return;
+	if (!follow_rows(w, scan_id))
+		exec(w, "ROLLBACK TO follow");
+	exec(w, "RELEASE follow");
+	exec(w, FOLLOW_DROP);
+}
+
 /* The body of remove_unseen, inside its savepoint. */
 static bool remove_rows(library_writer_t *w, uint32_t scan_id, size_t *removed) {
 	/* The albums losing tracks, to refresh once they are gone. */
@@ -4490,6 +4588,8 @@ static bool remove_rows(library_writer_t *w, uint32_t scan_id, size_t *removed) 
 		ok = false;
 	}
 
+	if (ok && n > 0)
+		follow_moved(w, scan_id);
 	if (ok) {
 		s = w->s[W_DELETE_UNSEEN];
 		sqlite3_bind_int64(s, 1, scan_id);
@@ -4730,6 +4830,74 @@ bool library_forget_prefix(library_t *l, const char *rel_prefix, char ***gone_al
 	if (n_gone)
 		*n_gone = ngone;
 	return true;
+}
+
+/* --- the moves a scan found (follow_moved) ------------------------------------- */
+
+static bool add_pair(char ***olds, char ***news, size_t *n, size_t *cap, const char *old_id, size_t old_len,
+					 const char *new_id);
+
+void library_moves_free(lib_moves_t *m) {
+	if (!m)
+		return;
+	for (int k = 0; k < 2; k++) {
+		library_free_paths(m->olds[k], m->n[k]);
+		library_free_paths(m->news[k], m->n[k]);
+	}
+	memset(m, 0, sizeof *m);
+}
+
+/* Column i byte for byte, malloc'd. */
+static char *col_dup(sqlite3_stmt *s, int i) {
+	const void *t = sqlite3_column_blob(s, i);
+	size_t n = (size_t)sqlite3_column_bytes(s, i);
+	char *p = malloc(n + 1);
+	if (p) {
+		if (n)
+			memcpy(p, t, n);
+		p[n] = '\0';
+	}
+	return p;
+}
+
+bool library_moves(library_t *l, lib_moves_t *out) {
+	memset(out, 0, sizeof *out);
+	int64_t there = 0;
+	if (!l || int_query(l->db, "SELECT count(*) FROM main.sqlite_schema WHERE name = 'moved'", &there) != SQLITE_OK ||
+		!there)
+		return false;
+	sqlite3_stmt *s = NULL;
+	bool ok = sqlite3_prepare_v2(l->db, "SELECT album, old, new, rowid FROM main.moved ORDER BY rowid", -1, &s, NULL) ==
+			  SQLITE_OK;
+	int rc = SQLITE_DONE;
+	size_t cap[2] = {0};
+	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
+		int k = sqlite3_column_int(s, 0) != 0;
+		char *old = col_dup(s, 1), *new = col_dup(s, 2);
+		ok = old && new && add_pair(&out->olds[k], &out->news[k], &out->n[k], &cap[k], old, strlen(old), new);
+		out->last = sqlite3_column_int64(s, 3);
+		free(old);
+		free(new);
+	}
+	if (rc != SQLITE_DONE && rc != SQLITE_ROW)
+		ok = false;
+	if (!ok)
+		log_db(l->db, "moved files");
+	sqlite3_finalize(s);
+	if (!ok)
+		library_moves_free(out);
+	return ok && out->n[0] + out->n[1] > 0;
+}
+
+bool library_moves_taken(library_t *l, const lib_moves_t *m) {
+	library_writer_t *w = writer_open(l, 100, false); /* the UI thread's, as library_forget_prefix */
+	if (!w)
+		return false;
+	char sql[80];
+	snprintf(sql, sizeof sql, "DELETE FROM moved WHERE rowid <= %lld", (long long)m->last);
+	bool ok = exec(w, sql);
+	library_writer_close(w);
+	return ok;
 }
 
 /* --- following a moved path (Files' Rename and Move) ------------------------ */

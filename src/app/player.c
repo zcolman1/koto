@@ -2654,6 +2654,7 @@ static struct {
 	lv_timer_t *drop_timer; /* the next chunk, while drops remain */
 	char *forgets[FORGETS_MAX]; /* relative paths deleted while a scan held library.db, oldest first */
 	size_t nforgets;
+	bool followed; /* this scan's moved files were looked for */
 	bool rescan; /* a copy under the root ended while a scan ran: another follows it */
 } fop;
 
@@ -2755,7 +2756,18 @@ static bool forgets_retry(void) {
 	return fop.nforgets == 0;
 }
 
+static void buttons_moved(void *ctx, const char *old_rel, const char *new_rel, const char *const *old_ids,
+						  const char *const *new_ids, size_t n);
+
 void player_library_event(const lib_event_t *ev) {
+	/* What moved on a computer keeps its favourites and plays: as the covers begin, which can take minutes, and at the
+	 * scan's end if that was missed (or the scan before was cut short). */
+	if (ev->type == LIB_SCAN_STARTED) fop.followed = false;
+	bool end = ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED;
+	if (end || (ev->type == LIB_COVERS_PROGRESS && !fop.followed)) {
+		fop.followed = true;
+		if (filemove_follow_scan(app.lib, app.ud, buttons_moved, NULL)) ui_favourites_changed();
+	}
 	if (fop.nforgets && (ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED || ev->type == LIB_COVERS_DONE))
 		forgets_retry();
 	if (fop.rescan && app.lib && (ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED) &&

@@ -20,8 +20,10 @@ install and recovery.
 - **UTF-16 playlists can't be edited.** koto reads `.m3u` playlists saved as UTF-8 or plain
   text. A playlist saved as UTF-16 (some Windows tools do this) isn't changed by Add to playlist,
   Remove or Edit, so it isn't overwritten; save it as UTF-8 to edit it on the R1.
-- **Renaming or moving files loses their history.** Favourites and play counts belong to a file's
-  path on the card. If you rename or move files on a computer, they start again with none.
+- **Some moved files lose their history.** When you rename or move files on a computer, koto finds
+  them at its next scan and keeps their favourites, play counts and book places. It can't when you
+  also change their tags or convert them, when a scan ran while they were off the card, or when there
+  are several copies it can't tell apart. Playlists aren't changed.
 
 ## Updates and the stock player
 

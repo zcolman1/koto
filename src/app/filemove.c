@@ -320,3 +320,20 @@ fm_result_t filemove_run(library_t *lib, userdata_t *ud, const char *old_abs, co
 	free_paths(paths, n_paths);
 	return res;
 }
+
+bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx) {
+	lib_moves_t m;
+	if (!lib || !ud || !library_moves(lib, &m)) return false;
+	int64_t t0 = now_ms();
+	const char *const *old_ids = (const char *const *)m.olds[1], *const *new_ids = (const char *const *)m.news[1];
+	bool ok = userdata_files_moved(ud, (const char *const *)m.olds[0], (const char *const *)m.news[0], m.n[0], old_ids,
+								   new_ids, m.n[1]);
+	if (ok) {
+		if (followed && m.n[1]) followed(ctx, "/", "/", old_ids, new_ids, m.n[1]); /* no path under the root is "/" */
+		if (!library_moves_taken(lib, &m)) fprintf(stderr, "filemove: the moves are taken again later\n");
+		printf("filemove: user.db followed %zu files, %zu albums in %lld ms\n", m.n[0], m.n[1],
+			   (long long)(now_ms() - t0));
+	}
+	library_moves_free(&m);
+	return ok;
+}

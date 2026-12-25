@@ -510,6 +510,20 @@ bool library_scan_start(library_t *l);
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);
 
+/* The files that scans found moved: gone from olds[0][i], and the same file now at news[0][i] (paths relative to the
+ * root); and the albums whose identity changed with them, olds[1] to news[1]. For userdata_files_moved. They are kept in
+ * library.db until library_moves_taken, so a power cut loses none. Both are the UI thread's. */
+typedef struct {
+	char **olds[2], **news[2];
+	size_t n[2];
+	int64_t last;
+} lib_moves_t;
+/* False when there are none, or on an error (logged); else free with library_moves_free. */
+bool library_moves(library_t *l, lib_moves_t *out);
+void library_moves_free(lib_moves_t *m);
+/* Forgets those moves. False when a scan holds the database: they come again, which does no harm. */
+bool library_moves_taken(library_t *l, const lib_moves_t *m);
+
 /* A snapshot for the setup screen, independent of database commits and the
  * event queue. The file count stays put while the cover pass updates the
  * most recent artist and album. Reset on each new scan. */
@@ -577,7 +591,8 @@ bool library_writer_join_untagged(library_writer_t *w, const char *rel_dir);
 bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, uint32_t scan_id);
 /* Deletes the tracks and playlists not seen in scan_id, then the albums and
  * artists with no tracks left, and refreshes the albums that lost tracks.
- * *removed (may be NULL) gets the number of tracks deleted. */
+ * *removed (may be NULL) gets the number of tracks deleted. A deleted track whose file is still on the card under
+ * another path (moved on a computer) is noted for library_moves, when it is certain which file that is. */
 bool library_writer_remove_unseen(library_writer_t *w, uint32_t scan_id, size_t *removed);
 /* A rebuild (a damaged database, or another version's) sets the old one aside as <db>.old, and the scan's writer
  * (library_writer_open) reads it: a track put new takes the added it had there, by path, so Recently added survives.

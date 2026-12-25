@@ -956,6 +956,26 @@ static const char *const ud_move_sql[] = {
 #define UD_MOVE_COUNT (sizeof ud_move_sql / sizeof ud_move_sql[0])
 #define UD_MOVED_IDS "CREATE TEMP TABLE IF NOT EXISTS moved_ids(old TEXT PRIMARY KEY, new TEXT NOT NULL)"
 
+/* The pairs into temp.moved_ids (made before the statements that name it were prepared), in place of any there; then
+ * one pass each. */
+static bool fill_pairs(userdata_t *ud, const char *const *olds, const char *const *news, size_t n) {
+	sqlite3_stmt *add = NULL;
+	bool ok = sqlite3_exec(ud->db, "DELETE FROM temp.moved_ids", NULL, NULL, NULL) == SQLITE_OK &&
+			  sqlite3_prepare_v2(ud->db, "INSERT OR REPLACE INTO temp.moved_ids(old, new) VALUES(?1, ?2)", -1, &add,
+								 NULL) == SQLITE_OK;
+	if (!ok)
+		log_db(ud->db, "move ids");
+	for (size_t k = 0; ok && k < n; k++) {
+		if (!olds[k] || !news[k])
+			continue;
+		sqlite3_bind_text(add, 1, olds[k], -1, SQLITE_STATIC);
+		sqlite3_bind_text(add, 2, news[k], -1, SQLITE_STATIC);
+		ok = run(ud, add);
+	}
+	sqlite3_finalize(add);
+	return ok;
+}
+
 /* The body of userdata_paths_moved, inside its transaction. */
 static bool move_rows(userdata_t *ud, sqlite3_stmt **s, const char *old_rel, size_t n_old, const char *lo,
 					  const char *hi, const char *new_rel, size_t n_new, const char *const *old_ids,
@@ -971,21 +991,7 @@ static bool move_rows(userdata_t *ud, sqlite3_stmt **s, const char *old_rel, siz
 	}
 	if (!ok || n_ids == 0)
 		return ok;
-	/* The pairs into temp.moved_ids (made before the statements were prepared, emptied here), then one pass each. */
-	sqlite3_stmt *add = NULL;
-	ok = sqlite3_exec(ud->db, "DELETE FROM temp.moved_ids", NULL, NULL, NULL) == SQLITE_OK &&
-		 sqlite3_prepare_v2(ud->db, "INSERT OR REPLACE INTO temp.moved_ids(old, new) VALUES(?1, ?2)", -1, &add,
-							NULL) == SQLITE_OK;
-	if (!ok)
-		log_db(ud->db, "move ids");
-	for (size_t k = 0; ok && k < n_ids; k++) {
-		if (!old_ids[k] || !new_ids[k])
-			continue;
-		sqlite3_bind_text(add, 1, old_ids[k], -1, SQLITE_STATIC);
-		sqlite3_bind_text(add, 2, new_ids[k], -1, SQLITE_STATIC);
-		ok = run(ud, add);
-	}
-	sqlite3_finalize(add);
+	ok = fill_pairs(ud, old_ids, new_ids, n_ids);
 	for (size_t i = UD_MOVE_PATHS; ok && i < UD_MOVE_COUNT; i++)
 		ok = run(ud, s[i]);
 	return ok && sqlite3_exec(ud->db, "DELETE FROM temp.moved_ids", NULL, NULL, NULL) == SQLITE_OK;
@@ -1028,6 +1034,44 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 	for (size_t i = 0; i < UD_MOVE_COUNT; i++)
 		sqlite3_finalize(s[i]);
 	free(bounds);
+	return ok;
+}
+
+/* --- following files a scan found moved ---------------------------------------- */
+
+#define UD_FOLLOW(how, table, col) how " " table " SET " col " = m.new FROM temp.moved_ids m WHERE " table "." col " = m.old;"
+/* By the pairs in temp.moved_ids. A book the new path has one of already stays where it was, as any whose file is gone. */
+static const char ud_follow_sql[] =
+	UD_FOLLOW("UPDATE OR IGNORE", "favourites", "path")
+	"DELETE FROM favourites WHERE path IN (SELECT old FROM temp.moved_ids);"
+	"INSERT INTO plays(path, count, last) SELECT m.new, sum(p.count), max(p.last) FROM temp.moved_ids m"
+	" JOIN plays p ON p.path = m.old WHERE true GROUP BY m.new"
+	" ON CONFLICT(path) DO UPDATE SET count = count + excluded.count, last = max(last, excluded.last);"
+	"DELETE FROM plays WHERE path IN (SELECT old FROM temp.moved_ids);"
+	UD_FOLLOW("UPDATE OR IGNORE", "books", "key")
+	UD_FOLLOW("UPDATE", "books", "file")
+	UD_FOLLOW("UPDATE", "bookmarks", "key")
+	UD_FOLLOW("UPDATE", "bookmarks", "file")
+	UD_FOLLOW("UPDATE", "play_log", "path");
+
+bool userdata_files_moved(userdata_t *ud, const char *const *olds, const char *const *news, size_t n,
+						  const char *const *old_ids, const char *const *new_ids, size_t n_ids) {
+	if (!ud || (n && (!olds || !news)) || (n_ids && (!old_ids || !new_ids)))
+		return false;
+	if (sqlite3_exec(ud->db, UD_MOVED_IDS, NULL, NULL, NULL) != SQLITE_OK ||
+		sqlite3_exec(ud->db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK) {
+		log_db(ud->db, "files moved");
+		return false;
+	}
+	bool ok = fill_pairs(ud, olds, news, n) && sqlite3_exec(ud->db, ud_follow_sql, NULL, NULL, NULL) == SQLITE_OK &&
+			  fill_pairs(ud, old_ids, new_ids, n_ids);
+	for (size_t i = UD_MOVE_PATHS; ok && n_ids && i < UD_MOVE_COUNT; i++)
+		ok = sqlite3_exec(ud->db, ud_move_sql[i], NULL, NULL, NULL) == SQLITE_OK;
+	ok = ok && sqlite3_exec(ud->db, "DELETE FROM temp.moved_ids; COMMIT", NULL, NULL, NULL) == SQLITE_OK;
+	if (!ok) {
+		log_db(ud->db, "files moved");
+		sqlite3_exec(ud->db, "ROLLBACK", NULL, NULL, NULL);
+	}
 	return ok;
 }
 
