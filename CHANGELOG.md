@@ -26,7 +26,7 @@
 
 ### Library and playback
 - Swipe right on a track's title in a list to play it next, or left to add it to
-  Favourites or take it out. Slide back the other way before letting go to switch between
+  the end of the queue. Slide back the other way before letting go to switch between
   the two. A swipe that starts on the cover or the track number still goes
   back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
 - **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**

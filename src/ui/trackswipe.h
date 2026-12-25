@@ -1,6 +1,6 @@
-/* A swipe on a track in a list: right plays it next (behind others lined up so), left makes it a favourite (or no more one). The band
- * beside the row (rowact.h) says which before the finger lets go, and the row springs back. A finger that turns round
- * takes the row through its place to the other side, and the other action.
+/* A swipe on a track in a list: right plays it next (behind others lined up so), left adds it to the
+ * queue's end. The band beside the row (rowact.h) says which before the finger lets go, and the row springs back. A
+ * finger that turns round takes the row through its place to the other side, and the other action.
  *
  * Only a press on the title begins one, what is right of it included: on the cover or the number before it a swipe is
  * the page's (Back, Forward), as everywhere else on the page. Where a swipe left opens Now Playing (nav_np_swipe), one
@@ -19,7 +19,6 @@
 
 typedef struct {
 	bool (*track)(lv_obj_t *row, lib_track_t *out); /* the track the row shows now; false: none, the swipe is the page's */
-	void (*changed)(void); /* a favourite was saved and the row is back in its place; may be NULL */
 } trackswipe_row_t;
 
 /* A row of a vlist takes the swipes; its children in the order of rows.h (1 the title, 3 the duration). The table
