@@ -2761,7 +2761,7 @@ static void buttons_moved(void *ctx, const char *old_rel, const char *new_rel, c
 
 void player_library_event(const lib_event_t *ev) {
 	/* What moved on a computer keeps its favourites and plays: as the covers begin, which can take minutes, and at the
-	 * scan's end if that was missed (or the scan before was cut short). */
+	 * scan's end, when library.db is free again. */
 	if (ev->type == LIB_SCAN_STARTED) fop.followed = false;
 	bool end = ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED;
 	if (end || (ev->type == LIB_COVERS_PROGRESS && !fop.followed)) {
@@ -3953,6 +3953,8 @@ void player_attach(library_t *lib, userdata_t *ud) {
 
 void player_restore(void) {
 	app_state_t *saved = &app.loaded;
+	/* What a power cut left to follow, before a file is moved or played again. (The buttons need the UI made.) */
+	if (filemove_follow_scan(app.lib, app.ud, buttons_moved, NULL)) ui_favourites_changed();
 	ui_status_volume(app.volume); /* the bar shows the restored step */
 	if (app.loaded.volume > app.volume) volume_save_soon(); /* lowered to volume.max */
 	set_state(ENGINE_STOPPED);

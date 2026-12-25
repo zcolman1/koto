@@ -1,6 +1,8 @@
 #include "src/app/filemove.h"
 #include "src/library/plfile.h"
+#include "src/decoders/tags.h"
 #include "test.h"
+#include "third_party/sqlite/sqlite3.h"
 
 #include <poll.h>
 #include <stdio.h>
@@ -555,7 +557,406 @@ static void test_filemove_follow_playlists(void) {
 	env_free(&e);
 }
 
+/* user.db's favourite and plays of rel. */
+static bool has_history(const env_t *e, const char *rel, bool fav, int plays) {
+	bool f = userdata_is_favourite(e->ud, rel);
+	int n = (int)userdata_play_count(e->ud, rel);
+	if (f != fav || n != plays) fprintf(stderr, "%s: favourite %d, %d plays\n", rel, f, n);
+	return f == fav && n == plays;
+}
+
+static void give_history(const env_t *e, const char *rel, bool fav, int plays) {
+	if (fav) CHECK(userdata_set_favourite(e->ud, rel, true, 1000));
+	for (int i = 0; i < plays; i++) CHECK(userdata_played(e->ud, rel, 1000 + i, NULL));
+}
+
+static bool reads(const env_t *e, const char *rel, const char *want) {
+	char p[256], text[1024] = "";
+	path_in(e, rel, p, sizeof p);
+	FILE *f = fopen(p, "rb");
+	size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+	if (f) fclose(f);
+	text[n] = '\0';
+	if (strcmp(text, want) != 0) fprintf(stderr, "%s: %s\n", rel, text);
+	return strcmp(text, want) == 0;
+}
+
+static bool follow(const env_t *e) {
+	return filemove_follow_scan(e->lib, e->ud, NULL, NULL);
+}
+
+static void remove_file(const env_t *e, const char *rel) {
+	char p[256];
+	path_in(e, rel, p, sizeof p);
+	CHECK(unlink(p) == 0);
+}
+
+static void sql(const char *db, const char *text) {
+	sqlite3 *c = NULL;
+	char *err = NULL;
+	CHECK(sqlite3_open_v2(db, &c, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK);
+	sqlite3_busy_timeout(c, 1000);
+	if (sqlite3_exec(c, text, NULL, NULL, &err) != SQLITE_OK) {
+		fprintf(stderr, "%s: %s\n", text, err);
+		CHECK(!"sql");
+	}
+	sqlite3_free(err);
+	sqlite3_close(c);
+}
+
+/* Songs renumbered: each takes the path of the next, and all is followed at once, in playlists too. */
+static void test_filemove_follow_renumbered(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Playlists");
+	copy_fixture(&e, "01.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "02.flac");
+	copy_from(&e, "build/fixtures/album_3.flac", "03.flac");
+	write_text(&e, "Playlists/p.m3u8", "../01.flac\n../02.flac\n../03.flac\n");
+	if (env_open(&e)) {
+		give_history(&e, "01.flac", true, 1);
+		give_history(&e, "02.flac", false, 5);
+		give_history(&e, "03.flac", true, 7);
+		move_outside(&e, "03.flac", "04.flac");
+		move_outside(&e, "02.flac", "03.flac");
+		move_outside(&e, "01.flac", "02.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "01.flac", false, 0) && has_history(&e, "02.flac", true, 1));
+		CHECK(has_history(&e, "03.flac", false, 5) && has_history(&e, "04.flac", true, 7));
+		CHECK(reads(&e, "Playlists/p.m3u8", "../02.flac\n../03.flac\n../04.flac\n"));
+		/* Two swapped: no path is new or gone. */
+		move_outside(&e, "02.flac", "x");
+		move_outside(&e, "03.flac", "02.flac");
+		move_outside(&e, "x", "03.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "02.flac", false, 5) && has_history(&e, "03.flac", true, 1));
+		CHECK(reads(&e, "Playlists/p.m3u8", "../03.flac\n../02.flac\n../04.flac\n"));
+		CHECK(!follow(&e) && scan(e.lib) && !follow(&e));
+	}
+	env_free(&e);
+}
+
+/* The moves come again (a power cut, or a busy library.db, before they were taken): nothing is followed twice. */
+static void test_filemove_follow_again(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Playlists");
+	copy_fixture(&e, "01.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "02.flac");
+	write_text(&e, "Playlists/p.m3u8", "../01.flac\n../02.flac\n");
+	write_text(&e, "Playlists/q.m3u8", "../02.flac\n");
+	if (env_open(&e)) {
+		char udb[160];
+		snprintf(udb, sizeof udb, "%s/user.db", e.state);
+		give_history(&e, "01.flac", true, 1);
+		give_history(&e, "02.flac", false, 5);
+		move_outside(&e, "02.flac", "03.flac");
+		move_outside(&e, "01.flac", "02.flac");
+		CHECK(scan(e.lib));
+		sql(e.db, "CREATE TABLE kept AS SELECT * FROM moves");
+		CHECK(follow(&e));
+		for (int k = 0; k < 3; k++) {
+			sql(e.db, "INSERT INTO moves SELECT * FROM kept");
+			if (k == 1) /* the cut came before every playlist was done: each file tells */
+				sql(udb, "DELETE FROM followed WHERE name = 'playlists'; INSERT INTO followed_playlists"
+						 " SELECT 'x', batch, 0, 0, 0 FROM followed");
+			if (k == 1) {
+				/* As entry_write leaves it, with the sum of what is in the file now (FNV-1a). */
+				const char *text = "../02.flac\n../03.flac\n", *two = "../03.flac\n", *t[] = {text, two};
+				const char *name[] = {"p", "q"};
+				for (int i = 0; i < 2; i++) {
+					uint64_t h = 14695981039346656037u;
+					for (const char *c = t[i]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211u;
+					char q[500];
+					snprintf(q, sizeof q, "INSERT INTO followed_playlists SELECT '%s/Playlists/%s.m3u8', 0, batch, %lld, 0"
+										  " FROM followed WHERE name = 'files'", e.root, name[i], (long long)h);
+					sql(udb, q);
+				}
+			}
+			CHECK(!follow(&e));
+			CHECK(has_history(&e, "02.flac", true, 1) && has_history(&e, "03.flac", false, 5));
+			CHECK(reads(&e, "Playlists/p.m3u8", "../02.flac\n../03.flac\n"));
+			CHECK(reads(&e, "Playlists/q.m3u8", "../03.flac\n"));
+			lib_moves_t m;
+			CHECK(!library_moves(e.lib, &m));
+		}
+	}
+	env_free(&e);
+}
+
+/* Scans whose moves wait: a path used again by another file, in each order. */
+static void test_filemove_follow_path_reused(void) {
+	env_t e;
+	env_init(&e);
+	copy_fixture(&e, "a.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "d.flac");
+	make_dir(&e, "Playlists");
+	write_text(&e, "Playlists/p.m3u8", "../a.flac\n../d.flac\n");
+	if (env_open(&e)) {
+		give_history(&e, "a.flac", true, 3);
+		give_history(&e, "d.flac", true, 10);
+		move_outside(&e, "a.flac", "b.flac");
+		CHECK(scan(e.lib));
+		move_outside(&e, "d.flac", "a.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "a.flac", true, 10) && has_history(&e, "b.flac", true, 3) && has_history(&e, "d.flac", false, 0));
+		CHECK(reads(&e, "Playlists/p.m3u8", "../b.flac\n../a.flac\n"));
+	}
+	env_free(&e);
+
+	env_init(&e);
+	copy_fixture(&e, "a.flac");
+	if (env_open(&e)) {
+		give_history(&e, "a.flac", true, 3);
+		move_outside(&e, "a.flac", "b.flac");
+		CHECK(scan(e.lib));
+		copy_from(&e, "build/fixtures/album_2.flac", "a.flac");
+		CHECK(scan(e.lib));
+		move_outside(&e, "b.flac", "c.flac");
+		move_outside(&e, "a.flac", "d.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "c.flac", true, 3) && has_history(&e, "d.flac", false, 0));
+	}
+	env_free(&e);
+}
+
+/* A scan cut short after it stored the new files: the next one still knows them for new, and what they replaced. */
+static void test_filemove_follow_scan_cut_short(void) {
+	env_t e;
+	env_init(&e);
+	copy_fixture(&e, "01.flac");
+	copy_from(&e, "build/fixtures/album_2.flac", "02.flac");
+	if (env_open(&e)) {
+		give_history(&e, "01.flac", true, 1);
+		give_history(&e, "02.flac", false, 5);
+		move_outside(&e, "02.flac", "03.flac");
+		move_outside(&e, "01.flac", "02.flac");
+		library_writer_t *w = library_writer_open(e.lib);
+		uint32_t id = w ? library_writer_new_scan_id(w) : 0;
+		CHECK(id != 0);
+		static const char *const now[] = {"02.flac", "03.flac"};
+		for (int i = 0; w && i < 2; i++) {
+			char p[256], err[128];
+			struct stat st;
+			media_tags_t t;
+			path_in(&e, now[i], p, sizeof p);
+			CHECK(stat(p, &st) == 0 && tags_read(p, &t, err, sizeof err));
+			CHECK(library_writer_put(w, now[i], st.st_mtime, st.st_size, &t, id));
+		}
+		library_writer_close(w);
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "02.flac", true, 1) && has_history(&e, "03.flac", false, 5));
+	}
+	env_free(&e);
+}
+
+/* A copy that was there all along does not take a renamed file's place; it does take a deleted one's. */
+static void test_filemove_follow_old_copy(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "A");
+	make_dir(&e, "Best");
+	make_dir(&e, "New");
+	copy_fixture(&e, "A/01.flac");
+	copy_fixture(&e, "Best/01.flac");
+	if (env_open(&e)) {
+		give_history(&e, "A/01.flac", true, 7);
+		move_outside(&e, "A/01.flac", "A/01 - Intro.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(has_history(&e, "A/01 - Intro.flac", true, 7) && has_history(&e, "Best/01.flac", false, 0));
+		move_outside(&e, "A/01 - Intro.flac", "New/01.flac");
+		CHECK(scan(e.lib) && follow(&e) && has_history(&e, "New/01.flac", true, 7));
+		remove_file(&e, "New/01.flac");
+		CHECK(scan(e.lib) && follow(&e) && has_history(&e, "Best/01.flac", true, 7));
+	}
+	env_free(&e);
+}
+
+/* Tagged anew where it is, with a copy as it was made elsewhere: it has not moved. */
+static void test_filemove_follow_retagged(void) {
+	env_t e;
+	env_init(&e);
+	copy_from(&e, "build/fixtures/tagged.flac", "1.flac");
+	if (env_open(&e)) {
+		give_history(&e, "1.flac", true, 9);
+		copy_from(&e, "build/fixtures/tagged.flac", "copy.flac");
+		char cmd[600];
+		snprintf(cmd, sizeof cmd, "perl -pi -e 's/(TITLE=)./${1}X/' '%s/1.flac'; touch -d @1700000000 '%s/1.flac'", e.root, e.root);
+		CHECK(system(cmd) == 0);
+		CHECK(scan(e.lib) && !follow(&e) && has_history(&e, "1.flac", true, 9));
+		/* Two songs alike in size, length and time, but not in their tags, are two songs. */
+		snprintf(cmd, sizeof cmd, "touch -d @1700000000 '%s/copy.flac'", e.root);
+		CHECK(system(cmd) == 0 && scan(e.lib));
+		remove_file(&e, "1.flac");
+		CHECK(scan(e.lib) && !follow(&e) && has_history(&e, "copy.flac", false, 0));
+	}
+	env_free(&e);
+}
+
+/* Files' Rename of a file whose move from outside waits; and a playlist that could not be written is tried again. */
+static void test_filemove_follow_waiting(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Playlists");
+	copy_fixture(&e, "a.flac");
+	write_text(&e, "Playlists/p.m3u8", "../a.flac\n");
+	if (env_open(&e)) {
+		char from[256], to[256], dir[256];
+		path_in(&e, "Playlists", dir, sizeof dir);
+		give_history(&e, "a.flac", true, 2);
+		move_outside(&e, "a.flac", "b.flac");
+		CHECK(scan(e.lib));
+		path_in(&e, "b.flac", from, sizeof from);
+		path_in(&e, "c.flac", to, sizeof to);
+		CHECK(filemove_run(e.lib, e.ud, from, to, NULL, NULL, NULL) == FM_OK);
+		CHECK(!follow(&e) && has_history(&e, "c.flac", true, 2) && has_history(&e, "b.flac", false, 0));
+		CHECK(reads(&e, "Playlists/p.m3u8", "../c.flac\n") || lists_only(&e, "Playlists/p.m3u8", "c.flac"));
+
+		CHECK(scan(e.lib)); /* as after every rename there */
+		move_outside(&e, "c.flac", "d.flac");
+		CHECK(scan(e.lib));
+		if (geteuid() != 0) {
+			CHECK(chmod(dir, 0555) == 0);
+			CHECK(follow(&e) && has_history(&e, "d.flac", true, 2)); /* user.db does not wait for it */
+			CHECK(chmod(dir, 0755) == 0);
+		}
+		follow(&e);
+		CHECK(lists_only(&e, "Playlists/p.m3u8", "d.flac") && has_history(&e, "d.flac", true, 2));
+		lib_moves_t m;
+		CHECK(!library_moves(e.lib, &m));
+
+		if (geteuid() != 0) { /* not for ever */
+			move_outside(&e, "d.flac", "e.flac");
+			CHECK(scan(e.lib) && chmod(dir, 0555) == 0);
+			for (int i = 0; i < 5; i++) follow(&e);
+			CHECK(chmod(dir, 0755) == 0 && !library_moves(e.lib, &m));
+		}
+	}
+	env_free(&e);
+}
+
+/* While something holds library.db, user.db and the playlists follow without it; what is left is done later. */
+static void test_filemove_follow_busy(void) {
+	env_t e;
+	env_init(&e);
+	copy_fixture(&e, "a.flac");
+	if (env_open(&e)) {
+		give_history(&e, "a.flac", true, 2);
+		move_outside(&e, "a.flac", "b.flac");
+		CHECK(scan(e.lib));
+		library_writer_t *w = library_writer_open(e.lib);
+		CHECK(w && library_writer_begin(w));
+		CHECK(follow(&e) && has_history(&e, "b.flac", true, 2));
+		lib_moves_t m;
+		CHECK(library_moves(e.lib, &m));
+		library_moves_free(&m);
+		CHECK(library_writer_commit(w));
+		library_writer_close(w);
+		CHECK(!follow(&e) && has_history(&e, "b.flac", true, 2) && !library_moves(e.lib, &m));
+	}
+	env_free(&e);
+}
+
+/* A playlist keeps the covers its row shows when its entries follow. */
+static void test_filemove_follow_playlist_covers(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "A");
+	make_dir(&e, "Playlists");
+	copy_from(&e, "build/fixtures/tagged.flac", "A/1.flac");
+	copy_from(&e, "build/fixtures/covers/c600.jpg", "A/cover.jpg");
+	write_text(&e, "Playlists/p.m3u8", "../A/1.flac\n");
+	if (env_open(&e)) {
+		lib_playlist_t pl = {0};
+		CHECK(library_playlist_by_path(e.lib, "Playlists/p.m3u8", &pl) && pl.n_covers == 1);
+		move_outside(&e, "A/1.flac", "A/2.flac");
+		CHECK(scan(e.lib) && follow(&e));
+		memset(&pl, 0, sizeof pl);
+		CHECK(library_playlist_by_path(e.lib, "Playlists/p.m3u8", &pl) && pl.n_covers == 1);
+	}
+	env_free(&e);
+}
+
+static bool album_id_in(const env_t *e, const char *folder, char *out, size_t cap) {
+	lib_album_t al[8];
+	size_t n = library_albums(e->lib, NULL, 0, 8, al);
+	for (size_t i = 0; i < n; i++)
+		if (library_album_identity(e->lib, al[i].id, out, cap) && strstr(out, folder)) return true;
+	return false;
+}
+
+/* An untagged folder's album is favourite: files moved into another folder's album leave that one as it was; the
+ * folders' names exchanged, the favourite goes with the files. */
+static void test_filemove_follow_albums(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Tape");
+	make_dir(&e, "Reel");
+	copy_from(&e, "build/fixtures/mono_s16_44k.wav", "Tape/x.wav");
+	copy_from(&e, "build/fixtures/book_whole.wav", "Reel/own.wav");
+	if (env_open(&e)) {
+		char tape[512], reel[512];
+		CHECK(album_id_in(&e, "Tape", tape, sizeof tape) && album_id_in(&e, "Reel", reel, sizeof reel));
+		CHECK(userdata_set_favourite_album(e.ud, tape, true, 1));
+		move_outside(&e, "Tape", "T");
+		move_outside(&e, "Reel", "Tape");
+		move_outside(&e, "T", "Reel");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(userdata_is_favourite_album(e.ud, reel) && !userdata_is_favourite_album(e.ud, tape));
+		move_outside(&e, "Reel/x.wav", "Tape/x.wav");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(!userdata_is_favourite_album(e.ud, tape));
+	}
+	env_free(&e);
+}
+
+/* A book's place is under its first file: another first since a rename, and one the new path has already. */
+static void test_filemove_follow_books(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Audiobooks");
+	make_dir(&e, "Audiobooks/X");
+	copy_from(&e, "build/fixtures/mono_s16_44k.wav", "Audiobooks/X/1.wav");
+	copy_from(&e, "build/fixtures/book_whole.wav", "Audiobooks/X/2.wav");
+	copy_from(&e, "build/fixtures/tone.mp3", "Audiobooks/a.mp3");
+	if (env_open(&e)) {
+		userdata_book_t b = {.file = "Audiobooks/X/1.wav", .pos_ms = 300, .played_at = 5}, g;
+		CHECK(userdata_book_put(e.ud, "Audiobooks/X/1.wav", &b));
+		CHECK(userdata_bookmark_add(e.ud, "Audiobooks/X/1.wav", "Audiobooks/X/1.wav", 10, 1));
+		move_outside(&e, "Audiobooks/X/1.wav", "Audiobooks/X/9.wav");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(userdata_book_get(e.ud, "Audiobooks/X/2.wav", &g) && strcmp(g.file, "Audiobooks/X/9.wav") == 0 && g.pos_ms == 300);
+		CHECK(!userdata_book_get(e.ud, "Audiobooks/X/1.wav", &g) && !userdata_book_get(e.ud, "Audiobooks/X/9.wav", &g));
+		/* The first two exchanged: the key's path stays, the file's does not. */
+		move_outside(&e, "Audiobooks/X/2.wav", "Audiobooks/X/t");
+		move_outside(&e, "Audiobooks/X/9.wav", "Audiobooks/X/2.wav");
+		move_outside(&e, "Audiobooks/X/t", "Audiobooks/X/9.wav");
+		CHECK(scan(e.lib) && follow(&e));
+		CHECK(userdata_book_get(e.ud, "Audiobooks/X/2.wav", &g) && strcmp(g.file, "Audiobooks/X/2.wav") == 0 && g.pos_ms == 300);
+
+		userdata_book_t old = {.file = "Audiobooks/a.mp3", .pos_ms = 50, .played_at = 5},
+						now = {.file = "Audiobooks/b.mp3", .pos_ms = 7, .played_at = 6};
+		CHECK(userdata_book_put(e.ud, "Audiobooks/a.mp3", &old));
+		move_outside(&e, "Audiobooks/a.mp3", "Audiobooks/b.mp3");
+		CHECK(scan(e.lib) && userdata_book_put(e.ud, "Audiobooks/b.mp3", &now) && follow(&e));
+		CHECK(!userdata_book_get(e.ud, "Audiobooks/a.mp3", &g));
+		CHECK(userdata_book_get(e.ud, "Audiobooks/b.mp3", &g) && g.pos_ms == 7 && strcmp(g.file, "Audiobooks/b.mp3") == 0);
+	}
+	env_free(&e);
+}
+
 void run_filemove_tests(void) {
+	RUN(test_filemove_follow_renumbered);
+	RUN(test_filemove_follow_again);
+	RUN(test_filemove_follow_path_reused);
+	RUN(test_filemove_follow_scan_cut_short);
+	RUN(test_filemove_follow_old_copy);
+	RUN(test_filemove_follow_retagged);
+	RUN(test_filemove_follow_waiting);
+	RUN(test_filemove_follow_busy);
+	RUN(test_filemove_follow_playlist_covers);
+	RUN(test_filemove_follow_albums);
+	RUN(test_filemove_follow_books);
 	RUN(test_filemove_follow_scan);
 	RUN(test_filemove_follow_two_scans);
 	RUN(test_filemove_follow_copies);

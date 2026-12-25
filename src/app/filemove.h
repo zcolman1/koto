@@ -29,6 +29,7 @@ typedef void (*fm_followed_fn)(void *ctx, const char *old_rel, const char *new_r
  *   the library could not: the next scan then finds the files where user.db has them);
  * - followed (may be NULL) is called, unless lib is NULL;
  * - every other library playlist with an entry at or under old_abs is saved with those entries repathed.
+ * What scans found moved is followed before all that (filemove_follow_scan).
  * Truncated and unreadable playlists are skipped (logged). FM_RENAME_FAILED (errno logged) changes nothing;
  * FM_FOLLOW_PARTIAL when the rename was made but a database or a playlist could not follow (logged: the next scan
  * repairs what it can). lib and ud may be NULL (nothing of theirs follows). The whole follow's time is logged. */
@@ -51,8 +52,9 @@ void filemove_rename_fn_for_test(int (*fn)(const char *, const char *));
 /* user.db follows the files the last scans found moved on a computer (library_moves): favourites, plays, book places.
  * The library's playlists follow too, only the lines of the files moved changing (plfile_follow); a playlist that
  * itself moved is read from where it is now, so its relative entries may name nothing that moved.
- * followed (may be NULL) hears of the album identities that changed, its paths "/". True when anything followed; what
- * fails is tried again at the next call. */
+ * followed (may be NULL) hears of the album identities that changed, its paths "/". True when user.db changed. Each does
+ * so once, whatever the power does in between; what fails is tried again at the next call, a playlist five times.
+ * To be called at start-up, during a scan (library.db is then left alone) and again at its end; filemove_run does. */
 bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx);
 
 #endif

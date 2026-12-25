@@ -386,12 +386,23 @@ static void follow_case(const env_t *e, const char *name, const char *before, co
 	fputs(before, f);
 	fclose(f);
 	size_t changed = 99;
-	CHECK(plfile_follow(path, e->root, moved_for_test, (void *)e->root, &changed) == PL_OK);
+	CHECK(plfile_follow(path, e->root, moved_for_test, NULL, (void *)e->root, &changed) == PL_OK);
 	CHECK(changed == want);
 	char *text = read_all(path);
 	CHECK(text && strcmp(text, after) == 0);
 	if (text && strcmp(text, after) != 0) fprintf(stderr, "got: %s\n", text);
 	free(text);
+}
+
+static char *moved_to_ud(void *ud, const char *abs) {
+	(void)abs;
+	return strdup(ud);
+}
+
+static bool refuse_write(void *ud, const char *text, size_t len) {
+	(void)ud;
+	CHECK(text && len > 0);
+	return false;
 }
 
 static void test_plfile_follow(void) {
@@ -420,9 +431,27 @@ static void test_plfile_follow(void) {
 	FILE *f = fopen(path, "wb");
 	CHECK(f && fwrite("a\0b\0\n\0", 1, 6, f) == 6);
 	if (f) fclose(f);
-	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_UNREADABLE);
+	CHECK(plfile_follow(path, e.root, moved_for_test, NULL, e.root, NULL) == PL_UNREADABLE);
 	snprintf(path, sizeof path, "%s/missing.m3u", e.root);
-	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_IO);
+	CHECK(plfile_follow(path, e.root, moved_for_test, NULL, e.root, NULL) == PL_IO);
+
+	/* One that would grow past what can be read again, or whose write is refused, stays as it was. */
+	snprintf(path, sizeof path, "%s/big.m3u", e.root);
+	f = fopen(path, "wb");
+	CHECK(f != NULL);
+	for (int i = 0; f && i < 60000; i++) fputs("Music/a.mp3\n", f);
+	if (f) fclose(f);
+	char longer[400];
+	snprintf(longer, sizeof longer, "%s/%0200d.mp3", e.root, 1);
+	size_t changed = 99;
+	CHECK(plfile_follow(path, e.root, moved_to_ud, NULL, longer, &changed) == PL_FULL && changed == 0);
+	CHECK(plfile_follow(path, e.root, moved_to_ud, refuse_write, longer, &changed) == PL_FULL);
+	follow_case(&e, "refused.m3u", "Music/b.mp3\n", "Music/b.mp3\n", 0);
+	snprintf(path, sizeof path, "%s/refused.m3u", e.root);
+	CHECK(plfile_follow(path, e.root, moved_to_ud, refuse_write, longer, &changed) == PL_IO && changed == 0);
+	char *text = read_all(path);
+	CHECK(text && strcmp(text, "Music/b.mp3\n") == 0);
+	free(text);
 	env_free(&e);
 }
 

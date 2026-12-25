@@ -24,7 +24,8 @@ install and recovery.
   them at its next scan and keeps their favourites, play counts and book places. It can't when you
   also change their tags or convert them, when a scan ran while they were off the card, or when there
   are several copies it can't tell apart. Playlists follow the files too, unless the playlist itself
-  was also moved to another folder or is saved as UTF-16.
+  was also moved to another folder, is saved as UTF-16, or spells a file's name with other capital
+  letters than the file has.
 
 ## Updates and the stock player
 

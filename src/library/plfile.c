@@ -443,7 +443,8 @@ static char *line_moved(const char *line, size_t n, const char *old, const char 
 	return out;
 }
 
-pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, void *ud, size_t *changed) {
+pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, plfile_write_fn before,
+					   void *ud, size_t *changed) {
 	if (changed)
 		*changed = 0;
 	if (!abs_path || !root || !fn)
@@ -490,7 +491,9 @@ pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn f
 	}
 	if (rc == PL_OK && n) {
 		memcpy(out + o, text + kept, len - kept); /* (room was kept for it) */
-		rc = write_atomic(abs_path, dir, out, o + (len - kept));
+		o += len - kept;
+		/* slurp takes files up to a read short of its cap: one it could not read again is not written. */
+		rc = o + 4096 + 1 > PL_FILE_MAX ? PL_FULL : before && !before(ud, out, o) ? PL_IO : write_atomic(abs_path, dir, out, o);
 	}
 	if (rc == PL_OK && changed)
 		*changed = n;

@@ -510,18 +510,27 @@ bool library_scan_start(library_t *l);
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);
 
-/* The files that scans found moved: gone from olds[0][i], and the same file now at news[0][i] (paths relative to the
- * root); and the albums whose identity changed with them, olds[1] to news[1]. For userdata_files_moved. They are kept in
- * library.db until library_moves_taken, so a power cut loses none. Both are the UI thread's. */
+/* What scans found moved, in the order they did: a batch is one scan's, and all of it happened at once (one file's new
+ * path may be another's old one). Paths are relative to the root. FILE: the file that was at olds[k][i] is at
+ * news[k][i]; over[i]: another file is at the old path now. ALBUM: the identities that changed with them. BOOK: a book's
+ * first file, which is its key in user.db, then and now, when any of its files moved (it may be the same path). They
+ * are kept in library.db until library_moves_taken, so a power cut loses none. All three are the UI thread's. */
+enum { LIB_MOVED_FILE, LIB_MOVED_ALBUM, LIB_MOVED_BOOK, LIB_MOVED_KINDS };
 typedef struct {
-	char **olds[2], **news[2];
-	size_t n[2];
+	int64_t batch; /* its number, not 0 */
+	char **olds[LIB_MOVED_KINDS], **news[LIB_MOVED_KINDS];
+	size_t n[LIB_MOVED_KINDS];
+	bool *over;
+} lib_batch_t;
+typedef struct {
+	lib_batch_t *v;
+	size_t n;
 	int64_t last;
 } lib_moves_t;
 /* False when there are none, or on an error (logged); else free with library_moves_free. */
 bool library_moves(library_t *l, lib_moves_t *out);
 void library_moves_free(lib_moves_t *m);
-/* Forgets those moves. False when a scan holds the database: they come again, which does no harm. */
+/* Forgets those moves. False when a scan holds the database (waits up to 100 ms): they come again. */
 bool library_moves_taken(library_t *l, const lib_moves_t *m);
 
 /* A snapshot for the setup screen, independent of database commits and the
