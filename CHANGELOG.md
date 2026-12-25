@@ -1,6 +1,9 @@
 # Changes
 
-## 0.9.2 (beta, unreleased)
+## 0.9.2 (beta)
+
+**Updating from 0.9.1?** Join Wi-Fi and open **Settings > System > Updates**. From 0.9.0, copy
+`r1.upt` to the top level of the SD card and choose **Settings > System > Update from SD card**.
 
 ### Button actions
 - In **Settings > Controls > Button actions**, choose what a press, a double press or a hold of

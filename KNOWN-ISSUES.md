@@ -1,4 +1,4 @@
-# Known issues in koto 0.9.0 (beta)
+# Known issues in koto 0.9.2 (beta)
 
 These are known problems in this release. Most have a workaround. See the [README](README.md) for
 install and recovery.
