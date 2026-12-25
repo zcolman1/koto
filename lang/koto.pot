@@ -1583,6 +1583,10 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
+#. TR: a double press, short, at the end of a page's title: "Volume down, Double"
+msgid "Double"
+msgstr ""
+
 msgid "Double press"
 msgstr ""
 
@@ -2483,9 +2487,6 @@ msgstr ""
 msgid "No disc number"
 msgstr ""
 
-msgid "No double press"
-msgstr ""
-
 #. TR: A podcast whose feed lists no episodes.
 msgid "No episodes yet. Tap to check again"
 msgstr ""
@@ -3339,6 +3340,7 @@ msgstr ""
 msgid "Screen calibration"
 msgstr ""
 
+#. TR: "Screen on or off": beside the power button, what its press does (it cannot be changed)
 msgid "Screen on or off"
 msgstr ""
 

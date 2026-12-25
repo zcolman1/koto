@@ -1,5 +1,12 @@
 # Changes
 
+## 0.9.3 (beta, unreleased)
+
+### Button actions
+- **Volume up**, **Volume down** and **Power** can have a double press too. A single press of
+  Power is still always the screen. With a double press set, the screen turns off a moment
+  later, in case a second press comes.
+
 ## 0.9.2 (beta)
 
 **Updating from 0.9.1?** Join Wi-Fi and open **Settings > System > Updates**. From 0.9.0, copy

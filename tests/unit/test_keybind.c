@@ -39,9 +39,11 @@ static void test_keybind_prefs(void) {
 	CHECK(m.act[KB_SLOT(KB_BTN_VOL_DOWN, KB_PRESS)] == KB_VOL_DOWN);
 	CHECK(m.act[KB_SLOT_REMOTE(2)] == KB_NEXT);
 	CHECK(m.act[KB_SLOT_REMOTE(3)] == KB_PREV);
-	CHECK(keybind_pref(KB_SLOT(KB_BTN_VOL_UP, KB_DOUBLE)) == NULL);
+	for (int b = 0; b < KB_BTN_COUNT; b++) { /* every double press can be set, and none is at first */
+		CHECK(keybind_pref(KB_SLOT(b, KB_DOUBLE)) != NULL && m.act[KB_SLOT(b, KB_DOUBLE)] == KB_NOTHING);
+	}
 	CHECK(m.act[KB_SLOT(KB_BTN_POWER, KB_HOLD)] == KB_POWER_PAGE);
-	CHECK(keybind_pref(KB_SLOT(KB_BTN_POWER, KB_PRESS)) == NULL && keybind_pref(KB_SLOT(KB_BTN_POWER, KB_DOUBLE)) == NULL);
+	CHECK(keybind_pref(KB_SLOT(KB_BTN_POWER, KB_PRESS)) == NULL); /* always the screen */
 	CHECK(keybind_pref(-1) == NULL && keybind_pref(KB_SLOTS) == NULL);
 
 	keybind_load(&m, some_prefs);
@@ -59,7 +61,7 @@ static void test_keybind_things(void) {
 	char pref[KEYBIND_PREF_CAP];
 	CHECK(keybind_what_pref(KB_SLOT(KB_BTN_VOL_DOWN, KB_PRESS), pref) && strcmp(pref, "buttons.voldown.press.what") == 0);
 	CHECK(keybind_name_pref(KB_SLOT_REMOTE(3), pref) && strcmp(pref, "buttons.remote.three.name") == 0);
-	CHECK(!keybind_what_pref(KB_SLOT(KB_BTN_VOL_UP, KB_DOUBLE), pref));
+	CHECK(!keybind_what_pref(KB_SLOT(KB_BTN_POWER, KB_PRESS), pref));
 	kb_kind_t kind;
 	kb_do_t what;
 	int n = 0;

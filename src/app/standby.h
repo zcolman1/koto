@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Every power rule (spec "Behaviour"): the screen timeout, the power key's
- * tap and hold, the standby countdown and its conditions, the instant wakes,
+ * tap, double tap and hold, the standby countdown and its conditions, the instant wakes,
  * the swallowed waking press, the remote's quiet window, headphone unplug and
  * replug, and the battery's levels. Pure: no I/O and no clock of its own.
  * Times are CLOCK_MONOTONIC ms, carried by each event; events come in time
@@ -14,6 +14,7 @@
 
 #define SB_STANDBY_MIN_MS 15000u   /* standby_after is raised to this */
 #define SB_HOLD_MS 1000u           /* a power press held this long is a hold */
+#define SB_DOUBLE_MS 350u          /* a second power press within this of the first is a double press (as keybind.h's) */
 #define SB_INSTANT_WAKE_MS 2000u   /* a wake sooner than this is instant */
 #define SB_INSTANT_WAKES_MAX 3     /* this many in a row block standby until the screen is on */
 #define SB_REMOTE_QUIET_MS 1500u   /* the remote is ignored this long after a wake */
@@ -41,7 +42,7 @@ typedef enum { SB_PLAY_STOPPED, SB_PLAY_PAUSED, SB_PLAY_PLAYING, SB_PLAY_LOADING
 typedef enum {
 	SB_EV_TOUCH,     /* a touch while the screen is on */
 	SB_EV_KEY,       /* any key press but power (side or remote), screen on or off */
-	SB_EV_POWER_DOWN,
+	SB_EV_POWER_DOWN, /* flag: within SB_DOUBLE_MS of the press before, by the key's own times */
 	SB_EV_POWER_UP,
 	SB_EV_TRANSPORT, /* the person played, paused or skipped (keys, the UI) */
 	SB_EV_PLAYBACK,  /* value: sb_play_t */
@@ -74,7 +75,8 @@ enum {
 	SB_DO_RESUME = 16,
 	SB_DO_POWER_HOLD = 32, /* the power key is held: what it is set to (keybind.h); the screen stays as it is */
 	SB_DO_POWER_OFF = 64,
-	SB_DO_LOW_TOAST = 128
+	SB_DO_LOW_TOAST = 128,
+	SB_DO_POWER_DOUBLE = 256 /* the power key was pressed twice: what that is set to; the screen is on */
 };
 
 /* Defined here so tests and duties hold it by value; its fields are private:
@@ -91,6 +93,9 @@ typedef struct standby {
 	bool power_down;       /* pressed and not yet released (and not swallowed) */
 	uint64_t power_down_at;
 	bool hold_fired;       /* the 1 s hold was told: its release does nothing */
+	bool power_double;     /* a double press does something: a tap waits for a second before the screen goes off */
+	enum { SB_TAP_NONE, SB_TAP_OFF, SB_TAP_ON } tap; /* a tap a second press may follow: OFF is still to turn the
+	                        * screen off (at power_down_at + SB_DOUBLE_MS), ON turned it on at once */
 	bool swallowing;       /* the press that woke the device: its release does nothing */
 	bool woke;             /* a wake from suspend at woke_at whose press may still come */
 	uint64_t woke_at;
@@ -119,10 +124,12 @@ void standby_init(standby_t *s, const standby_cfg_t *c, uint64_t now);
 void standby_start_dark(standby_t *s, uint64_t now);
 /* New settings (a prefs change); the countdown restarts at now. */
 void standby_configure(standby_t *s, const standby_cfg_t *c, uint64_t now);
+/* Whether a double press of power does anything (false at first): only then does a tap wait for one. */
+void standby_power_double(standby_t *s, bool on);
 /* One event; returns the SB_DO_* bits to carry out. */
 unsigned standby_handle(standby_t *s, const sb_event_t *ev);
 /* When to send SB_EV_TICK: the soonest of the screen timeout (screen on,
- * timeout > 0), the power hold's 1 s (power held) and the standby countdown
+ * timeout > 0), the power hold's 1 s (power held), a tap's wait for a second one and the standby countdown
  * (when every suspend condition holds). UINT64_MAX for never. */
 uint64_t standby_deadline(const standby_t *s);
 bool standby_screen_on(const standby_t *s);

@@ -109,6 +109,59 @@ static void test_standby_power_tap(void) {
 	CHECK(standby_screen_on(&s));
 }
 
+/* A press within SB_DOUBLE_MS of the one before, by the key's times. */
+static unsigned second_down(standby_t *s, uint64_t now) {
+	sb_event_t e = {.type = SB_EV_POWER_DOWN, .now = now, .flag = true};
+	return standby_handle(s, &e);
+}
+
+static void test_standby_power_double(void) {
+	standby_cfg_t c = cfg();
+	standby_t s;
+	/* Set to nothing, a tap waits for no second one: off, then on. */
+	standby_init(&s, &c, 0);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 1000, 0) == 0 && ev(&s, SB_EV_POWER_UP, 1060, 0) == SB_DO_SCREEN_OFF);
+	CHECK(second_down(&s, 1200) == 0 && ev(&s, SB_EV_POWER_UP, 1260, 0) == SB_DO_SCREEN_ON);
+
+	/* Screen on: one tap turns it off once no second can come. */
+	standby_init(&s, &c, 0);
+	standby_power_double(&s, true);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 1000, 0) == 0 && ev(&s, SB_EV_POWER_UP, 1060, 0) == 0);
+	CHECK(standby_screen_on(&s) && standby_deadline(&s) == 1000 + SB_DOUBLE_MS);
+	CHECK(tick(&s, 999 + SB_DOUBLE_MS) == 0);
+	CHECK(tick(&s, 1000 + SB_DOUBLE_MS) == SB_DO_SCREEN_OFF);
+	/* Off: a tap turns it on at once, and a second acts with it on; held or let go, nothing more. */
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 3000, 0) == 0 && ev(&s, SB_EV_POWER_UP, 3060, 0) == SB_DO_SCREEN_ON);
+	CHECK(second_down(&s, 3200) == SB_DO_POWER_DOUBLE && standby_screen_on(&s));
+	CHECK(tick(&s, 3200 + SB_HOLD_MS) == 0 && ev(&s, SB_EV_POWER_UP, 4300, 0) == 0 && standby_screen_on(&s));
+	/* On: two presses act and the screen stays; a third is a tap of its own. */
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 6000, 0) == 0 && ev(&s, SB_EV_POWER_UP, 6060, 0) == 0);
+	CHECK(second_down(&s, 6200) == SB_DO_POWER_DOUBLE && ev(&s, SB_EV_POWER_UP, 6260, 0) == 0);
+	CHECK(tick(&s, 6000 + SB_DOUBLE_MS) == 0 && standby_screen_on(&s));
+	CHECK(second_down(&s, 6400) == 0 && ev(&s, SB_EV_POWER_UP, 6460, 0) == 0);
+	CHECK(tick(&s, 6400 + SB_DOUBLE_MS) == SB_DO_SCREEN_OFF);
+	/* A late second is a tap: on, then off. */
+	CHECK(tap(&s, 9000) == SB_DO_SCREEN_ON);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 9400, 0) == 0 && ev(&s, SB_EV_POWER_UP, 9460, 0) == 0);
+	CHECK(tick(&s, 9400 + SB_DOUBLE_MS) == SB_DO_SCREEN_OFF);
+	/* Too slow a tap for a second waits for none, and a hold is a hold. */
+	CHECK(tap(&s, 11000) == SB_DO_SCREEN_ON);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 12000, 0) == 0);
+	CHECK(tick(&s, 12000 + SB_HOLD_MS) == SB_DO_POWER_HOLD && ev(&s, SB_EV_POWER_UP, 13500, 0) == 0);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 15000, 0) == 0);
+	CHECK(ev(&s, SB_EV_POWER_UP, 15000 + SB_DOUBLE_MS, 0) == SB_DO_SCREEN_OFF);
+
+	/* The press that woke it from standby is a first press too. */
+	standby_cfg_t w = cfg();
+	paused_screen_off(&s, &w);
+	standby_power_double(&s, true);
+	CHECK(tick(&s, 90000) == SB_DO_SUSPEND);
+	CHECK(suspended(&s, 90010, 60000, false, false) == SB_DO_SCREEN_ON);
+	CHECK(ev(&s, SB_EV_POWER_DOWN, 90020, 0) == 0 && ev(&s, SB_EV_POWER_UP, 90080, 0) == 0);
+	CHECK(second_down(&s, 90200) == SB_DO_POWER_DOUBLE && ev(&s, SB_EV_POWER_UP, 90260, 0) == 0);
+	CHECK(standby_screen_on(&s) && standby_deadline(&s) == 90200 + 30000);
+}
+
 static void test_standby_power_hold(void) {
 	standby_cfg_t c = cfg();
 	standby_t s;
@@ -588,6 +641,7 @@ void run_standby_tests(void) {
 	RUN(test_standby_timeout);
 	RUN(test_keep_screen_on);
 	RUN(test_standby_power_tap);
+	RUN(test_standby_power_double);
 	RUN(test_standby_power_hold);
 	RUN(test_standby_power_hold_late_release);
 	RUN(test_standby_power_short_press);

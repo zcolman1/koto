@@ -158,6 +158,9 @@ static const char *const button_icons[KB_BTN_COUNT] = {ICON_PLAY, ICON_SKIP_FORW
 /* (the filled fonts have play and skip) */
 static const lv_font_t *const button_fonts[KB_BTN_COUNT] = {&icons_f24, &icons_f24, &icons_r28, &icons_r28, &icons_r32};
 static const char *const gesture_names[KB_GESTURES] = {TR_MARK("Press"), TR_MARK("Double press"), TR_MARK("Hold")};
+static const char *const title_names[KB_GESTURES] = {TR_MARK("Press"),
+	/* TR: a double press, short, at the end of a page's title: "Volume down, Double" */
+	TR_MARK("Double"), TR_MARK("Hold")};
 static const char *const click_names[3] = {TR_MARK("One click"), TR_MARK("Two clicks"), TR_MARK("Three clicks")};
 
 static struct {
@@ -244,10 +247,8 @@ static void refresh(void) {
 		int slot = KB_SLOT(b, s.gesture);
 		bool offered = keybind_pref(slot) != NULL;
 		char buf[ACTION_CAP];
-		/* TR: "Screen on or off": beside the power button, what its press does (it cannot be changed). "No double press":
-		 * beside a button that has none */
-		kit_label_set(s.text[b], offered ? action_text(slot, s.map.act[slot], buf) :
-			s.gesture == KB_PRESS ? tr("Screen on or off") : tr("No double press"));
+		/* TR: "Screen on or off": beside the power button, what its press does (it cannot be changed) */
+		kit_label_set(s.text[b], offered ? action_text(slot, s.map.act[slot], buf) : tr("Screen on or off"));
 		style_text(s.text[b], NULL, !offered ? ROLE_TEXT_FAINT : s.map.act[slot] == KB_NOTHING ? ROLE_TEXT_DIM : ROLE_TEXT);
 		lv_obj_set_flag(s.caret[b], LV_OBJ_FLAG_HIDDEN, !offered);
 		lv_obj_set_flag(s.row[b], LV_OBJ_FLAG_CLICKABLE, offered);
@@ -265,7 +266,7 @@ static void pick_show(intptr_t arg, int32_t scroll_y) {
 	keybind_load(&s.map, prefs_get);
 	char text[ACTION_CAP];
 	if (pick.slot >= KB_SLOT_REMOTE(1)) snprintf(text, sizeof text, "%s", tr(click_names[pick.slot - KB_SLOT_REMOTE(1)]));
-	else snprintf(text, sizeof text, "%s \u00b7 %s", tr(button_names[pick.slot / KB_GESTURES]), tr(gesture_names[pick.slot % KB_GESTURES]));
+	else snprintf(text, sizeof text, "%s \u00b7 %s", tr(button_names[pick.slot / KB_GESTURES]), tr(title_names[pick.slot % KB_GESTURES]));
 	nav_header_set_title(pick.header, text);
 	kit_label_set(pick.now, action_text(pick.slot, s.map.act[pick.slot], text));
 	kit_label_set(pick.nothing, action_text(pick.slot, KB_NOTHING, text));

@@ -215,6 +215,35 @@ def check_power(rig):
     print("ok: the power button's hold is chosen on the page, and the reset gives the power page back")
 
 
+def check_power_double(rig):
+    twice = [*press("power"), "wait 60", *press("power"), "wait 700"]
+    dark = [*press("power"), "wait 700"]
+    out, _ = rig.play([*PLAY, *twice, "lit", "mini", *dark, "lit", "mini", *twice, "lit", "mini", *dark, "lit"],
+                      "buttons.power.double=next\n")
+    assert values(out, "lit") == ["1", "0", "1", "0"], out  # from the dark the first turns the screen on
+    assert values(out, "mini") == ["Track 2", "Track 2", "Track 3"], out
+    out, _ = rig.play([*PLAY, *twice, "lit", "mini"])
+    assert values(out, "lit") == ["1"] and values(out, "mini") == ["Track 1"], out  # nothing set: off, and on again
+    out, _ = rig.play([*PLAY, "stall 900", "wait 900", "lit", "mini"], "buttons.power.double=next\n",
+                      keys=[[(116, 1, 20), (116, 0, 80), (116, 1, 220), (116, 0, 280)]])
+    assert values(out, "lit") == ["1"] and values(out, "mini") == ["Track 2"], out  # read late, both at once
+    print("ok: two presses of power do what they are set to with the screen on, and one is still the screen")
+
+
+def check_volume_double(rig):
+    up = [*press("volup"), "wait 60", *press("volup"), "wait 700"]
+    out, d = rig.play([*PLAY, "go buttons", "wait 400", "tapon Double press", "wait 200", "tap 200 349", "wait 700", "dump", "tap 50 86",
+                       "wait 700", "tap 200 257", "wait 700", "dump",
+                       "tapon Playback", "wait 700", "tapon Next track", "wait 800", "volume", *up, "volume", "mini",
+                       *press("volup"), "wait 600", "volume", "key volup down", "wait 1200", "key volup up", "wait 200", "volume"])
+    for name in ("Volume down", "Volume up"):  # whole, in the title
+        assert re.search(rf"^dump: \d+ {name} \u00b7 Double$", out, re.M), out
+    assert saved(d) == ["buttons.volup.double=next"] and values(out, "mini") == ["Track 2"], (saved(d), out)
+    before, twice, once, held = levels(out)
+    assert twice == before and once == before + 1 and held > once + 3, out  # one press and a hold are the volume still
+    print("ok: a volume button's double press is chosen on the page and leaves its press and hold the volume")
+
+
 def check_dark(rig):
     dark = [*PLAY, "key power down", "key power up", "wait 400", *press("play", 700), "wait 1000", "playing"]
     out, _ = rig.play(dark, "buttons.play.hold=playpause\n")
@@ -230,7 +259,8 @@ def check_page(rig):
                        "tapon Double press", "wait 100", *press("play", 700),
                        "wait 300", "night"])
     assert saved(d) == ["buttons.play.hold=night"], saved(d)  # the first with nothing set: the volume keeps changing
-    assert len(re.findall(r"^dump: \d+ No double press$", out, re.M)) == 3, out  # power and the volume
+    double = out.split("Screen on or off")[1].split("dump: end")[1]
+    assert len(re.findall(r"^dump: \d+ Nothing$", double, re.M)) == 5, double  # every button can have a double press
     assert re.search(r"^dump: \d+ Play \u00b7 Hold$", out, re.M), out
     last = out.split("dump: ")[-60:]
     assert any("Night mode" in x for x in last) and any("Keep changing volume" in x for x in last), out  # back at Hold
@@ -515,7 +545,7 @@ def main():
         (Path(tmp) / "c").mkdir()
         rig, more = Rig(Path(tmp) / "a"), Rig(Path(tmp) / "b", more=True)
         files = Rig(Path(tmp) / "c", more=True, loose=True)  # its folders are renamed: a library of its own
-        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_dark, check_page, check_bars,
+        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_power_double, check_volume_double, check_dark, check_page, check_bars,
                   check_remote, check_open, check_shuffles, check_switches,
                   check_sleep, check_book, check_busy, check_mid_swipe)
         with ThreadPoolExecutor(6) as pool:  # each mostly waits: no load to speak of

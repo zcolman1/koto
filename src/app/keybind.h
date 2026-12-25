@@ -8,8 +8,8 @@
 
 /* What the side buttons and the in-line remote do (Settings > Controls > Button actions): an action for each button's
  * press, double press and hold, and for one, two and three clicks of the remote. At first next's hold is the
- * previous track, as the R1 has no button for that (a double press would have every single one wait for a second). The power button has its hold alone, the power page at first; its
- * press is the screen, and both are standby.h's to tell apart. A button with neither a double press nor a hold acts as it goes down; one with either waits to see which
+ * previous track, as the R1 has no button for that (a double press would have every single one wait for a second). The power button's
+ * press is always the screen; its double press and its hold (the power page at first) are standby.h's to tell apart. A button with neither a double press nor a hold acts as it goes down; one with either waits to see which
  * it is. Pure: times are CLOCK_MONOTONIC ms. */
 
 #define KEYBIND_HOLD_MS 500u   /* held this long: its hold */
@@ -101,8 +101,8 @@ typedef struct {
 	kb_action_t act[KB_SLOTS];
 } keybind_map_t;
 
-/* The slot's pref ("buttons.play.press"); NULL for one that is not offered and always KB_NOTHING: the volume buttons'
- * double press, as quick presses are how the volume is changed, and the power button's press and double press. */
+/* The slot's pref ("buttons.play.press"); NULL for the one that is not offered and always KB_NOTHING: the power
+ * button's press, which is the screen. */
 const char *keybind_pref(int slot);
 kb_action_t keybind_default(int slot);
 /* False for an action that needs no thing. */
@@ -123,7 +123,7 @@ kb_action_t keybind_parse(int slot, const char *value);
 void keybind_load(keybind_map_t *m, const char *(*get)(const char *key, const char *def));
 /* Every side button does what it did at first (the remote is not looked at). */
 bool keybind_sides_default(const keybind_map_t *m);
-/* The side button behind a key; -1 for the power key (its hold is standby.h's), none, or previous, which the R1 has no button for. */
+/* The side button behind a key; -1 for the power key (standby.h's), none, or previous, which the R1 has no button for. */
 int keybind_button(key_action_t key);
 /* The key an action is (KEY_ACT_NONE for the ones that are not a key's). */
 key_action_t keybind_key(kb_action_t a);

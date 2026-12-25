@@ -114,7 +114,7 @@ static uint64_t mono_ms(void) {
 }
 
 static void act(unsigned bits);
-static void power_hold(void);
+static void power_act(kb_gesture_t gesture);
 static void arm(void);
 static void empty_tick(lv_timer_t *t);
 
@@ -570,7 +570,8 @@ static void act(unsigned bits) {
 	if (bits & SB_DO_SCREEN_OFF) screen_off();
 	if (bits & SB_DO_PAUSE) player_pause();
 	if (bits & SB_DO_RESUME) player_resume();
-	if (bits & SB_DO_POWER_HOLD) power_hold();
+	if (bits & SB_DO_POWER_HOLD) power_act(KB_HOLD);
+	if (bits & SB_DO_POWER_DOUBLE) power_act(KB_DOUBLE);
 	if (bits & SB_DO_LOW_TOAST) ui_toast(tr("Battery low"));
 	if (bits & SB_DO_POWER_OFF) battery_empty();
 	if (bits & SB_DO_SUSPEND) {
@@ -603,9 +604,9 @@ static void act_side(int slot, uint64_t now) {
 	act_slot(slot, keys[slot / KB_GESTURES], now);
 }
 
-/* The power key's hold: the power page whatever shows, anything else as a side button's (act_side). */
-static void power_hold(void) {
-	int slot = KB_SLOT(KB_BTN_POWER, KB_HOLD);
+/* The power key's hold or double press: the power page whatever shows, anything else as a side button's (act_side). */
+static void power_act(kb_gesture_t gesture) {
+	int slot = KB_SLOT(KB_BTN_POWER, gesture);
 	if (d.map.act[slot] == KB_POWER_PAGE || standby_side_key_allowed(&d.sb, d.keys_screen_off))
 		act_slot(slot, KEY_ACT_POWER, mono_ms());
 }
@@ -663,13 +664,15 @@ void duties_key(const key_event_t *k) {
 		d.power_down = k->pressed;
 		if (!k->pressed) keyrepeat_release(&d.rep, KEY_ACT_POWER);
 		uint64_t now = k->ms;
+		bool second = false; /* told by the key's own times: a busy spell reads both presses late */
 		if (k->pressed) {
+			second = k->at - d.power_at <= SB_DOUBLE_MS;
 			d.power_ms = k->ms;
 			d.power_at = k->at;
 		} else if (d.power_ms + (k->at - d.power_at) < now) {
 			now = d.power_ms + (k->at - d.power_at); /* held as long as it was, not as long as the reading took */
 		}
-		send_at(k->pressed ? SB_EV_POWER_DOWN : SB_EV_POWER_UP, 0, false, now);
+		send_at(k->pressed ? SB_EV_POWER_DOWN : SB_EV_POWER_UP, 0, second, now);
 		return;
 	}
 	if (k->src == KEY_SRC_REMOTE) {
@@ -891,6 +894,7 @@ void duties_buttons_changed(void) {
 	keybind_load(&d.map, prefs_get);
 	keybind_reset(&d.bind);
 	keyrepeat_stop(&d.rep);
+	standby_power_double(&d.sb, d.map.act[KB_SLOT(KB_BTN_POWER, KB_DOUBLE)] != KB_NOTHING);
 	if (d.started) arm();
 }
 
@@ -917,8 +921,8 @@ bool duties_start(loop_t *loop) {
 	d.loop = loop;
 	standby_cfg_t cfg;
 	read_cfg(&cfg);
-	duties_buttons_changed();
 	standby_init(&d.sb, &cfg, mono_ms());
+	duties_buttons_changed();
 	if (display_start_dark()) standby_start_dark(&d.sb, mono_ms());
 	char after[24];
 	printf("power: screen off %s, standby %s after %u s (suspend %s)\n", screen_after(&cfg, after, sizeof after),
