@@ -16,7 +16,6 @@
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/things.h"
-#include "src/ui/touch.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -168,7 +167,7 @@ static const int key_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = TRACK_Y, [KB_BTN_NEXT] =
 #define MINI_KEY_W 4
 #define MINI_LIT_W 14 /* the one being set sticks out, and goes in as it is pressed */
 #define MINI_FIRST_MS 700 /* from the page's coming to the first press shown */
-#define MINI_WAIT_MS 200  /* a finger or a slide: looked at again after this */
+#define MINI_WAIT_MS 200  /* a page sliding: looked at again after this */
 static const int mini_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = 36, [KB_BTN_NEXT] = 44, [KB_BTN_VOL_UP] = 17, [KB_BTN_VOL_DOWN] = 25,
 	[KB_BTN_POWER] = 5};
 
@@ -367,8 +366,8 @@ static bool mini_width(int32_t w) {
 
 static void on_mini(lv_timer_t *t) {
 	int g = pick.slot % KB_GESTURES;
-	/* Out and still while a list scrolls or a page slides: their frames are theirs. */
-	bool busy = pick.slot >= KB_SLOT_REMOTE(1) || touch_still_ms() < MINI_WAIT_MS || lv_anim_count_running() > 0;
+	/* Out and still while the page itself slides; a list that scrolls does not stop it. */
+	bool busy = pick.slot >= KB_SLOT_REMOTE(1) || nav_is_moving();
 	play.step = busy ? 0 : (play.step + 1) % mini_steps[g].n;
 	const mini_step_t *s1 = &mini_steps[g].step[play.step];
 	if (!mini_width(s1->w)) { /* the page was left: its next show starts it again */

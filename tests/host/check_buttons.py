@@ -317,11 +317,14 @@ def check_drawn(rig):
 
 def check_gesture_shown(rig):
     """The small R1 over a list: its button goes in once, twice close together, or for long."""
-    def ins(slot, *before):
+    def ins(slot, scroll=False):
         """How long it was in each time, and out between, in ms."""
         d = Path(tempfile.mkdtemp(prefix="mini", dir=rig.base))
         frames = [x for i in range(110) for x in (f"shot {d}/{i:03}.png", "wait 25")]
-        rig.play(["go buttons", "wait 400", *slot, "tap 200 257", "wait 700", "tapon Switches", "wait 600", *before, *frames])
+        if scroll:  # a finger moves the list up and down all the while
+            frames = [x for i in range(0, 220, 2)
+                      for x in (f"finger 200 {600 - 3 * abs(i % 110 - 55)}", *frames[i:i + 2])] + ["finger up", "wait 300"]
+        rig.play(["go buttons", "wait 400", *slot, "tap 200 257", "wait 700", "tapon Switches", "wait 600", *frames])
         runs = []
         for p in sorted(d.glob("*.png")):
             raw = zlib.decompress((b := p.read_bytes())[(at := b.index(b"IDAT")) + 4:at + 4 + int.from_bytes(b[at - 4:at], "big")])
@@ -332,14 +335,16 @@ def check_gesture_shown(rig):
             runs[-1][2] = t
         return [(out, b[1] - a[1]) for (out, *_), a, b in zip(runs, runs, runs[1:])][1:]  # (whole ones)
 
-    with ThreadPoolExecutor(3) as pool:
-        press, double, hold = pool.map(ins, ([], ["tapon Double press", "wait 200"], ["tapon Hold", "wait 200"]))
+    with ThreadPoolExecutor(4) as pool:
+        twice = ["tapon Double press", "wait 200"]
+        press, double, hold, scrolled = pool.map(ins, ([], twice, ["tapon Hold", "wait 200"], twice), (False, False, False, True))
     within = lambda runs: [ms for out, ms in runs if not out]
     between = lambda runs: [ms for out, ms in runs if out]
     assert within(press) and max(within(press)) < 500 and all(ms > 900 for ms in between(press)), press
     assert within(double) and max(within(double)) < 450 and min(between(double)) < 450, double
     assert max(within(hold), default=0) > 700, hold
-    print("ok: the small R1 shows a press, a double press or a hold")
+    assert len(within(scrolled)) >= 2 and min(between(scrolled)) < 450, scrolled
+    print("ok: the small R1 shows a press, a double press or a hold, while its list scrolls too")
 
 
 def check_default(rig):
