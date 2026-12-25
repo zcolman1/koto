@@ -8,7 +8,8 @@
   later, in case a second press comes.
 - The buttons drawn on the page are blank now, as what each one does is yours to choose. Press
   a real one and its drawing lights up. Pick an action and the one you are setting stays lit
-  beside the choices, or on a small R1 at the top of the longer lists.
+  beside the choices. The longer lists have a small R1 at the top instead, its button going in
+  once, twice or for a while: a press, a double press or a hold.
 - The choices for a button show what it does by default, marked **Default**, so one button can
   go back on its own. The arrow at the bottom right restores them all.
 

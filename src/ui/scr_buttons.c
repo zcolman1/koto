@@ -16,6 +16,7 @@
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/things.h"
+#include "src/ui/touch.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
 
@@ -165,7 +166,9 @@ static const int key_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = TRACK_Y, [KB_BTN_NEXT] =
 #define MINI_H 64
 #define MINI_KEY_H 7
 #define MINI_KEY_W 4
-#define MINI_LIT_W 11 /* the one being set sticks out */
+#define MINI_LIT_W 14 /* the one being set sticks out, and goes in as it is pressed */
+#define MINI_FIRST_MS 700 /* from the page's coming to the first press shown */
+#define MINI_WAIT_MS 200  /* a finger or a slide: looked at again after this */
 static const int mini_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = 36, [KB_BTN_NEXT] = 44, [KB_BTN_VOL_UP] = 17, [KB_BTN_VOL_DOWN] = 25,
 	[KB_BTN_POWER] = 5};
 
@@ -304,6 +307,8 @@ static void show_rail(rail_t *r, int slot) {
 	}
 }
 
+static void mini_play(void);
+
 static void make_mini(mini_t *m, lv_obj_t *header) {
 	m->box = box(header, 480 - KIT_BAR_TARGET, 0, KIT_BAR_TARGET, KIT_TOPBAR_H, 0);
 	int32_t top = (KIT_TOPBAR_H - MINI_H) / 2;
@@ -321,6 +326,79 @@ static void show_mini(mini_t *m, int slot) {
 		lv_obj_set_width(m->key[b], lit ? MINI_LIT_W : MINI_KEY_W);
 		style_bg(m->key[b], lit ? ROLE_ACCENT_FILL : ROLE_TEXT_FAINT);
 	}
+	mini_play();
+}
+
+/* The small R1's button pressed as the gesture is, over and over: how far it sticks out, and for how long. A timer and not
+ * an animation, which would keep all that waits for a still UI (uiidle.h) from its turn. */
+typedef struct {
+	uint8_t w;
+	uint16_t ms;
+} mini_step_t;
+#define MINI_MID_W ((MINI_LIT_W + MINI_KEY_W) / 2)
+#define MINI_OUT(t) {MINI_LIT_W, t}
+#define MINI_IN(t) {MINI_MID_W, 30}, {MINI_KEY_W, t}, {MINI_MID_W, 30}
+static const mini_step_t mini_press[] = {MINI_OUT(1400), MINI_IN(150)};
+static const mini_step_t mini_double[] = {MINI_OUT(1400), MINI_IN(110), MINI_OUT(120), MINI_IN(110)};
+static const mini_step_t mini_hold[] = {MINI_OUT(1400), MINI_IN(1000)};
+static const struct {
+	const mini_step_t *step;
+	int n;
+} mini_steps[KB_GESTURES] = {[KB_PRESS] = {mini_press, sizeof mini_press / sizeof *mini_press},
+	[KB_DOUBLE] = {mini_double, sizeof mini_double / sizeof *mini_double},
+	[KB_HOLD] = {mini_hold, sizeof mini_hold / sizeof *mini_hold}};
+
+static struct {
+	lv_timer_t *timer; /* while a small R1 is in sight and the screen is lit */
+	int step;
+	bool dark;
+} play;
+
+static bool mini_width(int32_t w) {
+	mini_t *const minis[] = {&grp.mini, &thg.mini};
+	bool seen = false;
+	for (int i = 0; i < 2; i++) {
+		if (!lv_obj_is_visible(minis[i]->box)) continue;
+		lv_obj_set_width(minis[i]->key[pick.slot / KB_GESTURES], w);
+		seen = true;
+	}
+	return seen;
+}
+
+static void on_mini(lv_timer_t *t) {
+	int g = pick.slot % KB_GESTURES;
+	/* Out and still while a list scrolls or a page slides: their frames are theirs. */
+	bool busy = pick.slot >= KB_SLOT_REMOTE(1) || touch_still_ms() < MINI_WAIT_MS || lv_anim_count_running() > 0;
+	play.step = busy ? 0 : (play.step + 1) % mini_steps[g].n;
+	const mini_step_t *s1 = &mini_steps[g].step[play.step];
+	if (!mini_width(s1->w)) { /* the page was left: its next show starts it again */
+		lv_timer_delete(t);
+		play.timer = NULL;
+		return;
+	}
+	lv_timer_set_period(t, busy ? MINI_WAIT_MS : s1->ms);
+}
+
+static void mini_play(void) {
+	play.step = 0;
+	if (play.dark || pick.slot >= KB_SLOT_REMOTE(1)) return;
+	if (!play.timer) play.timer = lv_timer_create(on_mini, MINI_FIRST_MS, NULL);
+	if (!play.timer) return;
+	lv_timer_set_period(play.timer, MINI_FIRST_MS);
+	lv_timer_reset(play.timer);
+}
+
+void buttons_screen(bool on) {
+	play.dark = !on;
+	if (on) {
+		screen_id_t now = nav_current_id();
+		if (now == SCR_BUTTON_GROUP || now == SCR_BUTTON_THING) mini_play();
+		return;
+	}
+	if (!play.timer) return;
+	lv_timer_delete(play.timer);
+	play.timer = NULL;
+	mini_width(MINI_LIT_W);
 }
 
 static void on_unlight(lv_timer_t *t) {

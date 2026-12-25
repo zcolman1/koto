@@ -315,6 +315,33 @@ def check_drawn(rig):
     print("ok: the button being set is lit on the picker, and one pressed on the page while it is held and a moment after")
 
 
+def check_gesture_shown(rig):
+    """The small R1 over a list: its button goes in once, twice close together, or for long."""
+    def ins(slot, *before):
+        """How long it was in each time, and out between, in ms."""
+        d = Path(tempfile.mkdtemp(prefix="mini", dir=rig.base))
+        frames = [x for i in range(110) for x in (f"shot {d}/{i:03}.png", "wait 25")]
+        rig.play(["go buttons", "wait 400", *slot, "tap 200 257", "wait 700", "tapon Switches", "wait 600", *before, *frames])
+        runs = []
+        for p in sorted(d.glob("*.png")):
+            raw = zlib.decompress((b := p.read_bytes())[(at := b.index(b"IDAT")) + 4:at + 4 + int.from_bytes(b[at - 4:at], "big")])
+            r, _, blue = raw[74 * 1441 + 1 + 3 * 470:][:3]
+            out, t = blue > r + 40, p.stat().st_mtime_ns / 1e6
+            if not runs or runs[-1][0] != out:
+                runs.append([out, t, t])
+            runs[-1][2] = t
+        return [(out, b[1] - a[1]) for (out, *_), a, b in zip(runs, runs, runs[1:])][1:]  # (whole ones)
+
+    with ThreadPoolExecutor(3) as pool:
+        press, double, hold = pool.map(ins, ([], ["tapon Double press", "wait 200"], ["tapon Hold", "wait 200"]))
+    within = lambda runs: [ms for out, ms in runs if not out]
+    between = lambda runs: [ms for out, ms in runs if out]
+    assert within(press) and max(within(press)) < 500 and all(ms > 900 for ms in between(press)), press
+    assert within(double) and max(within(double)) < 450 and min(between(double)) < 450, double
+    assert max(within(hold), default=0) > 700, hold
+    print("ok: the small R1 shows a press, a double press or a hold")
+
+
 def check_default(rig):
     """The picker offers what the button does at first, by its name, and each action once."""
     keys = "buttons.volup.press=night\nbuttons.next.press=none\n"
@@ -605,7 +632,7 @@ def main():
         (Path(tmp) / "c").mkdir()
         rig, more = Rig(Path(tmp) / "a"), Rig(Path(tmp) / "b", more=True)
         files = Rig(Path(tmp) / "c", more=True, loose=True)  # its folders are renamed: a library of its own
-        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_power_double, check_volume_double, check_dark, check_page, check_drawn, check_default, check_bars,
+        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_power_double, check_volume_double, check_dark, check_page, check_drawn, check_gesture_shown, check_default, check_bars,
                   check_remote, check_open, check_shuffles, check_switches,
                   check_sleep, check_book, check_busy, check_mid_swipe)
         with ThreadPoolExecutor(6) as pool:  # each mostly waits: no load to speak of

@@ -1592,6 +1592,7 @@ void ui_screen(bool on) {
 	if (!on) recapview_close();
 	nowplaying_screen(on);
 	spinner_screen(on);
+	buttons_screen(on);
 	settings_screen(on);
 	setup_screen(on);
 	loading_screen(on);
