@@ -1514,6 +1514,10 @@ msgstr ""
 msgid "Decline"
 msgstr ""
 
+#. TR: at the end of a row: the action a button has until another is picked for it
+msgid "Default"
+msgstr ""
+
 msgid "Delete"
 msgstr ""
 
@@ -1581,10 +1585,6 @@ msgid "DoP"
 msgstr ""
 
 msgid "Done"
-msgstr ""
-
-#. TR: a double press, short, at the end of a page's title: "Volume down, Double"
-msgid "Double"
 msgstr ""
 
 msgid "Double press"
@@ -3238,9 +3238,6 @@ msgstr ""
 msgid "Reset listening stats?"
 msgstr ""
 
-msgid "Reset the buttons?"
-msgstr ""
-
 msgid "Reset to flat"
 msgstr ""
 
@@ -3254,6 +3251,13 @@ msgid "Restarting"
 msgstr ""
 
 msgid "Restarting Bluetooth DAC"
+msgstr ""
+
+msgid "Restore"
+msgstr ""
+
+#. TR: asks before every side button does again what it did at first
+msgid "Restore koto's defaults?"
 msgstr ""
 
 #. TR: A podcast show's button for the episode begun, the time left after it: "Resume · 23 min left".

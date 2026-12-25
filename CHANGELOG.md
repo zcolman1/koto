@@ -6,6 +6,11 @@
 - **Volume up**, **Volume down** and **Power** can have a double press too. A single press of
   Power is still always the screen. With a double press set, the screen turns off a moment
   later, in case a second press comes.
+- The buttons drawn on the page are blank now, as what each one does is yours to choose. Press
+  a real one and its drawing lights up. Pick an action and the one you are setting stays lit
+  beside the choices, or on a small R1 at the top of the longer lists.
+- The choices for a button show what it does by default, marked **Default**, so one button can
+  go back on its own. The arrow at the bottom right restores them all.
 
 ## 0.9.2 (beta)
 

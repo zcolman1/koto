@@ -48,6 +48,7 @@
 #include "src/device/rtc.h"
 #include "src/device/uevent.h"
 #include "src/device/volume.h"
+#include "src/ui/scr_buttons.h"
 #include "src/ui/ui.h"
 
 #define BATTERY_SCREEN_ON_MS 30000  /* the battery read with the screen on */
@@ -660,6 +661,7 @@ static void on_play(sb_play_t play, bool transport, void *ud) {
 
 void duties_key(const key_event_t *k) {
 	if (!d.started) return;
+	if (k->src != KEY_SRC_REMOTE) buttons_key(k->action, k->pressed);
 	if (k->action == KEY_ACT_POWER) {
 		d.power_down = k->pressed;
 		if (!k->pressed) keyrepeat_release(&d.rep, KEY_ACT_POWER);
