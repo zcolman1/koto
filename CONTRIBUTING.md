@@ -13,7 +13,7 @@ Bug reports, feedback, and pull requests are welcome.
 - **For larger changes or new features**: please open an issue first to discuss the idea before
   investing time in an implementation.
 - See [docs/DEVELOPING.md](docs/DEVELOPING.md) for how to build and run the test suite
-  (`make test`, `make check`, and `python -m pytest tools/packer`).
+  (`make test`, `make check`, and `python -m pytest tools/packer tools/tests`).
 - Keep changes focused and include tests where practical.
 
 ## License
