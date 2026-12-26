@@ -374,7 +374,7 @@ build/target/dsp_bench: build/target/tools/bench/dsp_bench.o build/target/src/en
 
 # The per-pass chain (ReplayGain, EQ, dither, pack) now against CHAIN_BENCH_BASE's, timed and checked sample
 # for sample (tools/bench/chain_bench.c; not part of make target): make build/target/chain_bench (or build/host/...)
-CHAIN_BENCH_BASE ?= 35eace6
+CHAIN_BENCH_BASE ?= cfb08a85
 CHAIN_BENCH_OBJS = src/engine/dsp.o src/engine/pcm.o $(SONIC_SRC:.c=.o) tools/bench/chain_bench.o bench/old_chain.o
 build/target/chain_bench: $(addprefix build/target/,$(CHAIN_BENCH_OBJS))
 	$(TARGET_CC) $(TARGET_LDFLAGS) -o $@ $^ -lm
@@ -549,4 +549,4 @@ prune-cargo:
 clean:
 	rm -rf build/host build/target build/test build/gen build/sonic32 build/cargo-host build/cargo-target
 
--include $(shell find build -name '*.d' 2>/dev/null)
+-include $(shell find build -type f -name '*.d' 2>/dev/null)
