@@ -15,9 +15,11 @@ install and recovery.
 
 ## Library
 
-- **Files with no extension may be missing.** koto finds music by its file extension (`.flac`,
-  `.mp3`, …). It tries to recognise a file without one by its contents, but this doesn't always
-  work. Workaround: give the file its proper extension, then Settings > Library > Rescan library.
+- **A few files with no extension are still missed.** koto recognises a file without an extension
+  by its contents, in every format it plays. It leaves out an MP3 that starts partway through a
+  frame (a cut or recorded stream) with no ID3 tag in front, because it can't be told safely from
+  other data. Workaround: give the file its proper extension, then Settings > Library > Rescan
+  library.
 - **Editing a UTF-16 playlist saves it as UTF-8.** koto reads and edits `.m3u` playlists saved as
   UTF-16 (some Windows tools do this), and the first edit turns the file into UTF-8. One that is
   damaged, or has no byte order mark at its start, isn't changed, so nothing in it is lost; save it

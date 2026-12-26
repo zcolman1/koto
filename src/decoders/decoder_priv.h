@@ -54,6 +54,10 @@ void dec_dsd_set_output(void *impl, dsd_out_t mode, audio_format_t *fmt);
  * output rate; moves the file position). Returns how many there are. */
 size_t tags_id3_chapters(FILE *f, uint32_t rate, uint64_t *start_frames, char (*titles)[128], size_t cap);
 
+/* Where a native FLAC stream ("fLaC") starts: at 0, or after ID3v2 tags;
+ * UINT64_MAX when it does not (FLAC in Ogg, or not FLAC). f is left at 0. */
+uint64_t tags_flac_start(FILE *f);
+
 void decoder_set_err(char *err, size_t errlen, const char *msg);
 
 /* dec_flac.c's dr_flac allocation callbacks (a const drflac_allocation_callbacks *), for the tag reader's opens too:
