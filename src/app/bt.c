@@ -1118,10 +1118,6 @@ void bt_receiver(bool on) {
 	changed();
 }
 
-bool bt_receiver_on(void) {
-	return bt.receiver;
-}
-
 void bt_receiver_restart(void) {
 	if (!bt.receiver || !bt.up) return;
 	printf("bt: receiver restarted for its codecs\n");

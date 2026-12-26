@@ -64,7 +64,6 @@ void bt_now_playing(const ui_np_t *np);
  * (bt.on and its pref untouched), then btstack_receiver(true); off — btstack_receiver(false), the stack off if
  * bt.on is 0, else 5c's reconnect rules as after a Bluetooth on. The receiver's events go to btdac_event. */
 void bt_receiver(bool on);
-bool bt_receiver_on(void);
 /* The receiver up again with the codecs btdac.ldac says (btstack_receiver_ldac): off, then on, while the mode stays
  * wanted (nothing reconnects in between). A connected sender is let go. Nothing while the receiver is not wanted, or
  * the stack is still coming up (its POWERED sends the receiver with the pref as it is then). */
