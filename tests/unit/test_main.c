@@ -105,6 +105,7 @@ void run_lstext_tests(void);
 void run_helperjson_tests(void);
 void run_nptext_tests(void);
 void run_nightset_tests(void);
+void run_wavhdr_tests(void);
 void run_backdrop_tests(void);
 void run_flowdraw_tests(void);
 void run_focus_tests(void);
@@ -221,6 +222,7 @@ static const struct {
 	{"helperjson", run_helperjson_tests},
 	{"nptext", run_nptext_tests},
 	{"nightset", run_nightset_tests},
+	{"wavhdr", run_wavhdr_tests},
 	{"night", run_night_tests},
 	{"flowdraw", run_flowdraw_tests},
 	{"focus", run_focus_tests},
