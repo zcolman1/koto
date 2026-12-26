@@ -6,7 +6,7 @@
 #                                        output to /data/koto/koto.log, and
 #                                        not waited for: it survives the cable leaving
 #                                        (a suspend test); read the log over ADB after
-#   tools/deploy.sh --restore            reboot back into the stock firmware
+#   tools/deploy.sh --restore            reboot the R1: the player its image has starts again
 #
 # The stock start script (/usr/bin/hiby_player.sh) runs `sleep 1; reboot` as
 # soon as hiby_player exits, so the script itself is killed first, and only
@@ -42,6 +42,12 @@ if [ "$1" = "--detach" ]; then
 	detach=true
 	shift
 	[ $# -ge 1 ] || usage
+fi
+
+# Looked for before anything on the R1 is stopped: a wrong path would leave it with no player running.
+if [ "$1" != "--restore" ] && [ ! -f "$1" ]; then
+	echo "deploy: no such file: $1" >&2
+	exit 2
 fi
 
 say "waiting for the device"
