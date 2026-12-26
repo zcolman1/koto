@@ -28,7 +28,7 @@ install and recovery.
   to a file's path on the card. After you rename or move files on a computer, the next scan carries
   them over when it can tell which file is which: the same size, length and tags, and no other copy.
   Files that were also edited or retagged, have no artist or album tag, or have a copy on the card
-  start again with none. So do they if koto is stopped during that scan.
+  start again with none. So do they if that scan is stopped or can't read part of the card.
 
 ## Updates and the stock player
 
