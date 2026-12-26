@@ -313,7 +313,11 @@ impl Tidal {
             let v: Value = serde_json::from_slice(&body).unwrap_or_default();
             let sub = v["subStatus"].as_u64().unwrap_or(0);
             if status == StatusCode::UNAUTHORIZED && !about_asset(sub) && !again {
-                *self.token.lock().await = None;
+                // Unless another request refused with it has replaced it already.
+                let mut token = self.token.lock().await;
+                if token.as_ref().is_some_and(|t| t.access == g.access) {
+                    *token = None;
+                }
                 continue;
             }
             if method != hyper::Method::GET && (sub == 11004 || v["error"] == "insufficient_scope") {

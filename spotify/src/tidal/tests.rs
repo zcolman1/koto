@@ -228,6 +228,32 @@ async fn an_old_token_is_replaced_once() {
     assert_eq!(tokens.load(Ordering::Relaxed), 2);
 }
 
+// The pages asked for together all find the old token refused: one of them fetches the new one.
+#[tokio::test]
+async fn pages_refused_together_fetch_one_token() {
+    let (tokens, refused) = (Arc::new(AtomicUsize::new(0)), Arc::new(tokio::sync::Barrier::new(4)));
+    let n = tokens.clone();
+    let base = serve(move |r| {
+        let (n, refused) = (n.clone(), refused.clone());
+        async move {
+            if r.uri().path() == "/token" {
+                let k = n.fetch_add(1, Ordering::Relaxed);
+                return answer(200, json!({"access_token": format!("a{k}"), "expires_in": 3600}));
+            }
+            let at = offset(&r);
+            if at > 0 && r.headers()["authorization"] == "Bearer a0" {
+                refused.wait().await;
+                return answer(401, json!({"subStatus": 11003}));
+            }
+            answer(200, json!({"totalNumberOfItems": 500, "items": (at..at + 100).map(song).collect::<Vec<_>>()}))
+        }
+    })
+    .await;
+    let (t, s, _) = signed_in("together", &base);
+    assert_eq!(library::list(&t, &s, "likes").await.unwrap().len(), 500);
+    assert_eq!(tokens.load(Ordering::Relaxed), 2);
+}
+
 fn playback(manifest: Value, kind: &str) -> Value {
     json!({"assetPresentation": "FULL", "audioQuality": "LOSSLESS", "manifestMimeType": kind, "trackReplayGain": -7.5,
         "trackPeakAmplitude": 0.9, "manifest": STANDARD.encode(manifest.to_string())})
