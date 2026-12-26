@@ -964,6 +964,7 @@ static struct {
 	pthread_t thread;
 	upt_watch_t watch;
 	atomic_bool done;
+	atomic_bool hashed; /* past upt_signed, the first half of the percentage */
 	upt_result_t result;
 	char path[1300];
 	char sha256[65]; /* system_install's; "": any image */
@@ -978,6 +979,8 @@ static void *check_run(void *arg) {
 	(void)arg;
 	/* The card may have been in a computer since the download: the image is again the signed one, or not looked into. */
 	chk.result = chk.sha256[0] ? upt_signed(chk.path, chk.sha256, &chk.watch, chk.detail, sizeof chk.detail) : UPT_OK;
+	atomic_store(&chk.watch.permille, 0);
+	atomic_store(&chk.hashed, true);
 	if (chk.result == UPT_OK)
 		chk.result = upt_check(chk.path, "R1", &chk.watch, chk.detail, sizeof chk.detail, chk.device, sizeof chk.device);
 	atomic_store(&chk.done, true);
@@ -1006,7 +1009,8 @@ static void check_tick(lv_timer_t *t) {
 	(void)t;
 	if (!atomic_load(&chk.done)) {
 		int pct = (int)(atomic_load(&chk.watch.permille) / 10);
-		if (pct != chk.shown) check_progress(pct);
+		if (chk.sha256[0]) pct = pct / 2 + (atomic_load(&chk.hashed) ? 50 : 0); /* two readings of the file */
+		if (pct > chk.shown) check_progress(pct);
 		return;
 	}
 	pthread_join(chk.thread, NULL);
@@ -1079,6 +1083,7 @@ static void check_start(bool (*place)(void), void (*refused)(void)) {
 	atomic_store(&chk.watch.permille, 0);
 	atomic_store(&chk.watch.cancel, false);
 	atomic_store(&chk.done, false);
+	atomic_store(&chk.hashed, false);
 	chk.detail[0] = chk.device[0] = '\0';
 	if (pthread_create(&chk.thread, NULL, check_run, NULL) != 0) {
 		ui_toast(place ? tr("Cannot check the update") : tr("Cannot check r1.upt"));

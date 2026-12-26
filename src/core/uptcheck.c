@@ -738,6 +738,9 @@ upt_result_t upt_signed(const char *path, const char *sha256, upt_watch_t *w, ch
 	if (fd < 0) return fail(&c, UPT_UNREADABLE, "cannot open %s: %s", path, strerror(errno));
 	uint8_t *buf = malloc(PIECE);
 	upt_result_t r = buf ? UPT_OK : fail(&c, UPT_UNREADABLE, "out of memory");
+	struct stat st;
+	uint64_t size = fstat(fd, &st) == 0 && st.st_size > 0 ? (uint64_t)st.st_size : 1, done = 0;
+	if (w) atomic_store(&w->permille, 0);
 	sha256_t m;
 	sha256_init(&m);
 	while (r == UPT_OK) {
@@ -750,6 +753,8 @@ upt_result_t upt_signed(const char *path, const char *sha256, upt_watch_t *w, ch
 		if (n < 0) r = fail(&c, UPT_UNREADABLE, "cannot read %s: %s", path, strerror(errno));
 		if (n <= 0) break;
 		sha256_update(&m, buf, (size_t)n);
+		done += (uint64_t)n;
+		if (w) atomic_store(&w->permille, (unsigned)(done < size ? done * 1000 / size : 1000));
 	}
 	free(buf);
 	close(fd);
