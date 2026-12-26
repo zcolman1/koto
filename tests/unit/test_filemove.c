@@ -1193,6 +1193,36 @@ static void test_filemove_follow_path_taken_in_files(void) {
 	}
 }
 
+/* A folder that Files gives a name moves still wait for: only the paths it has files at are taken, in any case. */
+static void test_filemove_follow_folder_taken(void) {
+	if (geteuid() == 0) return;
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Old");
+	make_dir(&e, "New");
+	make_dir(&e, "Moved");
+	make_dir(&e, "Playlists");
+	copy_from(&e, ALBUM(1), "Old/A.flac");
+	copy_from(&e, ALBUM(2), "Old/X.flac");
+	copy_from(&e, ALBUM(3), "New/x.flac");
+	write_text(&e, LIST, "../Old/A.flac\n../Old/X.flac\n");
+	if (env_open(&e)) {
+		char dir[256], old[256];
+		path_in(&e, "Playlists", dir, sizeof dir);
+		path_in(&e, "Old", old, sizeof old);
+		move_outside(&e, "Old/A.flac", "Moved/A.flac");
+		move_outside(&e, "Old/X.flac", "Moved/X.flac");
+		CHECK(rmdir(old) == 0 && scan(e.lib) && chmod(dir, 0555) == 0);
+		follow(&e);
+		CHECK(!nothing_waits(&e) && rename_in_files(&e, "New", "Old") == FM_OK);
+		CHECK(chmod(dir, 0755) == 0);
+		follow(&e);
+		/* (Old/X.flac is Old/x.flac on the card, though not on the computer the tests run on) */
+		CHECK(nothing_waits(&e) && reads(&e, LIST, "../Moved/A.flac\n../Old/X.flac\n"));
+	}
+	env_free(&e);
+}
+
 /* An album that moves to where a deleted one was: finished periods' pages keep the two apart. */
 static void test_filemove_follow_recap_pages(void) {
 	env_t e;
@@ -1614,6 +1644,7 @@ void run_filemove_tests(void) {
 	RUN(test_filemove_follow_mark_kept);
 	RUN(test_filemove_follow_mark_cleared);
 	RUN(test_filemove_follow_path_taken_in_files);
+	RUN(test_filemove_follow_folder_taken);
 	RUN(test_filemove_follow_book_unknown);
 	RUN(test_filemove_follow_path_taken);
 	RUN(test_filemove_follow_recap_pages);

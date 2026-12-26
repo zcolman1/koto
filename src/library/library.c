@@ -5378,9 +5378,11 @@ static bool move_followed(library_writer_t *w, const move_t *m) {
 		 * move any more, so it is made to name nothing. The row stays: user.db may know its batch as the last. */
 		"UPDATE moves SET old = '/' || old, new = '/' || new WHERE kind = 0 AND EXISTS (SELECT 1 FROM moves o"
 		" WHERE o.batch = moves.batch AND o.kind = 0 AND o.old = moves.new)",
-		/* Another file is at an old path now: as follow_taken. (The batch's number is made once for all rows.) */
+		/* Another file is at an old path now: as follow_taken. (tracks has the new paths already. The
+		 * batch's number is made once for all rows.) */
 		"INSERT INTO moves(batch, kind, old, new) SELECT DISTINCT (SELECT (random() & 9223372036854775807) | 1), 2, old, old"
-		" FROM moves WHERE kind = 0 AND (old = ?4 OR (old >= ?7 AND old < ?8))"
+		" FROM moves WHERE kind = 0 AND lower(old) <> lower(new) AND (lower(old) = lower(?4)"
+		" OR lower(old) IN (SELECT lower(path) FROM tracks WHERE path >= ?7 AND path < ?8))"
 		" AND NOT EXISTS (SELECT 1 FROM moves x WHERE x.kind = 2 AND x.old = moves.old AND x.id > moves.id)",
 	};
 	int there = follows(w);
