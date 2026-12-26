@@ -675,6 +675,38 @@ static void test_alsa_splice_never_dop(void) {
 	lookup_failure = 0;
 }
 
+/* The silence behind an odd number of DoP frames goes on from their markers:
+ * one repeated would take the DAC out of DoP with the amp still on. */
+static void test_alsa_dop_silence_keeps_the_markers(void) {
+	lookup_failure = 5;
+	ctl_fake = true;
+	sim_start(24, 88200, 7350);
+	out_format_t f = {.rate = 176400, .channels = 2, .container_bits = 24, .dop = true};
+	output_t *o = output_alsa_create_regs("null", "/dev/null");
+	out_open_t opened = o ? o->ops->open(o, &f) : OUT_EDEVICE;
+	CHECK(opened == OUT_OK);
+	if (opened == OUT_OK) {
+		enum { ODD = 1001 };
+		static int32_t words[ODD * 2];
+		for (int i = 0; i < ODD * 2; i++) words[i] = (int32_t)((i / 2 & 1 ? 0xFAu : 0x05u) << 24 | 0x696900u);
+		CHECK(o->ops->write(o, words, ODD) == ODD);
+		long music_end = (long)sim.appl;
+		sim_play(15000);
+		o->ops->drop(o);
+		/* The buffer has not wrapped: what was written is there from its start. */
+		const int32_t *q = (const int32_t *)(const void *)sim.data;
+		long n = 0, repeats = 0;
+		for (; n < sim.buffer && q[2 * n]; n++)
+			if (n && ((q[2 * n] ^ q[2 * n - 2]) & 0xFF0000) != 0xFF0000) repeats++;
+		CHECK(n > music_end);
+		CHECK(repeats == 0);
+	}
+	if (o) o->ops->destroy(o);
+	sim_stop();
+	ctl_fake = false;
+	lookup_failure = 0;
+}
+
 /* A gap that ends otherwise: a drain or a close has only silence to lose and
  * goes down with the amp first; the stream stopped under it all the same, and the
  * next write starts again from the amp's wake. */
@@ -866,6 +898,7 @@ void run_output_alsa_tests(void) {
 	RUN(test_alsa_splice_burst);
 	RUN(test_alsa_splice_refused);
 	RUN(test_alsa_splice_never_dop);
+	RUN(test_alsa_dop_silence_keeps_the_markers);
 	RUN(test_alsa_splice_gap_ends);
 	RUN(test_engine_over_alsa_splices);
 }

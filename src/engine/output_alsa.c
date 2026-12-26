@@ -89,7 +89,7 @@ typedef struct {
 	int codec_fd;          /* the register file; -1: not this device, or no such file */
 	bool amp_off;          /* muted and powered down: the next write wakes it */
 	uint64_t music_queued; /* frames written since the wake: delay excludes the silence before them */
-	uint64_t idle_frames;  /* of silence this stream: DoP's markers alternate */
+	uint64_t idle_frames;  /* of silence this stream: with music_queued, DoP's next marker */
 	snd_pcm_uframes_t buffer_frames, period_frames;
 
 	bool no_splice;            /* R1_NO_SPLICE=1 */
@@ -158,7 +158,8 @@ static void ring_back(alsa_out_t *a, long n) {
 }
 
 /* Up to frames of silence, as far as the buffer takes them without blocking.
- * DoP's stays DoP: its idle pattern, with the markers alternating. */
+ * DoP's stays DoP: its idle pattern, with the markers alternating on from the
+ * music's (which may end on an odd frame). */
 static void write_idle(alsa_out_t *a, long frames) {
 	snd_pcm_sframes_t room = snd_pcm_state(a->pcm) == SND_PCM_STATE_RUNNING ? snd_pcm_avail_update(a->pcm)
 																			 : (snd_pcm_sframes_t)a->buffer_frames;
@@ -170,7 +171,7 @@ static void write_idle(alsa_out_t *a, long frames) {
 		if (a->fmt.dop) {
 			int32_t *w = p;
 			for (long i = 0; i < k; i++) {
-				int32_t m = (a->idle_frames + (uint64_t)i) & 1 ? 0xFA : 0x05;
+				int32_t m = (a->idle_frames + a->music_queued + (uint64_t)i) & 1 ? 0xFA : 0x05;
 				for (int c = 0; c < a->fmt.channels; c++) *w++ = (m << 16) | 0x6969;
 			}
 		} else {
