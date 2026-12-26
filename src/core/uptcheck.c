@@ -503,7 +503,8 @@ static bool sq_lookup(sq_t *s, const sq_inode_t *d, const char *name, uint64_t *
 			char nm[257];
 			if (left < 8 || !sq_meta_read(s, &pos, &off, e, 8)) return false;
 			size_t nl = (size_t)le16(e + 6) + 1;
-			if (left < 8 + nl || !sq_meta_read(s, &pos, &off, nm, nl)) return false;
+			/* A name is at most 256 bytes, whatever its 16-bit length says. */
+			if (nl > sizeof nm || left < 8 + nl || !sq_meta_read(s, &pos, &off, nm, nl)) return false;
 			left -= 8 + nl;
 			if (nl == want && memcmp(nm, name, nl) == 0) {
 				*ref = (uint64_t)start << 16 | le16(e);

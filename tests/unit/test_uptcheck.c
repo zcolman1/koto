@@ -217,6 +217,14 @@ static void test_compatibility(void) {
 	CHECK(check("custom.upt", d, sizeof d, seen, sizeof seen) == UPT_FOREIGN);
 }
 
+/* A directory entry in the rootfs whose name is longer than any name may be. */
+static void test_long_name(void) {
+	char d[200], seen[32];
+	CHECK(make("long.upt", "--long-name"));
+	CHECK(check("long.upt", d, sizeof d, seen, sizeof seen) == UPT_FOREIGN);
+	CHECK(seen[0] == '\0');
+}
+
 static void test_not_an_r1_image(void) {
 	/* a part this check does not know (a boot loader) */
 	CHECK(check_simple("extra.upt") == UPT_NOT_FIRMWARE);
@@ -269,6 +277,7 @@ void run_uptcheck_tests(void) {
 		RUN(test_flipped_byte);
 		RUN(test_other_player);
 		RUN(test_compatibility);
+		RUN(test_long_name);
 		RUN(test_not_an_r1_image);
 		RUN(test_cancel);
 	}
