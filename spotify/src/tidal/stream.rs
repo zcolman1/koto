@@ -162,7 +162,12 @@ impl Remote {
             // whose place is wrong.
             let body = match at.body.take().filter(|b| b.pos == off) {
                 Some(b) => Ok(b),
-                None => self.tidal.body(&at.url, off).await.map(|(b, _)| b),
+                // Another size is another file (a renewed address can give another quality): its bytes do not go on from
+                // the ones read, so the stream is lost, and koto opens the track again at its place.
+                None => match self.tidal.body(&at.url, off).await {
+                    Ok((_, size)) if size != self.size => Err(Error::Network(format!("{size} bytes, not {}", self.size))),
+                    r => r.map(|(b, _)| b),
+                },
             };
             let read = match body {
                 Ok(mut b) => self.tidal.take(&mut b, len).await.map(|v| (b, v)),
