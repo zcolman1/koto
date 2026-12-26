@@ -308,11 +308,13 @@ static bool mp3_wants_table(const mp3_t *m, uint64_t frame) {
  * dr_mp3 marks a file with a LAME Info header CBR and one with a Xing header
  * VBR, but many podcast hosts write neither. So a file without a Xing header
  * is taken as CBR when frames with the first frame's bitrate sit on that grid
- * at a quarter, half and three quarters of the way in. A landing that then
+ * at CBR_PROBES places. A landing that then
  * finds no frame where the grid puts one (bitrate changes later on) gives up
  * on CBR and builds the table after all. */
 
-#define CBR_SLACK 4 /* bytes either side of the grid a frame may start */
+#define CBR_SLACK 1 /* bytes either side of the grid a frame may start: a loud passage in a VBR file can shift all that
+					   * follows by almost a whole number of frames */
+#define CBR_PROBES 15 /* places looked at, evenly spread */
 #define CBR_CHAIN 4 /* frames in a row that make the first frame */
 #define CBR_SCAN_BYTES 16384 /* searched for the first frame */
 #define CBR_MAX_FRAME 1730 /* bytes in the largest MPEG audio frame (layer II, 384k at 32 kHz) */
@@ -365,6 +367,20 @@ static int mp3_cbr_find(mp3_t *m, uint64_t j, uint64_t *off) {
 		return 0;
 	*off = from + best;
 	return 1;
+}
+
+/* Where an APE tag at the end of the file (size bytes), or right before an ID3v1 tag there, starts; without one, size. */
+static uint64_t mp3_ape_start(mp3_t *m, uint64_t size) {
+	uint8_t b[32];
+	uint64_t end = size;
+	if (end >= 128 && mp3_read_at(m, end - 128, b, 3) == 3 && memcmp(b, "TAG", 3) == 0)
+		end -= 128;
+	if (end < 32 || mp3_read_at(m, end - 32, b, 32) != 32 || memcmp(b, "APETAGEX", 8) != 0)
+		return size;
+	/* the items and the footer; a header, when there is one, is not counted */
+	uint64_t tag = (uint64_t)b[12] | (uint64_t)b[13] << 8 | (uint64_t)b[14] << 16 | (uint64_t)b[15] << 24;
+	tag += b[23] & 0x80 ? 32 : 0;
+	return tag >= 32 && tag < end ? end - tag : size;
 }
 
 /* Whether the file is CBR (see above), setting the grid: 1 yes, 0 no, -1 the
@@ -422,16 +438,20 @@ static int mp3_cbr_detect(mp3_t *m) {
 		end = ftello(m->file);
 	if (end < 0)
 		return 0;
-	/* dr_mp3 found any ID3v1 or APE tag at the end, and stops before it. */
-	m->cbr_end = (uint64_t)end < mp3->streamLength ? (uint64_t)end : mp3->streamLength;
+	/* dr_mp3 found any ID3v1 tag at the end, and stops before it; of an APE tag it knows only the footer's place, as it
+	 * reads the size from the wrong bytes. */
+	uint64_t audio = mp3_ape_start(m, (uint64_t)end);
+	if (audio < mp3->streamLength && mp3->streamCursor <= audio)
+		mp3->streamLength = audio; /* and it stops there, or the tag costs it the last frame */
+	m->cbr_end = audio < mp3->streamLength ? audio : mp3->streamLength;
 	if (m->cbr_end <= m->cbr_start)
 		return 0;
 	uint64_t frames = (m->cbr_end - m->cbr_start) * m->cbr_den / m->cbr_num;
 	if (frames < 16)
 		return 0;
-	for (int q = 1; q <= 3; q++) {
+	for (int q = 1; q <= CBR_PROBES; q++) {
 		uint64_t off;
-		int r = mp3_cbr_find(m, frames * (uint64_t)q / 4, &off);
+		int r = mp3_cbr_find(m, frames * (uint64_t)q / (CBR_PROBES + 1), &off);
 		if (r <= 0)
 			return r;
 	}

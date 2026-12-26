@@ -1293,6 +1293,7 @@ static bool mpeg_find(FILE *f, uint64_t start, uint64_t end, uint64_t *at, mpeg_
 
 /* Places looked at in a file without a frame count, and the bytes read at each (two of the largest frames fit). */
 #define MPEG_SAMPLES 16
+#define MPEG_FIRST 4 /* looked at first: with one bitrate at all of these, the rest are not */
 #define MPEG_SAMPLE_BYTES 4096
 
 /* The length of the audio in [start, end), of frames like fr, by the bitrate
@@ -1303,7 +1304,14 @@ static uint64_t mpeg_sampled_ms(FILE *f, uint64_t start, uint64_t end, const mpe
 	uint8_t buf[MPEG_SAMPLE_BYTES];
 	double per_kbps = 0; /* the sum of 1 / kbps */
 	int places = 0;
-	for (int k = 0; k < MPEG_SAMPLES; k++) {
+	uint32_t kbps0 = 0, n0 = 0;
+	bool varies = false;
+	for (int i = 0; i < MPEG_SAMPLES + MPEG_FIRST; i++) {
+		int step = MPEG_SAMPLES / MPEG_FIRST, k = i < MPEG_FIRST ? i * step : i - MPEG_FIRST;
+		if (i >= MPEG_FIRST && places == MPEG_FIRST && !varies)
+			break;
+		if (i >= MPEG_FIRST && k % step == 0)
+			continue; /* seen */
 		uint64_t o = start + (end - start) * (uint64_t)k / MPEG_SAMPLES;
 		size_t got = read_at(f, o, buf, end - o < sizeof buf ? (size_t)(end - o) : sizeof buf);
 		uint32_t kbps = 0, n = 0;
@@ -1319,6 +1327,11 @@ static uint64_t mpeg_sampled_ms(FILE *f, uint64_t start, uint64_t end, const mpe
 			}
 		}
 		if (n >= 2) {
+			if (!n0) {
+				kbps0 = kbps;
+				n0 = n;
+			}
+			varies = varies || (uint64_t)kbps * n0 != (uint64_t)kbps0 * n;
 			per_kbps += (double)n / kbps;
 			places++;
 		}
