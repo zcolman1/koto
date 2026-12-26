@@ -19,6 +19,7 @@
 #include "third_party/miniz/miniz.h"
 
 #include "src/core/md5.h"
+#include "src/core/sha256.h"
 #include "src/core/unlzo.h"
 
 #define SECTOR 2048
@@ -729,4 +730,31 @@ out:
 	if (device_seen && seen_cap) snprintf(device_seen, seen_cap, "%s", seen);
 	if (r == UPT_OK && w) atomic_store(&w->permille, 1000);
 	return r;
+}
+
+upt_result_t upt_signed(const char *path, const char *sha256, upt_watch_t *w, char *detail, size_t detail_cap) {
+	ctx_t c = {.detail = detail, .cap = detail_cap};
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return fail(&c, UPT_UNREADABLE, "cannot open %s: %s", path, strerror(errno));
+	uint8_t *buf = malloc(PIECE);
+	upt_result_t r = buf ? UPT_OK : fail(&c, UPT_UNREADABLE, "out of memory");
+	sha256_t m;
+	sha256_init(&m);
+	while (r == UPT_OK) {
+		if (w && atomic_load(&w->cancel)) {
+			r = UPT_CANCELLED;
+			break;
+		}
+		ssize_t n = read(fd, buf, PIECE);
+		if (n < 0 && errno == EINTR) continue;
+		if (n < 0) r = fail(&c, UPT_UNREADABLE, "cannot read %s: %s", path, strerror(errno));
+		if (n <= 0) break;
+		sha256_update(&m, buf, (size_t)n);
+	}
+	free(buf);
+	close(fd);
+	if (r != UPT_OK) return r;
+	char hex[65];
+	sha256_final_hex(&m, hex);
+	return strcmp(hex, sha256) == 0 ? UPT_OK : fail(&c, UPT_DAMAGED, "its sha256 is %s, the signed one %s", hex, sha256);
 }

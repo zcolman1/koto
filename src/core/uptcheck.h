@@ -39,4 +39,8 @@ typedef struct {
 upt_result_t upt_check(const char *path, const char *device, upt_watch_t *w, char *detail, size_t detail_cap,
 	char *device_seen, size_t seen_cap);
 
+/* Whether the file at path is the one with this SHA-256 (64 lowercase hex digits), every byte of it: UPT_OK, else
+ * UPT_DAMAGED (another file), UPT_UNREADABLE or UPT_CANCELLED, and detail. w's progress is left alone. */
+upt_result_t upt_signed(const char *path, const char *sha256, upt_watch_t *w, char *detail, size_t detail_cap);
+
 #endif

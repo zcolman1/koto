@@ -347,7 +347,8 @@ static bool place(void) {
 	return false;
 }
 
-/* system_install refused the image: signed, whole, and still not for this R1. Another download would be the same. */
+/* system_install refused the image: not the signed one any more (changed on the card), or signed and still not for this
+ * R1. It goes: only a download makes another. */
 static void refused(void) {
 	char path[PATH_CAP];
 	image_path(path, up.latest.version, "");
@@ -360,5 +361,5 @@ void update_install(void) {
 	if (!up.root[0] || !up.ready) return;
 	char path[PATH_CAP];
 	image_path(path, up.latest.version, "");
-	system_install(path, place, refused);
+	system_install(path, up.latest.sha256, place, refused);
 }

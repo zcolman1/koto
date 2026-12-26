@@ -966,6 +966,7 @@ static struct {
 	atomic_bool done;
 	upt_result_t result;
 	char path[1300];
+	char sha256[65]; /* system_install's; "": any image */
 	char detail[200], device[32];
 	lv_timer_t *timer;
 	int shown; /* the percentage toasted */
@@ -975,7 +976,10 @@ static struct {
 
 static void *check_run(void *arg) {
 	(void)arg;
-	chk.result = upt_check(chk.path, "R1", &chk.watch, chk.detail, sizeof chk.detail, chk.device, sizeof chk.device);
+	/* The card may have been in a computer since the download: the image is again the signed one, or not looked into. */
+	chk.result = chk.sha256[0] ? upt_signed(chk.path, chk.sha256, &chk.watch, chk.detail, sizeof chk.detail) : UPT_OK;
+	if (chk.result == UPT_OK)
+		chk.result = upt_check(chk.path, "R1", &chk.watch, chk.detail, sizeof chk.detail, chk.device, sizeof chk.device);
 	atomic_store(&chk.done, true);
 	return NULL;
 }
@@ -1093,12 +1097,14 @@ void system_update_from_sd(void) {
 		ui_toast(tr("No r1.upt on the card"));
 		return;
 	}
+	chk.sha256[0] = '\0';
 	check_start(NULL, NULL);
 }
 
-void system_install(const char *path, bool (*place)(void), void (*refused)(void)) {
+void system_install(const char *path, const char *sha256, bool (*place)(void), void (*refused)(void)) {
 	if (!check_may_start()) return;
 	snprintf(chk.path, sizeof chk.path, "%s", path);
+	snprintf(chk.sha256, sizeof chk.sha256, "%s", sha256);
 	check_start(place, refused);
 }
 
