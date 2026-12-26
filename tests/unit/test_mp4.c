@@ -875,6 +875,59 @@ static void patch_file(const char *path, long at, const void *p, size_t n) {
 		fclose(f);
 }
 
+/* The chapter track is looked for among as many of a chap box's ids as a file
+ * may have tracks, not all of them: each could name a track whose large tables
+ * are read again. n_bad ids of no track are put ahead of the real one, the
+ * boxes around grown to hold them (the moov is the file's end, so no chunk
+ * moves). The chapters found. */
+static size_t chapters_after_ids(uint32_t n_bad) {
+	static uint8_t b[256 << 10];
+	char path[] = "/tmp/r1chapXXXXXX.m4b";
+	FILE *f = fopen("build/fixtures/aac_22k_qtchap.m4b", "rb");
+	size_t n = f ? fread(b, 1, sizeof b - 4 * n_bad, f) : 0, chap = 0;
+	if (f)
+		fclose(f);
+	for (size_t k = 0; k + 12 <= n && !chap; k++)
+		if (memcmp(b + k, "\0\0\0\x0c" "chap", 8) == 0)
+			chap = k;
+	CHECK(chap);
+	int fd = chap ? mkstemps(path, 4) : -1;
+	CHECK(fd >= 0);
+	if (fd < 0)
+		return 0;
+	for (size_t at = 0; at <= chap;) { /* down to the chap: moov, trak, tref */
+		uint32_t size = (uint32_t)b[at] << 24 | (uint32_t)b[at + 1] << 16 | (uint32_t)b[at + 2] << 8 | b[at + 3];
+		if (size < 8)
+			break;
+		if (chap < at + size) {
+			put_be32(b + at, size + 4 * n_bad);
+			at += 8;
+		} else {
+			at += size;
+		}
+	}
+	memmove(b + chap + 8 + 4 * n_bad, b + chap + 8, n - chap - 8);
+	memset(b + chap + 8, 0x7f, 4 * n_bad);
+	n += 4 * n_bad;
+	CHECK(write(fd, b, n) == (ssize_t)n);
+	close(fd);
+	f = fopen(path, "rb");
+	mp4_t *m = f ? mp4_open(f, NULL, 0) : NULL;
+	CHECK(m != NULL);
+	const mp4_chapter_t *ch;
+	size_t found = m ? mp4_chapters(m, &ch) : 0;
+	mp4_close(m);
+	if (f)
+		fclose(f);
+	unlink(path);
+	return found;
+}
+
+static void test_mp4_chap_ids_bounded(void) {
+	CHECK(chapters_after_ids(3) == 3);
+	CHECK(chapters_after_ids(40) == 0);
+}
+
 /* A long track (its sizes not read at open) with a size over 65535 in its
  * table: it opens, that sample cannot be read, those ahead of it in its chunk
  * and those of the other chunks can. One whose chunks hold too many samples to
@@ -974,6 +1027,7 @@ void run_mp4_tests(void) {
 	RUN(test_mp4_no_trim_info);
 	RUN(test_mp4_chapters_chpl);
 	RUN(test_mp4_chapters_qt_track);
+	RUN(test_mp4_chap_ids_bounded);
 	RUN(test_mp4_sample_at_time);
 	RUN(test_mp4_scattered_chunks);
 	RUN(test_mp4_truncated);
