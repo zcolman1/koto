@@ -22,9 +22,6 @@
 #include "src/ui/things.h"
 #include "src/ui/ui.h"
 
-#define FORWARD_MS 30000 /* a book's rings on Now Playing */
-#define BACK_MS 15000
-
 /* Something of the R1's own is there to act on: not another device's sound (a DAC mode), nor the recap's. */
 static bool local(void) {
 	if (usbdac_on() || btdac_on()) {
@@ -250,10 +247,10 @@ void keyact_run(kb_action_t a, int slot) {
 		duties_power_sheet();
 		break;
 	case KB_FORWARD:
-		if (local()) player_skip_by(FORWARD_MS);
+		if (local()) player_skip_step(true);
 		break;
 	case KB_BACK:
-		if (local()) player_skip_by(-BACK_MS);
+		if (local()) player_skip_step(false);
 		break;
 	case KB_SHUFFLE:
 		if (local()) shuffle(u);

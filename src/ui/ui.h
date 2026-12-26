@@ -394,7 +394,7 @@ typedef struct {
 	void (*positions)(bool fast);         /* 500 ms while Now Playing is open, else 5000 ms */
 
 	/* A book queue (nothing for music). The moves work playing, paused or
-	 * released, and a paused book stays paused. book_skip: -15000 or +30000
+	 * released, and a paused book stays paused. book_skip: delta_ms
 	 * across chapters and files, clamped to the book (past its end: the end,
 	 * which finishes it). book_chapter: -1 the chapter's start (within its
 	 * first 3 s the previous one's), +1 the next one's (none on the last).

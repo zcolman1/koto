@@ -292,6 +292,25 @@ def case_resume_button(rig):
     return "show header resumes the episode begun last and pauses it; Play latest with none; the subscription in the bar"
 
 
+def case_next_forward(rig):
+    """Next with book.next_forward on: 30 s on in the episode, not to the next one."""
+    fork_show(rig.srv)
+    rig.subscribe("fork")
+    ids = [rig.episode_id(g) for g in ("f2", "f3")]
+    rig.run([*WIFI, *(f"pod download {i}" for i in ids), "podwait idle 20000"])
+    fifo = PacedFifo(rig.base / "pcm", 44100 * 4)  # in real time, as in case_resume_button
+    try:
+        out = rig.run([f"episode {ids[1]}", "await playing 1 5000", "wait 1000", "key next down", "wait 60", "key next up",
+                       "wait 900", "key play down", "wait 60", "key play up", "await playing 0 5000", "wait 500"],
+                      settings="book.next_forward=1\n", env={"R1_PCM": fifo.pcm})
+    finally:
+        fifo.close()
+    assert "await: timed out" not in out, out
+    pos = dict(rig.db("SELECT guid, pos_ms FROM episodes"))
+    assert 30000 < pos["f3"] < 40000 and pos["f2"] == 0, (pos, out)
+    return "with its switch on, Next moves 30 s on in an episode"
+
+
 def case_download(rig):
     """A download: the file under Podcasts/<Show>/ (a safe name), no .part left, episodes.file set; standby held
     off meanwhile."""
@@ -417,7 +436,7 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_download,
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_next_forward, case_download,
                                   case_cancel, case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]

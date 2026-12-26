@@ -17,6 +17,7 @@
 #include "src/app/ambient.h"
 #include "src/app/book.h"
 #include "src/app/bookmark.h"
+#include "src/app/bookspeed.h"
 #include "src/app/bt.h"
 #include "src/app/btdac.h"
 #include "src/app/clock.h"
@@ -1892,7 +1893,11 @@ void player_key(key_action_t a) {
 	case KEY_ACT_VOL_UP: change_volume(VOLUME_STEP); break;
 	case KEY_ACT_VOL_DOWN: change_volume(-VOLUME_STEP); break;
 	case KEY_ACT_PLAYPAUSE: toggle(); break;
-	case KEY_ACT_NEXT: skip(true, false); break;
+	case KEY_ACT_NEXT:
+		/* book.next_forward (Settings > Controls): on in a book or an episode, not to the next one or chapter */
+		if (app.book[0] && strcmp(prefs_get("book.next_forward", "0"), "1") == 0) player_skip_step(true);
+		else skip(true, false);
+		break;
 	case KEY_ACT_PREV: skip(false, false); break;
 	case KEY_ACT_POWER: /* duties.c's */
 	case KEY_ACT_COUNT: /* not an action */
@@ -1927,6 +1932,11 @@ void player_skip_by(int delta_ms) {
 	}
 	ui_transport_seek((uint64_t)to);
 	ui_position((uint64_t)to);
+}
+
+void player_skip_step(bool forward) {
+	int ms = bookspeed_skip_s(prefs_get(forward ? "book.forward_s" : "book.back_s", NULL), forward) * 1000;
+	player_skip_by(forward ? ms : -ms);
 }
 
 /* ---- UI actions ------------------------------------------------------------ */

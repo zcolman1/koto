@@ -22,8 +22,8 @@ typedef enum {
 	KB_PREV,
 	KB_VOL_UP, /* volume actions repeat while the button that did them stays down */
 	KB_VOL_DOWN,
-	KB_FORWARD, /* 30 s on */
-	KB_BACK,    /* 15 s back */
+	KB_FORWARD, /* book.forward_s on: 30 s at first */
+	KB_BACK,    /* book.back_s back: 15 s at first */
 	KB_SHUFFLE,
 	KB_FAVOURITE, /* a book or an episode: a bookmark */
 	KB_EQ,

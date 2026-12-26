@@ -13,6 +13,12 @@
 - The choices for a button show what it does by default, marked **Default**, so one button can
   go back on its own. The arrow at the bottom right restores them all.
 
+### Audiobooks and podcasts
+- Choose how far the back and forward buttons in audiobooks and podcasts skip: 15, 30, 45 or 60
+  seconds, under **Settings > Controls > Skip back** and **Skip forward**. Turn on **Next skips
+  forward** below them and Next skips that far too, instead of to the next chapter or episode.
+  Music still skips tracks.
+
 ## 0.9.2 (beta)
 
 **Updating from 0.9.1?** Join Wi-Fi and open **Settings > System > Updates**. From 0.9.0, copy

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "src/app/bookspeed.h"
 #include "src/app/keybind.h"
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
@@ -39,7 +40,7 @@
 #define SEG_H 64
 #define SEG_PAD 4
 
-static const char *const action_names[KB_ACTION_COUNT] = {
+static const char *const action_names[KB_ACTION_COUNT] = { /* KB_FORWARD and KB_BACK: action_name's */
 	/* TR: what a button does: no action */
 	[KB_NOTHING] = TR_MARK("Nothing"),
 	[KB_PLAYPAUSE] = TR_MARK("Play or pause"),
@@ -47,8 +48,6 @@ static const char *const action_names[KB_ACTION_COUNT] = {
 	[KB_PREV] = TR_MARK("Previous track"),
 	[KB_VOL_UP] = TR_MARK("Volume up"),
 	[KB_VOL_DOWN] = TR_MARK("Volume down"),
-	[KB_FORWARD] = TR_MARK("Forward 30 seconds"),
-	[KB_BACK] = TR_MARK("Back 15 seconds"),
 	/* TR: what a button does: the queue shuffled, or back in order */
 	[KB_SHUFFLE] = TR_MARK("Shuffle on or off"),
 	/* TR: what a button does: the song in or out of Favourites, or a bookmark in an audiobook */
@@ -241,6 +240,17 @@ static const char *slot_name(int slot) {
 	return keybind_name_pref(slot, pref) ? prefs_get(pref, "") : "";
 }
 
+/* An action's own name; buf holds a skip's, with its length. */
+static const char *action_name(kb_action_t a, char buf[ACTION_CAP]) {
+	if (a != KB_FORWARD && a != KB_BACK) return tr_item(action_names[a]);
+	bool on = a == KB_FORWARD;
+	int secs = bookspeed_skip_s(prefs_get(on ? "book.forward_s" : "book.back_s", NULL), on);
+	/* TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds */
+	const char *fmt = on ? trn("Forward %d second", "Forward %d seconds", secs) : trn("Back %d second", "Back %d seconds", secs);
+	snprintf(buf, ACTION_CAP, fmt, secs);
+	return buf;
+}
+
 /* An action as the page says it; buf holds a page's or a thing's. */
 static const char *action_text(int slot, kb_action_t a, char buf[ACTION_CAP]) {
 	kb_do_t what;
@@ -253,7 +263,7 @@ static const char *action_text(int slot, kb_action_t a, char buf[ACTION_CAP]) {
 		snprintf(buf, ACTION_CAP, fmt, slot_name(slot));
 		return buf;
 	}
-	if (a < KB_OPEN_FIRST || a == KB_OPEN_SONG_ALBUM || a == KB_OPEN_SONG_ARTIST) return tr_item(action_names[a]);
+	if (a < KB_OPEN_FIRST || a == KB_OPEN_SONG_ALBUM || a == KB_OPEN_SONG_ARTIST) return action_name(a, buf);
 	/* TR: what a button does: opens a page; %s is its name, "Spotify", "Favourites" */
 	snprintf(buf, ACTION_CAP, tr("Open %s"), tr_item(action_names[a]));
 	return buf;
@@ -530,10 +540,11 @@ static void grp_show(intptr_t arg, int32_t scroll_y) {
 		lv_obj_set_flag(grp.row[i], LV_OBJ_FLAG_HIDDEN, !shown);
 		if (!shown) continue;
 		int a = groups[grp.group].act[i];
+		char buf[ACTION_CAP];
 		bool list = a >= KB_ACTION_COUNT, now = a == (int)s.map.act[pick.slot];
 		if (list) now = thing_now((kb_kind_t)(a - KB_ACTION_COUNT), groups[grp.group].what);
 		/* TR: a row that opens the playlists, for a button that puts the song playing into one of them */
-		kit_label_set(grp.text[i], !list ? tr_item(action_names[a]) : groups[grp.group].what == KB_DO_ADD ? tr("Add to a playlist") :
+		kit_label_set(grp.text[i], !list ? action_name((kb_action_t)a, buf) : groups[grp.group].what == KB_DO_ADD ? tr("Add to a playlist") :
 			tr(kinds[a - KB_ACTION_COUNT].row));
 		lv_obj_set_flag(grp.tick[i], LV_OBJ_FLAG_HIDDEN, !now);
 		lv_obj_set_flag(grp.caret[i], LV_OBJ_FLAG_HIDDEN, now || !list);

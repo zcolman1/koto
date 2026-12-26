@@ -4,6 +4,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "src/app/bookspeed.h"
 #include "src/app/lsrules.h"
 #include "src/core/lang.h"
 #include "src/core/panel_rgb.h"
@@ -19,6 +20,7 @@
 #include "src/ui/kit.h"
 #include "src/ui/locklogic.h"
 #include "src/ui/nav.h"
+#include "src/ui/npbook.h"
 #include "src/ui/nplogic.h"
 #include "src/ui/pagebg.h"
 #include "src/ui/pickers.h"
@@ -64,7 +66,7 @@ typedef enum {
 	ROW_ACCENT, ROW_NIGHT, ROW_COLOUR, ROW_PANEL_CAL, ROW_RED, ROW_GREEN, ROW_BLUE,
 	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES, ROW_PLAYLISTS,
 	/* Controls */
-	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK, ROW_BUTTONS, ROW_REMOTE,
+	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK, ROW_BUTTONS, ROW_REMOTE, ROW_BACK, ROW_FORWARD, ROW_NEXT_FORWARD,
 	/* Power */
 	ROW_TIMEOUT, ROW_STANDBY, ROW_STANDBY_AFTER, ROW_CHARGE_LIMIT, ROW_LIGHTS,
 	/* Library */
@@ -76,7 +78,7 @@ typedef enum {
 
 /* The rows with a switch in place of a value and a caret. */
 static bool is_switch(row_id_t id) {
-	return id == ROW_ADB || id == ROW_OTA_AUTO || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY;
+	return id == ROW_ADB || id == ROW_OTA_AUTO || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_NEXT_FORWARD || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY;
 }
 
 /* The articles row's name if it fits beside the switch, else the stacked name and its second line. */
@@ -85,6 +87,8 @@ static bool is_switch(row_id_t id) {
 #define ARTICLES_FULL() tr("Sort without \u201cThe\u201d, \u201cA\u201d, \u201cAn\u201d")
 #define ARTICLES_NAME() tr("Sort without articles")
 #define KEYS_SUB() tr("When the screen is off") /* the side-keys row is always stacked: its name is wider than the room */
+/* TR: the second line under "Next skips forward" */
+#define NEXT_SUB() tr("In audiobooks and podcasts")
 /* TR: the second line under "Sort without articles": the same examples as that row's full text */
 #define ARTICLES_SUB() tr("\u201cThe\u201d, \u201cA\u201d, \u201cAn\u201d")
 
@@ -100,6 +104,10 @@ static const int timeout_secs[] = {15, 30, 60, 120, 300, 0};
 static const char *const after_names[] = {TR_MARK("15 s"), TR_MARK("30 s"), TR_MARK("1 min"), TR_MARK("2 min"), TR_MARK("5 min"), TR_MARK("10 min")};
 static const int after_secs[] = {15, 30, 60, 120, 300, 600};
 #define AFTER_N 6
+/* TR: how far a skip back or forward goes */
+static const char *const skip_names[] = {TR_MARK("15 s"), TR_MARK("30 s"), TR_MARK("45 s"), TR_MARK("60 s")};
+static const char *const skip_prefs[] = {"15", "30", "45", "60"};
+#define SKIP_N 4
 
 static struct {
 	nav_screen_t scr[PG_COUNT];
@@ -265,6 +273,10 @@ static void refresh_display(void) {
 	lv_label_set_text(s.value[ROW_PAGES], tr(np_bg_label(pagebg_bg())));
 }
 
+static int skip_index(bool forward) {
+	return bookspeed_skip_s(prefs_get(forward ? "book.forward_s" : "book.back_s", NULL), forward) / 15 - 1;
+}
+
 static void refresh_controls(void) {
 	read_sys();
 	lock_prefs_t p;
@@ -272,6 +284,9 @@ static void refresh_controls(void) {
 	lv_label_set_text(s.value[ROW_LOCK], p.on ? trc("switch", "On") : trc("switch", "Off"));
 	tiles_shown();
 	lv_obj_set_state(s.sw[ROW_KEYS_DARK], LV_STATE_CHECKED, s.sys.keys_screen_off);
+	lv_label_set_text(s.value[ROW_BACK], tr(skip_names[skip_index(false)]));
+	lv_label_set_text(s.value[ROW_FORWARD], tr(skip_names[skip_index(true)]));
+	lv_obj_set_state(s.sw[ROW_NEXT_FORWARD], LV_STATE_CHECKED, strcmp(prefs_get("book.next_forward", "0"), "1") == 0);
 }
 
 static void refresh_storage(void) {
@@ -486,6 +501,13 @@ static void timeout_chosen(void *ud, int choice) {
 	refresh_power();
 }
 
+static void skip_chosen(void *ud, int choice) { /* ud: the preference */
+	if (choice < 0 || choice >= SKIP_N) return;
+	prefs_set(ud, skip_prefs[choice]);
+	npbook_skips_changed();
+	refresh_controls();
+}
+
 static void after_chosen(void *ud, int choice) {
 	(void)ud;
 	const ui_actions_t *a = ui_actions();
@@ -599,6 +621,13 @@ static void open_choice_ex(bool level, const char *title, const char *const *nam
 
 static void open_choice(const char *title, const char *const *names, int n, int current, sheet_fn fn) {
 	open_choice_ex(false, title, names, n, current, fn);
+}
+
+static void open_skip(const char *title, bool forward) {
+	sheet_row_t rows[SKIP_N];
+	for (int i = 0; i < SKIP_N; i++)
+		rows[i] = (sheet_row_t){.kind = SHEET_ROW_CHECK, .text = tr(skip_names[i]), .checked = i == skip_index(forward)};
+	sheet_open_rows(title, rows, SKIP_N, skip_chosen, forward ? "book.forward_s" : "book.back_s");
 }
 
 static int timeout_index(void) {
@@ -752,6 +781,16 @@ static void on_row(lv_event_t *e) {
 			a->set_keys_screen_off(!lv_obj_has_state(s.sw[ROW_KEYS_DARK], LV_STATE_CHECKED));
 			refresh_controls();
 		}
+		break;
+	case ROW_BACK:
+		open_skip(tr("Skip back"), false);
+		break;
+	case ROW_FORWARD:
+		open_skip(tr("Skip forward"), true);
+		break;
+	case ROW_NEXT_FORWARD: /* player_key reads it */
+		prefs_set("book.next_forward", lv_obj_has_state(s.sw[ROW_NEXT_FORWARD], LV_STATE_CHECKED) ? "0" : "1");
+		refresh_controls();
 		break;
 	case ROW_USB:
 		open_choice(tr("USB on connect"), usb_names, 4, (int)s.sys.usb, usb_chosen);
@@ -925,7 +964,7 @@ static void make_row(lv_obj_t *group, row_id_t id, const char *name, bool stacke
 		s.sw[id] = sw;
 		if (stacked) { /* a long name: its second line under it */
 			lv_obj_t *v = kit_label(r, type_secondary, ROLE_TEXT_DIM, name_w);
-			lv_label_set_text(v, id == ROW_KEYS_DARK ? KEYS_SUB() : ARTICLES_SUB());
+			lv_label_set_text(v, id == ROW_KEYS_DARK ? KEYS_SUB() : id == ROW_NEXT_FORWARD ? NEXT_SUB() : ARTICLES_SUB());
 			lv_obj_set_pos(v, KIT_MARGIN, top + nh);
 		}
 	} else {
@@ -1162,7 +1201,13 @@ void settings_create(void) {
 	g = group(col, tr("Buttons"));
 	make_row(g, ROW_KEYS_DARK, tr("Side keys"), true, false, false, false);
 	make_row(g, ROW_BUTTONS, tr("Button actions"), false, true, true, false);
-	make_row(g, ROW_REMOTE, tr("Headphone remote"), false, true, true, true);
+	make_row(g, ROW_REMOTE, tr("Headphone remote"), false, true, true, false);
+	/* TR: a setting: how far the back button of a book or a podcast skips, "15 s" */
+	make_row(g, ROW_BACK, tr("Skip back"), false, true, true, false);
+	/* TR: a setting: how far the forward button of a book or a podcast skips, "30 s" */
+	make_row(g, ROW_FORWARD, tr("Skip forward"), false, true, true, false);
+	/* TR: a switch: the Next button skips ahead (as far as "Skip forward" says) in a book or a podcast, not to the next chapter or episode */
+	make_row(g, ROW_NEXT_FORWARD, tr("Next skips forward"), true, false, false, true);
 	nav_register(SCR_SET_CONTROLS, &s.scr[PG_CONTROLS]);
 
 	/* Power */

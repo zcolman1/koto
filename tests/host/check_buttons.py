@@ -472,6 +472,37 @@ def check_book(rig):
     print("ok: the last book goes on, from a pause or from music, and one that plays is left alone")
 
 
+def check_next_forward(rig):
+    """Next skips forward, as far as chosen: in a book, by Controls' rows; music's Next is as ever."""
+    def place(d):
+        with sqlite3.connect(next(d.rglob("user.db"))) as c:
+            return c.execute("select pos_ms from books").fetchone()[0]
+
+    book = ["go books", "wait 500", "tapon The Book", "await playing 1 5000", "wait 500", *press("next"), "wait 900",
+            *press("next"), "wait 900", *press("play"), "await playing 0 2000", "wait 500"]
+    out, d = rig.play(book)
+    assert place(d) < 20000, (place(d), out)  # as it comes: its one chapter has no next
+    out, d = rig.play(["go controls", "wait 500", "tapon Next skips forward", "wait 300", *book, *PLAY,
+                       *press("next"), "wait 1200", "mini"])
+    assert "book.next_forward=1" in (d / "settings.ini").read_text().splitlines(), out
+    assert 60000 < place(d) < 75000, (place(d), out)
+    assert values(out, "mini") == ["Track 2"], out
+    out, d = rig.play(["go controls", "wait 500", "tapon Next skips forward", "wait 300"], "book.next_forward=1\n")
+    assert "book.next_forward=0" in (d / "settings.ini").read_text().splitlines(), out
+    # Another length: the ring built with the old one shows it, and the ring, Next and a button's action all use it.
+    out, d = rig.play(["go controls", "wait 500", "tapon Skip forward", "wait 500", "sheettap 45 s", "wait 500",
+                       "tapon Skip back", "wait 500", "sheettap 60 s", "wait 500",
+                       *book, "np", "wait 700", "dump", "tap 424 644", "wait 900", *press("volup"), "wait 900",
+                       "tap 56 644", "wait 900", *press("voldown"), "wait 900"],
+                      "book.next_forward=1\nbuttons.volup.press=forward\nbuttons.voldown.press=back\n")
+    assert {"book.forward_s=45", "book.back_s=60"} <= set((d / "settings.ini").read_text().splitlines()), out
+    assert all(re.search(rf"^dump: \d+ {n}$", out, re.M) for n in (45, 60)), out
+    assert 60000 < place(d) < 80000, (place(d), out)  # four on, two back
+    out, _ = rig.play(["go buttons", "wait 500", "dump"], "book.forward_s=60\nbuttons.next.press=forward\nbuttons.play.press=back\nbook.back_s=45\n")
+    assert re.search(r"^dump: \d+ Forward 60 seconds$", out, re.M) and re.search(r"^dump: \d+ Back 45 seconds$", out, re.M), out
+    print("ok: Next skips as far as chosen in a book with its switch on, as the ring and the action do, and still skips a song")
+
+
 def check_things_page(rig):
     def chosen(*script):
         out, d = rig.play(["go buttons", "wait 400", "tapon Next track", "wait 700", *script, "wait 900", "dump"])
@@ -639,7 +670,7 @@ def main():
         files = Rig(Path(tmp) / "c", more=True, loose=True)  # its folders are renamed: a library of its own
         checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_power_double, check_volume_double, check_dark, check_page, check_drawn, check_gesture_shown, check_default, check_bars,
                   check_remote, check_open, check_shuffles, check_switches,
-                  check_sleep, check_book, check_busy, check_mid_swipe)
+                  check_sleep, check_book, check_next_forward, check_busy, check_mid_swipe)
         with ThreadPoolExecutor(6) as pool:  # each mostly waits: no load to speak of
             jobs = [pool.submit(check, rig) for check in checks]
             jobs.append(pool.submit(check_moved_files, files))

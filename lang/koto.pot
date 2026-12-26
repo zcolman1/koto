@@ -516,6 +516,7 @@ msgstr ""
 msgid "15 min"
 msgstr ""
 
+#. TR: how far a skip back or forward goes
 msgid "15 s"
 msgstr ""
 
@@ -534,6 +535,9 @@ msgstr ""
 msgid "45 min"
 msgstr ""
 
+msgid "45 s"
+msgstr ""
+
 msgid "5 min"
 msgstr ""
 
@@ -541,6 +545,9 @@ msgid "60 %"
 msgstr ""
 
 msgid "60 min"
+msgstr ""
+
+msgid "60 s"
 msgstr ""
 
 msgid "70 %"
@@ -852,8 +859,11 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-msgid "Back 15 seconds"
-msgstr ""
+#, c-format
+msgid "Back %d second"
+msgid_plural "Back %d seconds"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Background"
 msgstr ""
@@ -1840,8 +1850,12 @@ msgstr ""
 msgid "Format not supported"
 msgstr ""
 
-msgid "Forward 30 seconds"
-msgstr ""
+#. TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds
+#, c-format
+msgid "Forward %d second"
+msgid_plural "Forward %d seconds"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Frequency"
 msgstr ""
@@ -1980,6 +1994,10 @@ msgstr ""
 #. TR: shown in the top bar while an OPML file is imported: "Importing 3 of 14…".
 #, c-format
 msgid "Importing %1$d of %2$d…"
+msgstr ""
+
+#. TR: the second line under "Next skips forward"
+msgid "In audiobooks and podcasts"
 msgstr ""
 
 #, c-format
@@ -2431,6 +2449,10 @@ msgid "Next"
 msgstr ""
 
 msgid "Next equalizer preset"
+msgstr ""
+
+#. TR: a switch: the Next button skips ahead (as far as "Skip forward" says) in a book or a podcast, not to the next chapter or episode
+msgid "Next skips forward"
 msgstr ""
 
 msgid "Next track"
@@ -3565,6 +3587,14 @@ msgid "Size"
 msgstr ""
 
 msgid "Skip"
+msgstr ""
+
+#. TR: a setting: how far the back button of a book or a podcast skips, "15 s"
+msgid "Skip back"
+msgstr ""
+
+#. TR: a setting: how far the forward button of a book or a podcast skips, "30 s"
+msgid "Skip forward"
 msgstr ""
 
 #, c-format

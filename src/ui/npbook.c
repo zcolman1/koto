@@ -7,6 +7,7 @@
 #include "src/ui/bookprog.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/core/lang.h"
+#include "src/core/prefs.h"
 #include "src/ui/fmt.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
@@ -123,23 +124,26 @@ static void skip(int ms) {
 	if (a && a->book_skip) a->book_skip(ms);
 }
 
+static int skip_s(bool forward) {
+	return bookspeed_skip_s(prefs_get(forward ? "book.forward_s" : "book.back_s", NULL), forward);
+}
+
 static void on_back(lv_event_t *e) {
 	(void)e;
-	skip(-15000);
+	skip(-skip_s(false) * 1000);
 }
 
 static void on_ahead(lv_event_t *e) {
 	(void)e;
-	skip(30000);
+	skip(skip_s(true) * 1000);
 }
 
-/* A ring arrow with its seconds in the middle, on a 72 px target centred at x cx. */
-static lv_obj_t *ring(lv_obj_t *page, int cx, const char *glyph, const char *secs, lv_event_cb_t cb) {
+/* A ring arrow with room for its seconds in the middle (npbook_skips_changed), on a 72 px target centred at x cx. */
+static lv_obj_t *ring(lv_obj_t *page, int cx, const char *glyph, lv_event_cb_t cb) {
 	lv_obj_t *t = target(page, cx - RING / 2, TRANSPORT_Y - RING / 2, RING, RING, cb);
 	kit_press_fade(t);
 	lv_obj_center(icon(t, &icons_r56, glyph, ROLE_TEXT));
-	lv_obj_t *n = icon(t, type_np_caption, secs, ROLE_TEXT);
-	lv_obj_center(n);
+	icon(t, type_np_caption, "", ROLE_TEXT);
 	return t;
 }
 
@@ -241,8 +245,8 @@ void npbook_create(lv_obj_t *page) {
 	keep(nb.line, BOOK);
 
 	/* The rings, in place of shuffle and repeat. */
-	keep(nb.rings[0] = ring(page, 56, ICON_ARROW_COUNTER_CLOCKWISE, "15", on_back), BOOK | EPISODE);
-	keep(nb.rings[1] = ring(page, 424, ICON_ARROW_CLOCKWISE, "30", on_ahead), BOOK | EPISODE);
+	keep(nb.rings[0] = ring(page, 56, ICON_ARROW_COUNTER_CLOCKWISE, on_back), BOOK | EPISODE);
+	keep(nb.rings[1] = ring(page, 424, ICON_ARROW_CLOCKWISE, on_ahead), BOOK | EPISODE);
 
 	/* The bottom row, in place of Up next. The Chapters bar's tap is the Chapters sheet's. */
 	nb.bar = row_button(page, BAR_X, BAR_W, NULL);
@@ -274,6 +278,18 @@ void npbook_create(lv_obj_t *page) {
 	lv_obj_add_flag(nb.bookmark, LV_OBJ_FLAG_HIDDEN);
 	nb.speed_x100 = 100;
 	nb.ready = true;
+	npbook_skips_changed();
+}
+
+void npbook_skips_changed(void) {
+	if (!nb.ready) return;
+	for (int i = 0; i < 2; i++) {
+		char secs[16];
+		snprintf(secs, sizeof secs, "%d", skip_s(i == 1));
+		lv_obj_t *n = lv_obj_get_child(nb.rings[i], 1); /* over the arrow (ring) */
+		lv_label_set_text(n, secs);
+		lv_obj_center(n);
+	}
 }
 
 void npbook_show(int kind) {

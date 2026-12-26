@@ -1,6 +1,7 @@
 #include "src/app/bookspeed.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 #define DEFAULT_X100 100
@@ -11,6 +12,13 @@ int bookspeed_parse(const char *pref) {
 	long v = strtol(pref, &end, 10);
 	if (*end || v < BOOKSPEED_MIN || v > BOOKSPEED_MAX || v % BOOKSPEED_STEP) return DEFAULT_X100;
 	return (int)v;
+}
+
+int bookspeed_skip_s(const char *pref, bool forward) {
+	static const char *const allowed[] = {"15", "30", "45", "60"};
+	for (int i = 0; pref && i < 4; i++)
+		if (strcmp(pref, allowed[i]) == 0) return 15 * (i + 1);
+	return forward ? 30 : 15;
 }
 
 int bookspeed_step(int x100, int dir) {
