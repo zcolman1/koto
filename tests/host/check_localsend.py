@@ -67,6 +67,8 @@ class Rig:
                         R1_LIBRARY_ROOT=str(self.card), R1_LIBRARY_DB=str(base / "db/library.db"),
                         R1_STATE_DIR=str(self.state), R1_LSEND_BIN=str(HELPER), R1_LSEND_IP="127.0.0.1",
                         R1_LSEND_PORT=str(self.port), R1_LSEND_NO_MULTICAST="1", R1SEND_IDLE_MS="1500")
+        # Not this computer's own charger: on a laptop that is plugged in, koto never goes to standby.
+        self.env["R1_POWER_SUPPLY"] = str(REPO / "tests/fixtures/power_supply/discharging")
 
     def conn(self, timeout=30):
         return http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)

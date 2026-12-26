@@ -38,6 +38,8 @@ class Rig:
                         R1_LIBRARY_DB=str(base / "db/library.db"), R1_VERIFY=str(self.script), R1_FAKE_SUSPEND="5",
                         R1_CARD_DEV=str(dev), R1_CARD_DISK=str(dev), R1_MOUNTS=str(mounts),
                         R1_MOUNT_BIN=str(mount), R1_UMOUNT_BIN=str(umount))
+        # Not this computer's own charger: on a laptop that is plugged in, no cable could come.
+        self.env["R1_POWER_SUPPLY"] = str(REPO / "tests/fixtures/power_supply/discharging")
 
     def check(self, what, out):
         ini = self.ini.read_text().splitlines()
