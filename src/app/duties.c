@@ -472,12 +472,17 @@ void duties_power_sheet(void) {
 
 /* Stock's bt_suspend takes the radio down, but bluetoothd or a restart may
  * bring it back: with it on, a suspend comes back at once. False: the R1 must
- * not sleep (an AIC radio that stays on; a Broadcom's never stops it). */
-static bool radio_off(void) {
+ * not sleep (an AIC radio that stays on; a Broadcom's never stops it).
+ * *cut: the Bluetooth chip lost its power here, whether the R1 then sleeps or not. */
+static bool radio_off(bool *cut) {
+	*cut = false;
 #if defined(R1_TARGET)
-	if (radio_aic()) return radio_sleep();
+	if (radio_aic()) {
+		*cut = true;
+		return radio_sleep();
+	}
 	if (read_sysfs_int(RFKILL_STATE) != 1) return true;
-	bool ok = write_sysfs(RFKILL_STATE, "0");
+	bool ok = *cut = write_sysfs(RFKILL_STATE, "0");
 	printf("power: Bluetooth radio %s before the suspend\n", ok ? "off" : "would not go off");
 #endif
 	return true;
@@ -507,7 +512,8 @@ static void suspend(void) {
 	sync();
 	spotify_suspend(); /* the helper stops before Wi-Fi goes down */
 	wifi_suspend(); /* spec 4.7: Wi-Fi on does not hold the suspend off; down, at most 3 s */
-	bool quiet = radio_off();
+	bool cut;
+	bool quiet = radio_off(&cut);
 	uint32_t slept = 0;
 	led_suspend();
 	suspend_result_t r = quiet ? power_suspend(&slept) : SUSPEND_REFUSED;
@@ -520,8 +526,9 @@ static void suspend(void) {
 	/* A DAC mode owns it while on. */
 	int level = usbdac_on() ? usbdac_level() : btdac_on() ? btdac_level() : player_volume();
 	if (!volume_set(level)) printf("power: cannot set the volume after the wake\n");
-	/* With Bluetooth on the chip lost its state: the stack comes up again. radio_off took an AIC's hci0 away, slept or not. */
-	if (r == SUSPEND_SLEPT || radio_aic()) bt_woke();
+	/* With Bluetooth on the chip lost its state: the stack comes up again, after a refused suspend too when radio_off
+	 * had cut the chip's power. */
+	if (r == SUSPEND_SLEPT || cut) bt_woke();
 	wifi_woke(); /* slept or refused: wifi_suspend took it down either way; up again if wifi.on */
 	if (r == SUSPEND_SLEPT) printf("power: awake after %u s\n", (unsigned)((slept + 500u) / 1000u));
 	else printf("power: suspend refused\n");
