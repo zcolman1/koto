@@ -25,7 +25,7 @@ the state file headers) still use the old name. Measured device facts are in
 
 ```bash
 sudo pacman -S --needed squashfs-tools cdrtools p7zip fakeroot qemu-user python-pytest \
-    python-cryptography
+    python-cryptography imagemagick
 ```
 
 The host build and the tests also use SDL2, alsa-lib, fdk-aac, opusfile and dbus (through
