@@ -366,15 +366,15 @@ static void test_plfile_unreadable_not_saved(void) {
 	env_free(&e);
 }
 
-/* "<root>/Old/..." is now "<root>/#New/..."; "Music/a.mp3" is "Rock/\xc3\xa9.mp3"; "Music/no.mp3" is no more. */
-static char *moved_for_test(void *ud, const char *abs) {
+/* "<root>/Old/..." is now "<root>/#New/..."; "Music/a.mp3" is "Rock/\xc3\xa9.mp3". */
+static bool moved_for_test(void *ud, const char *abs, char **now) {
 	const char *root = ud, *rel = abs + strlen(root) + 1, *to = NULL;
-	if (strcmp(rel, "Music/no.mp3") == 0) return strdup("");
 	if (strcmp(rel, "Old/x.mp3") == 0) to = "#New/x.mp3";
 	if (strcmp(rel, "Music/a.mp3") == 0) to = "Rock/\xc3\xa9.mp3";
-	char *out = to ? malloc(strlen(root) + strlen(to) + 2) : NULL;
-	if (out) sprintf(out, "%s/%s", root, to);
-	return out;
+	if (!to) return true;
+	if (!(*now = malloc(strlen(root) + strlen(to) + 2))) return false;
+	sprintf(*now, "%s/%s", root, to);
+	return true;
 }
 
 /* Only the moved files' lines change, each in its own form; all else stays byte for byte. */
@@ -387,7 +387,7 @@ static void follow_case(const env_t *e, const char *name, const char *before, co
 	fputs(before, f);
 	fclose(f);
 	size_t changed = 99;
-	CHECK(plfile_follow(path, e->root, moved_for_test, NULL, (void *)e->root, &changed) == PL_OK);
+	CHECK(plfile_follow(path, e->root, moved_for_test, (void *)e->root, &changed) == PL_OK);
 	CHECK(changed == want);
 	char *text = read_all(path);
 	CHECK(text && strcmp(text, after) == 0);
@@ -395,16 +395,17 @@ static void follow_case(const env_t *e, const char *name, const char *before, co
 	free(text);
 }
 
-static char *moved_to_ud(void *ud, const char *abs) {
+static bool moved_to_ud(void *ud, const char *abs, char **now) {
 	(void)abs;
-	return strdup(ud);
+	return (*now = strdup(ud)) != NULL;
 }
 
-static bool refuse_write(void *ud, const char *text, size_t len) {
-	(void)ud;
-	CHECK(text && len > 0);
-	return false;
+static bool cannot_tell(void *ud, const char *abs, char **now) {
+	if (strstr(abs, "b.mp3")) return false;
+	return moved_for_test(ud, abs, now);
 }
+
+extern unsigned test_alloc_fail_at;
 
 static void test_plfile_follow(void) {
 	env_t e;
@@ -423,12 +424,12 @@ static void test_plfile_follow(void) {
 				6);
 	/* A folder whose name would make the line a comment. A line that is not UTF-8 stays as it is. */
 	follow_case(&e, "root.m3u", "Old/x.mp3\nMusic/\xe9.mp3", "./#New/x.mp3\nMusic/\xe9.mp3", 1);
-	/* One that is no more goes, with its own comments but no other's. */
-	follow_case(&e, "no.m3u", "#EXTM3U\r\n#EXTINF:1,no\r\n#EXTVLCOPT:x\r\nMusic/no.mp3\r\n#EXTINF:1,b\r\nMusic/b.mp3\r\n",
-				"#EXTM3U\r\n#EXTINF:1,b\r\nMusic/b.mp3\r\n", 1);
-	follow_case(&e, "no2.m3u", "# mine\nMusic/no.mp3\n#EXTINF:1,a\nMusic/a.mp3\n#EXTINF:1,no\nMusic/no.mp3",
-				"# mine\n#EXTINF:1,a\nRock/\xc3\xa9.mp3\n", 3);
-	follow_case(&e, "no3.m3u", "#EXTINF:1,b\nMusic/b.mp3\nMusic/no.mp3\nMusic/no.mp3\n", "#EXTINF:1,b\nMusic/b.mp3\n", 2);
+	/* An entry that listed the new place already goes, with its #EXTINF line but no other comment. */
+	follow_case(&e, "no.m3u", "#EXTM3U\r\n#EXTINF:1,no\r\n#mine\r\nRock/\xc3\xa9.mp3\r\n#EXTINF:1,a\r\nMusic/a.mp3\r\n",
+				"#EXTM3U\r\n#mine\r\n#EXTINF:1,a\r\nRock/\xc3\xa9.mp3\r\n", 1);
+	follow_case(&e, "no2.m3u", "# mine\nMusic/a.mp3\n#EXTINF:1,b\nMusic/b.mp3\nRock/\xc3\xa9.mp3\nMusic/a.mp3\n#EXTINF:1,no\n/Rock/\xc3\xa9.mp3",
+				"# mine\nRock/\xc3\xa9.mp3\n#EXTINF:1,b\nMusic/b.mp3\nRock/\xc3\xa9.mp3\n", 2);
+	follow_case(&e, "no3.m3u", "Rock/\xc3\xa9.mp3\nRock/\xc3\xa9.mp3\n", "Rock/\xc3\xa9.mp3\nRock/\xc3\xa9.mp3\n", 0);
 	follow_case(&e, "none.m3u", "Music/b.mp3\n", "Music/b.mp3\n", 0);
 	follow_case(&e, "empty.m3u", "", "", 0);
 
@@ -438,9 +439,9 @@ static void test_plfile_follow(void) {
 	FILE *f = fopen(path, "wb");
 	CHECK(f && fwrite("a\0b\0\n\0", 1, 6, f) == 6);
 	if (f) fclose(f);
-	CHECK(plfile_follow(path, e.root, moved_for_test, NULL, e.root, NULL) == PL_UNREADABLE);
+	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_UNREADABLE);
 	snprintf(path, sizeof path, "%s/missing.m3u", e.root);
-	CHECK(plfile_follow(path, e.root, moved_for_test, NULL, e.root, NULL) == PL_IO);
+	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, NULL) == PL_IO);
 
 	/* One that would grow past what can be read again, or whose write is refused, stays as it was. */
 	snprintf(path, sizeof path, "%s/big.m3u", e.root);
@@ -451,13 +452,43 @@ static void test_plfile_follow(void) {
 	char longer[400];
 	snprintf(longer, sizeof longer, "%s/%0200d.mp3", e.root, 1);
 	size_t changed = 99;
-	CHECK(plfile_follow(path, e.root, moved_to_ud, NULL, longer, &changed) == PL_FULL && changed == 0);
-	CHECK(plfile_follow(path, e.root, moved_to_ud, refuse_write, longer, &changed) == PL_FULL);
-	follow_case(&e, "refused.m3u", "Music/b.mp3\n", "Music/b.mp3\n", 0);
-	snprintf(path, sizeof path, "%s/refused.m3u", e.root);
-	CHECK(plfile_follow(path, e.root, moved_to_ud, refuse_write, longer, &changed) == PL_IO && changed == 0);
+	CHECK(plfile_follow(path, e.root, moved_to_ud, longer, &changed) == PL_FULL && changed == 0);
+	/* Nor is one too long to be read tried again. */
+	f = fopen(path, "ab");
+	CHECK(f && fseek(f, 0, SEEK_END) == 0);
+	for (int i = 0; f && i < 800000; i++) fputs("Music/b.mp3\n", f);
+	if (f) fclose(f);
+	CHECK(plfile_follow(path, e.root, moved_for_test, e.root, &changed) == PL_FULL && changed == 0);
+
+	/* Memory runs out at each point in turn, or a file cannot be told: all or nothing. */
+	static const char before[] = "Music/a.mp3\nMusic/b.mp3\nOld/x.mp3\nRock/\xc3\xa9.mp3\n",
+					  after[] = "Rock/\xc3\xa9.mp3\nMusic/b.mp3\n./#New/x.mp3\n";
+	follow_case(&e, "oom.m3u", before, after, 2);
+	snprintf(path, sizeof path, "%s/oom.m3u", e.root);
+	unsigned at = 0;
+	pl_err_t rc = PL_IO;
+	while (rc != PL_OK && at < 1000) {
+		f = fopen(path, "wb");
+		CHECK(f && fputs(before, f) >= 0);
+		if (f) fclose(f);
+		test_alloc_fail_at = ++at;
+		rc = plfile_follow(path, e.root, moved_for_test, e.root, &changed);
+		bool ran_out = test_alloc_fail_at == 0;
+		test_alloc_fail_at = 0;
+		char *text = read_all(path);
+		/* ("./" before a path is left when there is no memory to see that it can go) */
+		CHECK(text && strcmp(text + (rc == PL_OK && strncmp(text, "./Rock", 6) == 0 ? 2 : 0), rc == PL_OK ? after : before) == 0);
+		CHECK(changed == (rc == PL_OK ? 2 : 0));
+		free(text);
+		if (rc == PL_OK && ran_out) rc = PL_IO; /* one it could do without */
+	}
+	CHECK(at > 10 && at < 1000);
+	f = fopen(path, "wb");
+	CHECK(f && fputs(before, f) >= 0);
+	if (f) fclose(f);
+	CHECK(plfile_follow(path, e.root, cannot_tell, e.root, &changed) == PL_IO && changed == 0);
 	char *text = read_all(path);
-	CHECK(text && strcmp(text, "Music/b.mp3\n") == 0);
+	CHECK(text && strcmp(text, before) == 0);
 	free(text);
 	env_free(&e);
 }

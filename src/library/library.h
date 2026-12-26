@@ -510,17 +510,13 @@ bool library_scan_start(library_t *l);
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);
 
-/* The last scan got as far as removing what is gone: the library is as the card was then. False from its start until
- * that, and after one that failed before it or could not read every folder. */
-bool library_scan_whole(library_t *l);
-
-/* What scans found moved, in the order they did: a batch is one scan's, and all of it happened at once (one file's new
- * path may be another's old one). FILE: the file that was at olds[k][i] is at news[k][i], paths relative to the root;
- * ALBUM: the identities that changed with them. A new one "" is no more: another file or album has taken its place.
+/* What whole scans found moved, in the order they did (a batch is one scan's). FILE: the file that was at olds[k][i] is
+ * at news[k][i], paths relative to the root, and nothing is at the old one; ALBUM: the identities that changed with them.
  * They are kept in library.db until library_moves_taken, so a power cut loses none. All three are the UI thread's. */
 enum { LIB_MOVED_FILE, LIB_MOVED_ALBUM, LIB_MOVED_KINDS };
 typedef struct {
 	int64_t batch; /* its number, not 0 */
+	int64_t since; /* when the first of its new files was seen (seconds, time(2)) */
 	char **olds[LIB_MOVED_KINDS], **news[LIB_MOVED_KINDS];
 	size_t n[LIB_MOVED_KINDS];
 } lib_batch_t;

@@ -2987,12 +2987,7 @@ static bool act_file_move(const char *old_abs, const char *new_abs) {
 		ui_toast(tr("Busy"));
 		return false;
 	}
-	fm_result_t moved = filemove_run(app.lib, app.ud, from, to, queue_paths_moved, buttons_moved, NULL);
-	if (moved == FM_WAITS) {
-		ui_toast(tr("Busy"));
-		return false;
-	}
-	if (moved == FM_RENAME_FAILED) {
+	if (filemove_run(app.lib, app.ud, from, to, queue_paths_moved, buttons_moved, NULL) == FM_RENAME_FAILED) {
 		ui_toast(tr("Couldn't move '%s'"), base_name(from));
 		return false;
 	}

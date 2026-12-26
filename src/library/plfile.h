@@ -64,17 +64,16 @@ typedef bool (*plfile_extinf_fn)(void *ud, const char *abs, char *out, size_t ca
  * is gone and the file is as it was: PL_IO; PL_FULL for one truncated at its load (its tail would be lost);
  * PL_UNREADABLE for one with lines it could not read. fn may be NULL. */
 pl_err_t plfile_save(const plfile_t *p, const char *root, plfile_extinf_fn fn, void *ud);
-/* Where the file at abs (under the root) is now, malloc'd; NULL when it has not moved, "" when it is no more. */
-typedef char *(*plfile_moved_fn)(void *ud, const char *abs);
+/* Sets *now, malloc'd, to where the file at abs (under the root) is now, and leaves it when it has not moved. False when
+ * that cannot be told (memory, a read error). */
+typedef bool (*plfile_moved_fn)(void *ud, const char *abs, char **now);
 /* Points the playlist's entries that fn says have moved at their new places, in the file itself and written as a save
- * is; an entry that is no more goes, with its #EXTINF. Only those lines change, each kept in its own form (relative, from the card's root or a drive, '\\' or '/'):
- * comments, URLs, #EXTINF, line ends and every other entry stay byte for byte, unlike a load and a save. *changed (may
- * be NULL) is how many; with none the file is not written. before (may be NULL) is given the new text just before the
- * file is written, which it is not when that returns false (PL_IO). PL_IO; PL_UNREADABLE as for a save; PL_FULL when the
- * file would be too big to read again. */
-typedef bool (*plfile_write_fn)(void *ud, const char *text, size_t len);
-pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, plfile_write_fn before, void *ud,
-					   size_t *changed);
+ * is; one that lists a new place already goes, with its #EXTINF line, so that no song is there twice for it. Only those
+ * lines change, each kept in its own form (relative, from the card's root or a drive, '\\' or '/'): comments, URLs, line
+ * ends and every other entry stay byte for byte, unlike a load and a save. *changed (may be NULL) is how many moved;
+ * with none the file is not written. All or nothing: PL_IO when memory ran out, fn could not tell or the file cannot be
+ * read or written; PL_UNREADABLE as for a save; PL_FULL when the file is, or would be, too big to read. */
+pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, void *ud, size_t *changed);
 /* After a power cut in a save: abs_path missing but its backup there, the backup is renamed back; both there (the
  * save was done), the backup is removed, and a .tmp left beside the file too. Safe beside a save on another thread.
  * True when abs_path is there afterwards. */

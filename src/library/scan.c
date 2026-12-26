@@ -45,7 +45,6 @@ struct lib_scanner {
 	bool joinable;		  /* the library's thread only */
 	atomic_bool running;  /* cleared by the scan thread before its last event */
 	atomic_bool cancel;
-	atomic_bool whole; /* library_scan_whole */
 	pthread_mutex_t held_mu; /* guards held, nheld, held_seq and preview */
 	lib_scan_preview_t preview;
 	struct {
@@ -564,10 +563,8 @@ static outcome_t run(scan_t *sc, char *msg, size_t cap) {
 	bool removed = true;
 	if (sc->incomplete)
 		fprintf(stderr, "library: the walk was incomplete; nothing removed\n");
-	else if ((removed = library_writer_remove_unseen(sc->w, sc->scan_id, &sc->totals.removed))) {
+	else if ((removed = library_writer_remove_unseen(sc->w, sc->scan_id, &sc->totals.removed)))
 		library_writer_drop_old(sc->w); /* every track on the card is in again */
-		atomic_store(&sc->s->whole, true);
-	}
 	t = lap(sc, PH_REMOVE, t);
 	if (!removed)
 		return fail(msg, cap, "cannot write the library database");
@@ -665,7 +662,6 @@ lib_scanner_t *lib_scanner_create(library_t *l) {
 	s->lib = l;
 	atomic_init(&s->running, false);
 	atomic_init(&s->cancel, false);
-	atomic_init(&s->whole, false);
 	pthread_mutex_init(&s->held_mu, NULL);
 	return s;
 }
@@ -694,7 +690,6 @@ bool library_scan_start(library_t *l) {
 	s->preview = (lib_scan_preview_t){0};
 	pthread_mutex_unlock(&s->held_mu);
 	atomic_store(&s->cancel, false);
-	atomic_store(&s->whole, false);
 	atomic_store(&s->running, true);
 	if (pthread_create(&s->thread, NULL, scan_main, s) != 0) {
 		atomic_store(&s->running, false);
@@ -707,11 +702,6 @@ bool library_scan_start(library_t *l) {
 bool library_scan_running(library_t *l) {
 	lib_scanner_t *s = library_scanner(l);
 	return s && atomic_load(&s->running);
-}
-
-bool library_scan_whole(library_t *l) {
-	lib_scanner_t *s = library_scanner(l);
-	return s && atomic_load(&s->whole);
 }
 
 int library_event_fd(library_t *l) {

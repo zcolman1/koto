@@ -443,76 +443,185 @@ static char *line_moved(const char *line, size_t n, const char *old, const char 
 	return out;
 }
 
-pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, plfile_write_fn before,
-					   void *ud, size_t *changed) {
+/* A line of text: from start to next (its line end's included), its words at s up to e. */
+typedef struct {
+	size_t start, s, e, next;
+} line_t;
+
+static bool next_line(const char *text, size_t len, line_t *l) {
+	size_t pos = l->start = l->s = l->next;
+	if (pos >= len)
+		return false;
+	while (pos < len && text[pos] != '\r' && text[pos] != '\n')
+		pos++;
+	l->e = pos++;
+	if (pos < len && text[l->e] == '\r' && text[pos] == '\n')
+		pos++;
+	l->next = pos < len ? pos : len;
+	while (l->s < l->e && (text[l->s] == ' ' || text[l->s] == '\t'))
+		l->s++;
+	while (l->e > l->s && (text[l->e - 1] == ' ' || text[l->e - 1] == '\t'))
+		l->e--;
+	return true;
+}
+
+static bool is_entry(const char *text, const line_t *l) {
+	return l->e > l->s && text[l->s] != '#';
+}
+
+/* An entry whose file has moved: where its words start, where the file is now, and its words for that. */
+typedef struct {
+	size_t s;
+	char *new, *line;
+} hit_t;
+
+/* The entries of text that fn says have moved, for free_hits. PL_IO when memory ran out or fn could not tell. (A NULL
+ * of line_path and line_moved is that when errno says so, else a line that lists nothing or cannot list the new path.) */
+static pl_err_t find_hits(const char *text, size_t len, size_t from, const char *dir, const char *root,
+						  plfile_moved_fn fn, void *ud, hit_t **hits, size_t *n) {
+	size_t cap = 0;
+	bool ok = true;
+	for (line_t l = {.next = from}; ok && next_line(text, len, &l);) {
+		if (!is_entry(text, &l))
+			continue;
+		char *new = NULL, *line = NULL;
+		errno = 0;
+		char *old = line_path(text + l.s, l.e - l.s, dir, root);
+		ok = old ? fn(ud, old, &new) : errno != ENOMEM;
+		if (ok && new) {
+			errno = 0;
+			line = line_moved(text + l.s, l.e - l.s, old, new, dir, root);
+			ok = line || errno != ENOMEM;
+		}
+		if (line && *n == cap) {
+			hit_t *v = realloc(*hits, (cap = cap ? cap * 2 : 16) * sizeof *v);
+			if (v)
+				*hits = v;
+			else
+				ok = false;
+		}
+		if (ok && line) {
+			(*hits)[(*n)++] = (hit_t){l.s, new, line};
+		} else {
+			free(line);
+			free(new);
+		}
+		free(old);
+	}
+	return ok ? PL_OK : PL_IO;
+}
+
+static void free_hits(hit_t *hits, size_t n) {
+	for (size_t i = 0; i < n; i++) {
+		free(hits[i].new);
+		free(hits[i].line);
+	}
+	free(hits);
+}
+
+typedef struct {
+	char *text;
+	size_t len, cap;
+	pl_err_t rc;
+} out_t;
+
+/* n bytes more. PL_FULL past what could be read again (slurp takes files up to a read short of its cap). */
+static void put(out_t *o, const char *text, size_t n) {
+	if (o->rc != PL_OK || !n)
+		return;
+	if (o->len + n + 4096 + 1 > PL_FILE_MAX) {
+		o->rc = PL_FULL;
+		return;
+	}
+	if (o->len + n > o->cap) {
+		size_t cap = o->len + n + (o->len + n) / 4;
+		char *v = realloc(o->text, cap < PL_FILE_MAX ? cap : PL_FILE_MAX);
+		if (!v) {
+			o->rc = PL_IO;
+			return;
+		}
+		o->text = v;
+		o->cap = cap < PL_FILE_MAX ? cap : PL_FILE_MAX;
+	}
+	memcpy(o->text + o->len, text, n);
+	o->len += n;
+}
+
+static int cmp_strs(const void *a, const void *b) {
+	return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* text with its hits' lines rewritten. An entry that lists one of the new paths already goes, with its #EXTINF line:
+ * it was a file's that is gone, or would be there twice. */
+static void rewrite(const char *text, size_t len, size_t from, const char *dir, const char *root, const hit_t *hits,
+					size_t n, out_t *o) {
+	const char **news = malloc(n * sizeof *news);
+	if (!news) {
+		o->rc = PL_IO;
+		return;
+	}
+	for (size_t i = 0; i < n; i++)
+		news[i] = hits[i].new;
+	qsort(news, n, sizeof *news, cmp_strs);
+	size_t kept = 0, k = 0; /* text before kept is in o */
+	line_t info = {0};		/* the next entry's #EXTINF line, when it has one */
+	for (line_t l = {.next = from}; o->rc == PL_OK && next_line(text, len, &l);) {
+		if (!is_entry(text, &l)) {
+			if (l.e - l.s >= 8 && strncmp(text + l.s, "#EXTINF:", 8) == 0)
+				info = l;
+			continue;
+		}
+		if (k < n && hits[k].s == l.s) {
+			put(o, text + kept, l.s - kept);
+			put(o, hits[k].line, strlen(hits[k].line));
+			kept = l.e;
+			k++;
+		} else {
+			errno = 0;
+			char *path = line_path(text + l.s, l.e - l.s, dir, root);
+			if (!path && errno == ENOMEM)
+				o->rc = PL_IO;
+			if (path && bsearch(&path, news, n, sizeof *news, cmp_strs)) {
+				if (info.next) {
+					put(o, text + kept, info.start - kept);
+					kept = info.next;
+				}
+				put(o, text + kept, l.start - kept);
+				kept = l.next;
+			}
+			free(path);
+		}
+		info = (line_t){0};
+	}
+	put(o, text + kept, len - kept);
+	free(news);
+}
+
+pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn fn, void *ud, size_t *changed) {
 	if (changed)
 		*changed = 0;
 	if (!abs_path || !root || !fn)
 		return PL_IO;
 	plfile_recover(abs_path);
-	size_t len = 0, n = 0, listed, o = 0, cap = 0, kept = 0; /* kept: text before it is in out */
-	size_t info = SIZE_MAX;									  /* where the next entry's #EXTINF line starts */
-	char *text = slurp(abs_path, 0, &len), *dir = dir_of(abs_path), *out = NULL;
+	size_t len = 0, listed, n = 0;
+	hit_t *hits = NULL;
+	char *text = slurp(abs_path, 0, &len), *dir = dir_of(abs_path);
 	pl_err_t rc = !text || !dir ? PL_IO : nul_line(text, len, &listed) ? PL_UNREADABLE : PL_OK;
-	size_t pos = rc == PL_OK && len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
-	while (rc == PL_OK && pos < len) {
-		size_t s = pos, start = pos;
-		while (pos < len && text[pos] != '\r' && text[pos] != '\n')
-			pos++;
-		size_t e = pos++;
-		if (pos < len && text[e] == '\r' && text[pos] == '\n')
-			pos++;
-		while (s < e && (text[s] == ' ' || text[s] == '\t'))
-			s++;
-		while (e > s && (text[e - 1] == ' ' || text[e - 1] == '\t'))
-			e--;
-		char *old = e > s && text[s] != '#' ? line_path(text + s, e - s, dir, root) : NULL;
-		char *new = old ? fn(ud, old) : NULL;
-		bool gone = new && !*new;
-		char *line = gone ? strdup("") : new ? line_moved(text + s, e - s, old, new, dir, root) : NULL;
-		if (e - s >= 8 && strncmp(text + s, "#EXTINF:", 8) == 0)
-			info = start;
-		size_t from = info; /* the entry's, with what belongs to it */
-		if (e > s && text[s] != '#')
-			info = SIZE_MAX;
-		if (gone) {
-			s = from != SIZE_MAX ? from : start;
-			e = pos < len ? pos : len;
-		}
-		if (line && rc == PL_OK) {
-			size_t ll = strlen(line), need = o + (s - kept) + ll + (len - e) + 1;
-			if (need > cap) {
-				char *grown = realloc(out, need + need / 4);
-				if (grown) {
-					out = grown;
-					cap = need + need / 4;
-				} else {
-					rc = PL_IO;
-				}
-			}
-			if (rc == PL_OK) {
-				memcpy(out + o, text + kept, s - kept);
-				memcpy(out + o + (s - kept), line, ll);
-				o += s - kept + ll;
-				kept = e;
-				n++;
-				/* slurp takes files up to a read short of its cap: one it could not read again is not written. */
-				if (o + 4096 + 1 > PL_FILE_MAX)
-					rc = PL_FULL;
-			}
-		}
-		free(line);
-		free(new);
-		free(old);
-	}
+	struct stat st;
+	if (!text && stat(abs_path, &st) == 0 && st.st_size + 4096 + 1 > PL_FILE_MAX)
+		rc = PL_FULL; /* slurp's cap: nor the next time */
+	size_t from = rc == PL_OK && len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+	if (rc == PL_OK)
+		rc = find_hits(text, len, from, dir, root, fn, ud, &hits, &n);
 	if (rc == PL_OK && n) {
-		memcpy(out + o, text + kept, len - kept); /* (room was kept for it) */
-		o += len - kept;
-		rc = o + 4096 + 1 > PL_FILE_MAX ? PL_FULL : before && !before(ud, out, o) ? PL_IO : write_atomic(abs_path, dir, out, o);
+		out_t o = {.rc = PL_OK};
+		rewrite(text, len, from, dir, root, hits, n, &o);
+		rc = o.rc == PL_OK ? write_atomic(abs_path, dir, o.text, o.len) : o.rc;
+		free(o.text);
 	}
 	if (rc == PL_OK && changed)
 		*changed = n;
-	free(out);
+	free_hits(hits, n);
 	free(text);
 	free(dir);
 	return rc;

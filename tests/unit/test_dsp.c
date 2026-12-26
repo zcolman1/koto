@@ -3,6 +3,7 @@
 #include "test.h"
 #include "third_party/sonic/sonic.h"
 
+#include <errno.h>
 #include <float.h>
 #include <limits.h>
 #include <math.h>
@@ -21,6 +22,12 @@ static bool watch_alloc;
 static unsigned alloc_calls;
 static bool fail_write, fail_flush;
 static unsigned fail_realloc_after;
+unsigned test_alloc_fail_at; /* the so-manieth malloc, calloc or realloc from now fails (0: none); for other tests too */
+static bool alloc_fails(void) {
+	if (!test_alloc_fail_at || --test_alloc_fail_at) return false;
+	errno = ENOMEM;
+	return true;
+}
 void *__real_malloc(size_t n);
 void *__real_calloc(size_t n, size_t size);
 void *__real_realloc(void *p, size_t n);
@@ -29,16 +36,16 @@ int __real_sonicWriteShortToStream(sonicStream st, const short *in, int n);
 int __real_sonicFlushStream(sonicStream st);
 void *__wrap_malloc(size_t n) {
 	if (watch_alloc) alloc_calls++;
-	return __real_malloc(n);
+	return alloc_fails() ? NULL : __real_malloc(n);
 }
 void *__wrap_calloc(size_t n, size_t size) {
 	if (watch_alloc) alloc_calls++;
-	return __real_calloc(n, size);
+	return alloc_fails() ? NULL : __real_calloc(n, size);
 }
 void *__wrap_realloc(void *p, size_t n) {
 	if (watch_alloc) alloc_calls++;
 	if (fail_realloc_after && --fail_realloc_after == 0) return NULL;
-	return __real_realloc(p, n);
+	return alloc_fails() ? NULL : __real_realloc(p, n);
 }
 void __wrap_free(void *p) {
 	if (watch_alloc) alloc_calls++;
