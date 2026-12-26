@@ -525,6 +525,20 @@ lib_scan_preview_t library_scan_preview(library_t *l);
 int library_event_fd(library_t *l);
 bool library_poll_event(library_t *l, lib_event_t *ev);
 
+/* Files a scan found at another path (renamed or moved on a computer): old_paths[i], gone from the card, is now
+ * new_paths[i], both relative to the root; and the albums whose identity changed with them. */
+typedef struct {
+	char **old_paths, **new_paths;
+	size_t n;
+	char **old_albums, **new_albums;
+	size_t n_albums;
+} lib_moves_t;
+void library_moves_free(lib_moves_t *m);
+/* Takes what the scan found moved, for userdata_files_moved: false when there is none. It is there once the scan has
+ * removed the old paths' rows, before its next event (the covers, which can take minutes, come after). Freed by the
+ * caller with library_moves_free. */
+bool library_scan_take_moves(library_t *l, lib_moves_t *out);
+
 /* The writer, for the scanner: its own read-write connection, used only on
  * the thread that opened it. It does not refer to the library_t afterwards.
  * Album and artist ids are stable: put upserts them by identity and name, so
@@ -579,6 +593,12 @@ bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, ui
  * artists with no tracks left, and refreshes the albums that lost tracks.
  * *removed (may be NULL) gets the number of tracks deleted. */
 bool library_writer_remove_unseen(library_writer_t *w, uint32_t scan_id, size_t *removed);
+/* Before remove_unseen, of a walk that read every directory: the tracks not seen in scan_id whose files are gone, each
+ * with the one track new since the writer was opened that is the same file by its size, duration, format and tags. A
+ * track with no artist and no album tag, or whose match is not one to one among every track (a copy that stayed counts
+ * too), is left out. An album is given when all its tracks moved and make up all of another. *out is empty when there
+ * are none, or on error (false, logged). */
+bool library_writer_find_moves(library_writer_t *w, uint32_t scan_id, lib_moves_t *out);
 /* A rebuild (a damaged database, or another version's) sets the old one aside as <db>.old, and the scan's writer
  * (library_writer_open) reads it: a track put new takes the added it had there, by path, so Recently added survives.
  * Once a scan has walked the whole card, this detaches and removes it. */

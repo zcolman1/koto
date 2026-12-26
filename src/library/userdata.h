@@ -72,6 +72,13 @@ bool userdata_forget_prefix(userdata_t *ud, const char *root, const char *rel_pr
 bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_rel, const char *const *old_ids,
 						  const char *const *new_ids, size_t n_ids);
 
+/* Files renamed or moved on a computer, as a scan found them (library_scan_take_moves): what userdata_paths_moved
+ * moves, for each old_paths[i] (exactly that file) to new_paths[i], and each old_ids[i] to new_ids[i]. Unlike there
+ * nothing is ever replaced: a pair whose new path (or album) has any data already is left alone. One transaction, one
+ * pass over each table; false on error (logged), user.db as it was. */
+bool userdata_files_moved(userdata_t *ud, const char *const *old_paths, const char *const *new_paths, size_t n,
+						  const char *const *old_ids, const char *const *new_ids, size_t n_ids);
+
 /* One play's copy for the recap's log. day is the local YYYY-MM-DD of now (listen_day). */
 typedef struct {
 	char day[11];

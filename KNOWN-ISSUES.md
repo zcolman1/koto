@@ -24,8 +24,11 @@ install and recovery.
   UTF-16 (some Windows tools do this), and the first edit turns the file into UTF-8. One that is
   damaged, or has no byte order mark at its start, isn't changed, so nothing in it is lost; save it
   as UTF-8 on a computer to edit it on the R1.
-- **Renaming or moving files loses their history.** Favourites and play counts belong to a file's
-  path on the card. If you rename or move files on a computer, they start again with none.
+- **Renaming or moving files can lose their history.** Favourites, play counts and book places belong
+  to a file's path on the card. After you rename or move files on a computer, the next scan carries
+  them over when it can tell which file is which: the same size, length and tags, and no other copy.
+  Files that were also edited or retagged, have no artist or album tag, or have a copy on the card
+  start again with none. So do they if koto is stopped during that scan.
 
 ## Updates and the stock player
 
