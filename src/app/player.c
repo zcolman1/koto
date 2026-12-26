@@ -3949,7 +3949,6 @@ void player_attach(library_t *lib, userdata_t *ud) {
 		if (app.restore_index == 0 && app.restore_ms == 0) book_place(&restored, &app.restore_index, &app.restore_ms);
 	}
 	if (app.lib && app.ud) library_attach_userdata(app.lib, app.ud);
-	filemove_watch_scans(app.lib, app.ud);
 }
 
 void player_restore(void) {

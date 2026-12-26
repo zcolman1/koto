@@ -45,8 +45,6 @@ struct lib_scanner {
 	bool joinable;		  /* the library's thread only */
 	atomic_bool running;  /* cleared by the scan thread before its last event */
 	atomic_bool cancel;
-	void (*starting)(void *ctx); /* library_on_scan_start */
-	void *starting_ctx;
 	pthread_mutex_t held_mu; /* guards held, nheld, held_seq and preview */
 	lib_scan_preview_t preview;
 	struct {
@@ -692,8 +690,6 @@ bool library_scan_start(library_t *l) {
 	s->preview = (lib_scan_preview_t){0};
 	pthread_mutex_unlock(&s->held_mu);
 	atomic_store(&s->cancel, false);
-	if (s->starting)
-		s->starting(s->starting_ctx);
 	atomic_store(&s->running, true);
 	if (pthread_create(&s->thread, NULL, scan_main, s) != 0) {
 		atomic_store(&s->running, false);
@@ -701,14 +697,6 @@ bool library_scan_start(library_t *l) {
 	}
 	s->joinable = true;
 	return true;
-}
-
-void library_on_scan_start(library_t *l, void (*fn)(void *ctx), void *ctx) {
-	lib_scanner_t *s = library_scanner(l);
-	if (s) {
-		s->starting = fn;
-		s->starting_ctx = ctx;
-	}
 }
 
 bool library_scan_running(library_t *l) {

@@ -506,37 +506,29 @@ typedef struct {
 /* Starts a scan. False while one runs (or the thread cannot be made). Call
  * from the thread that opened the library. */
 bool library_scan_start(library_t *l);
-/* fn (NULL: none) is called in every library_scan_start that starts one, before the scan reads or writes a thing. */
-void library_on_scan_start(library_t *l, void (*fn)(void *ctx), void *ctx);
 /* A scan runs: from library_scan_start until just before its last event.
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);
 
-/* What whole scans found moved, in the order they did (a batch is one scan's). FILE: the file that was at olds[k][i] is
- * at news[k][i], paths relative to the root, and nothing is at the old one; ALBUM: the identities that changed with them;
- * TAKEN: old paths of earlier batches where another file is now (olds and news alike).
- * They are kept in library.db until library_moves_taken, so a power cut loses none. All three are the UI thread's. */
-enum { LIB_MOVED_FILE, LIB_MOVED_ALBUM, LIB_MOVED_TAKEN, LIB_MOVED_KINDS };
+/* What the last whole scan that found moved files recorded: the file that was at olds[i] is now at news[i] (paths
+ * relative to the root, nothing at the old one), and old_ids[i] -> new_ids[i] are the album identities that changed
+ * with them. Kept in library.db until library_moves_taken or replaced by a later scan that finds moves, so a power cut
+ * loses none. All three are the UI thread's. */
 typedef struct {
 	int64_t batch; /* its number, not 0 */
-	char **olds[LIB_MOVED_KINDS], **news[LIB_MOVED_KINDS];
-	size_t n[LIB_MOVED_KINDS];
-} lib_batch_t;
-typedef struct {
-	lib_batch_t *v;
+	char **olds, **news;
 	size_t n;
-	int64_t last;
+	char **old_ids, **new_ids;
+	size_t n_ids;
 } lib_moves_t;
-/* False when there are none, or on an error (logged; *ok, may be NULL, is false then); else free with library_moves_free. */
-bool library_moves(library_t *l, lib_moves_t *out, bool *ok);
+/* False when there are none, or on an error (logged); else free with library_moves_free. */
+bool library_moves(library_t *l, lib_moves_t *out);
 void library_moves_free(lib_moves_t *m);
 /* Forgets those moves. False when a scan holds the database (waits up to 100 ms): they come again. */
 bool library_moves_taken(library_t *l, const lib_moves_t *m);
 /* The key of the book the file at rel (relative to the root) is in, its first file: 1; 0 when it is in none (or the key is
  * longer than cap), -1 on an error (logged). */
 int library_book_of(library_t *l, const char *rel, char *key, size_t cap);
-/* Files were put since the last whole scan (or that cannot be told): the next one may find that they moved. */
-bool library_moves_noted(library_t *l);
 /* The absolute paths of every playlist, for library_free_paths (also when false: an error, logged). */
 bool library_playlist_paths(library_t *l, char ***out, size_t *n);
 

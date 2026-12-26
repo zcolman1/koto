@@ -68,10 +68,7 @@
  * above the newest one when the clock is behind it, so that newest first
  * holds whatever the clock says. */
 #define LATEST(now, column, table) "max(" now ", (SELECT coalesce(max(" column "), 0) + 1 FROM " table "))"
-/* And above moves_mark's (its column named as the table), also when the newest rows have gone since. */
-#define LATEST_MARKED(now, column, table) \
-	"max(" LATEST(now, column, table) ", coalesce((SELECT " table " FROM moves_mark), 0) + 1)"
-#define ADDED(table) LATEST_MARKED("?2", "added", table)
+#define ADDED(table) LATEST("?2", "added", table)
 #define BOOK_COLS "key, file, pos_ms, paused_at, played_at, finished"
 
 enum {
@@ -135,18 +132,18 @@ static const char *const query_sql[Q_COUNT] = {
 	[Q_DEL_ALBUM] = "DELETE FROM favourite_albums WHERE identity = ?1",
 	[Q_BOOK_GET] = "SELECT " BOOK_COLS " FROM books WHERE key = ?1",
 	/* An upsert, so that listened_ms (not in BOOK_COLS) is kept. */
-	[Q_BOOK_PUT] = "INSERT INTO books(" BOOK_COLS ") VALUES(?1, ?2, ?3, ?4, " LATEST_MARKED("?5", "played_at", "books")
+	[Q_BOOK_PUT] = "INSERT INTO books(" BOOK_COLS ") VALUES(?1, ?2, ?3, ?4, " LATEST("?5", "played_at", "books")
 				   ", ?6) ON CONFLICT(key) DO UPDATE SET file = excluded.file, pos_ms = excluded.pos_ms,"
 				   " paused_at = excluded.paused_at, played_at = excluded.played_at, finished = excluded.finished",
 	[Q_BOOK_LATEST] = "SELECT " BOOK_COLS " FROM books WHERE finished = 0 ORDER BY played_at DESC, rowid DESC LIMIT 1 OFFSET ?1",
 	/* A play: count + 1, last only grows. */
-	[Q_PLAYED] = "INSERT INTO plays(path, count, last) VALUES(?1, 1, " LATEST_MARKED("?2", "last", "plays")
+	[Q_PLAYED] = "INSERT INTO plays(path, count, last) VALUES(?1, 1, " LATEST("?2", "last", "plays")
 				 ") ON CONFLICT(path) DO UPDATE SET count = count + 1, last = excluded.last",
 	[Q_PLAY_COUNT] = "SELECT count FROM plays WHERE path = ?1",
 	[Q_DEL_PLAY] = "DELETE FROM plays WHERE path = ?1",
 	[Q_CLEAR_PLAYS] = "DELETE FROM plays",
-	[Q_PLAY_LOG_ADD] = "INSERT INTO play_log(id, at, day, path, title, artist, album, album_identity, duration_ms)"
-					   " VALUES(" LATEST_MARKED("1", "id", "play_log") ", ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+	[Q_PLAY_LOG_ADD] = "INSERT INTO play_log(at, day, path, title, artist, album, album_identity, duration_ms)"
+					   " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
 	[Q_CLEAR_PLAY_LOG] = "DELETE FROM play_log",
 	[Q_RECAP_SUMMARY_OFF] = "DELETE FROM recap_summary WHERE from_day <= ?1 AND to_day > ?1",
 	[Q_RECAP_COVERS_OFF] = "DELETE FROM recap_covers WHERE from_day <= ?1 AND to_day > ?1",
@@ -335,12 +332,8 @@ static const struct {
 #define TABLE_PLAYLIST_PLAYS                                                                                \
 	"CREATE TABLE IF NOT EXISTS playlist_plays(path TEXT PRIMARY KEY, last INTEGER NOT NULL);"
 
-/* The last batch of the moves scans found (library_moves) that was followed here; and how far each table was as the scan
- * that found them began (userdata_moves_mark): the newest favourite, play, and so on. */
-#define TABLES_FOLLOW                                                                                       \
-	"CREATE TABLE IF NOT EXISTS moves_followed(batch INTEGER NOT NULL);"                                     \
-	"CREATE TABLE IF NOT EXISTS moves_mark(favourites INTEGER NOT NULL, favourite_albums INTEGER NOT NULL,"  \
-	" plays INTEGER NOT NULL, books INTEGER NOT NULL, bookmarks INTEGER NOT NULL, play_log INTEGER NOT NULL);"
+/* The last batch of the moves scans found (library_moves) that was followed here. */
+#define TABLES_FOLLOW "CREATE TABLE IF NOT EXISTS moves_followed(batch INTEGER NOT NULL);"
 
 /* Makes the listening, shows, episodes, bookmarks, scrobbles, stations and playlist_plays tables, books.listened_ms and the late columns
  * (episodes.paused_at, shows.cover_failed, episodes.partial, shows.subscribed, stations.homepage) when missing.
@@ -1049,49 +1042,39 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 
 /* --- following files a scan found moved ---------------------------------------- */
 
-/* By temp.moved_ids (old -> new, the files; no new one is an old one). Nothing was at the new path at the last whole
- * scan: what it has from before the scan that found the file there (moves_mark) was another file's, long gone, and
- * makes way. What it got since, while that scan still ran, is the file's own: both count. */
+/* By temp.moved_ids (old -> new, the files; no new one is an old one). When the new path already has history, both
+ * are combined: favourites kept with the newer time, play counts added with the newer last time, play_log kept,
+ * book places merged by ud_rekey_sql, and bookmarks kept. */
 #define UD_NEWS "(SELECT new FROM temp.moved_ids)"
-#define UD_STALE(table, col) " AND " col " <= (SELECT " #table " FROM moves_mark)"
+#define UD_NOT_EPISODE "substr(key, 1, 4) <> 'pod:'"
 #define UD_FOLLOW(how, table, col) \
 	how " " table " SET " col " = m.new FROM temp.moved_ids m WHERE " table "." col " = m.old"
-/* Made a favourite again there: that is when. */
+/* Kept as a favourite with the newer time when both sides have one. */
 #define UD_NEWER(table, col)                                                                                \
 	"UPDATE " table " SET added = max(" table ".added, n.added) FROM temp.moved_ids m JOIN " table " n ON n." col " = m.new" \
 	" WHERE " table "." col " = m.old;"
-/* The log keeps what was played, under a name no file or album has. */
-#define UD_FOLLOW_LOG(col) "UPDATE play_log SET " col " = " col " || '/' WHERE " col " IN " UD_NEWS UD_STALE(play_log, "id") ";"
 static const char ud_follow_sql[] =
-	"DELETE FROM favourites WHERE path IN " UD_NEWS UD_STALE(favourites, "added") ";"
 	UD_NEWER("favourites", "path")
 	UD_FOLLOW("UPDATE OR REPLACE", "favourites", "path") ";"
-	"DELETE FROM plays WHERE path IN " UD_NEWS UD_STALE(plays, "last") ";"
 	"UPDATE plays SET count = plays.count + o.count, last = max(plays.last, o.last) FROM temp.moved_ids m"
 	" JOIN plays o ON o.path = m.old WHERE plays.path = m.new;"
 	UD_FOLLOW("UPDATE OR IGNORE", "plays", "path") ";"
 	"DELETE FROM plays WHERE path IN (SELECT old FROM temp.moved_ids);" /* (added above) */
-	UD_FOLLOW_LOG("path") UD_FOLLOW("UPDATE", "play_log", "path") ";"
-	"DELETE FROM books WHERE key IN " UD_NEWS UD_STALE(books, "played_at") ";"
-	/* Its file is gone, its book is not: back to the start of it. */
-	"UPDATE books SET file = key, pos_ms = 0 WHERE file IN " UD_NEWS UD_STALE(books, "played_at") ";"
+	UD_FOLLOW("UPDATE", "play_log", "path") ";"
 	UD_FOLLOW("UPDATE", "books", "file") ";"
 	UD_FOLLOW("UPDATE OR IGNORE", "books", "key") ";" /* (two places of one book: ud_rekey_sql) */
-	"DELETE FROM bookmarks WHERE (key IN " UD_NEWS " OR file IN " UD_NEWS ")" UD_STALE(bookmarks, "id") ";"
-	UD_FOLLOW("UPDATE", "bookmarks", "file") ";" UD_FOLLOW("UPDATE", "bookmarks", "key") ";";
+	UD_FOLLOW("UPDATE", "bookmarks", "file") ";"
+	UD_FOLLOW("UPDATE", "bookmarks", "key") " AND " UD_NOT_EPISODE ";";
 /* The albums, by their identities in temp.moved_ids; ud_move_sql's pairs' statements go with it. */
 #define UD_GONE(col) col " = CASE WHEN " col " IN " UD_NEWS " THEN " col " || '/' ELSE " col " END"
 static const char ud_follow_albums_sql[] =
-	"DELETE FROM favourite_albums WHERE identity IN " UD_NEWS UD_STALE(favourite_albums, "added") ";"
 	UD_NEWER("favourite_albums", "identity")
-	UD_FOLLOW_LOG("album_identity")
-	/* The finished periods' pages, likewise. */
+	/* Finished periods' pages keep a deleted album apart from the one that takes its identity. */
 	"UPDATE recap_covers SET album_identity = album_identity || '/' WHERE album_identity IN " UD_NEWS ";"
 	"UPDATE recap_summary SET " UD_GONE("album1") "," UD_GONE("album2") "," UD_GONE("album3") "," UD_GONE("album4")
 	" WHERE album1 IN " UD_NEWS " OR album2 IN " UD_NEWS " OR album3 IN " UD_NEWS " OR album4 IN " UD_NEWS;
 /* A book's place goes with its file: under the key of the book that is in now (another first file since a rename, or
  * another book). Two places of one book: the one listened to last, and the time of both. */
-#define UD_NOT_EPISODE "substr(key, 1, 4) <> 'pod:'"
 static const char ud_rekey_sql[] =
 	"CREATE TEMP TABLE moving AS SELECT b.*, r1_book_of(b.file) k FROM books b WHERE " UD_NOT_EPISODE ";"
 	"DELETE FROM temp.moving WHERE k IS NULL OR k = key;"
@@ -1160,57 +1143,32 @@ static bool durable_end(userdata_t *ud, bool ok, int64_t sync, const char *what)
 	return ok;
 }
 
-bool userdata_moves_mark(userdata_t *ud, bool on) {
-	int64_t there = 0, sync;
-	if (!ud)
-		return false;
-	if (int_query(ud->db, "SELECT count(*) FROM moves_mark", &there) == SQLITE_OK && (there > 0) == on)
-		return true;
-	if (!on) {
-		if (sql_ok(ud, "DELETE FROM moves_mark"))
-			return true;
-		log_db(ud->db, "moves mark");
-		return false;
-	}
-	/* On the card before the scan: its moves are, and mean nothing without it. */
-	bool ok = durable_begin(ud, &sync) && sql_ok(ud, "INSERT INTO moves_mark SELECT"
-		" (SELECT coalesce(max(added), 0) FROM favourites), (SELECT coalesce(max(added), 0) FROM favourite_albums),"
-		" (SELECT coalesce(max(last), 0) FROM plays), (SELECT coalesce(max(played_at), 0) FROM books),"
-		" (SELECT coalesce(max(id), 0) FROM bookmarks), (SELECT coalesce(max(id), 0) FROM play_log)"
-		" WHERE NOT EXISTS (SELECT 1 FROM moves_mark)");
-	return durable_end(ud, ok, sync, "moves mark");
-}
-
-bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,
-						  size_t *before) {
-	if (before)
-		*before = n;
-	if (!ud || !m || !n)
+bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, ud_book_of_fn book_of, void *ctx, bool *applied) {
+	if (applied)
+		*applied = false;
+	if (!ud || !m || !m->batch)
 		return false;
 	int64_t last = 0, sync;
 	if (int_query(ud->db, "SELECT coalesce(max(batch), 0) FROM moves_followed", &last) != SQLITE_OK) {
 		log_db(ud->db, "files followed");
 		return false;
 	}
-	size_t from = n;
-	while (from > 0 && m[from - 1].batch != last)
-		from--;
-	if (before)
-		*before = from;
-	if (from == n)
+	if (m->batch == last)
 		return true;
 	book_of_t b = {book_of, ctx};
 	bool ok = sql_ok(ud, UD_MOVED_IDS) &&
 			  sqlite3_create_function_v2(ud->db, "r1_book_of", 1, SQLITE_UTF8, &b, r1_book_of, NULL, NULL, NULL) == SQLITE_OK;
 	if (!durable_begin(ud, &sync))
 		ok = false;
-	for (size_t i = from; ok && i < n; i++)
-		ok = follow_batch(ud, &m[i]);
+	if (ok)
+		ok = follow_batch(ud, m);
 	char sql[120];
 	snprintf(sql, sizeof sql, "DELETE FROM moves_followed; INSERT INTO moves_followed VALUES(%lld)",
-			 (long long)m[n - 1].batch);
+			 (long long)m->batch);
 	ok = durable_end(ud, ok && sql_ok(ud, ud_rekey_sql) && sql_ok(ud, sql), sync, "files moved");
 	sqlite3_create_function_v2(ud->db, "r1_book_of", 1, SQLITE_UTF8, NULL, NULL, NULL, NULL, NULL);
+	if (applied)
+		*applied = ok;
 	return ok;
 }
 

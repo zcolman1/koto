@@ -39,7 +39,6 @@
 #include "src/device/prof.h"
 #include "src/app/btdac.h"
 #include "src/app/clock.h"
-#include "src/app/filemove.h"
 #include "src/app/night.h"
 #include "src/app/duties.h"
 #include "src/app/player.h"
@@ -270,16 +269,7 @@ static int scan_library(void) {
 		fprintf(stderr, "koto: %s\n", err);
 		return 1;
 	}
-	/* user.db, only when there is one: what the scan finds moved is followed there at koto's next start. */
-	char dir[1024], ud_file[1100];
-	dir_of(db, dir, sizeof dir);
-	snprintf(ud_file, sizeof ud_file, "%s/user.db", dir);
-	userdata_t *ud = access(ud_file, F_OK) == 0 ? userdata_open(dir, NULL) : NULL;
-	filemove_watch_scans(l, ud);
-	bool started = library_scan_start(l);
-	filemove_watch_scans(l, NULL);
-	userdata_close(ud);
-	if (!started) {
+	if (!library_scan_start(l)) {
 		fprintf(stderr, "koto: cannot start the scan\n");
 		library_close(l);
 		return 1;

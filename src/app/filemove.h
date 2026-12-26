@@ -50,10 +50,7 @@ bool filemove_listed(const char *abs);
 /* In place of rename(2) for the renames above (NULL: rename(2) again), for tests. */
 void filemove_rename_fn_for_test(int (*fn)(const char *, const char *));
 
-/* Each scan of lib's notes in ud, before it begins, what is there already (userdata_moves_mark), for
- * filemove_follow_scan. ud NULL: no more (before it is closed). */
-void filemove_watch_scans(library_t *lib, userdata_t *ud);
-/* user.db follows the files the last scans found moved on a computer (library_moves): favourites, plays, book places.
+/* user.db follows the files the last scan found moved on a computer (library_moves): favourites, plays, book places.
  * Then, when no scan runs, the library's playlists do, only the lines of the files moved changing (plfile_follow), and
  * only those whose old file is gone. A playlist that itself moved is read from where it is now, so its relative entries
  * may name nothing that moved. followed (may be NULL) hears of the album identities that changed, its paths "/". True
