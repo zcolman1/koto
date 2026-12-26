@@ -57,7 +57,8 @@ pub async fn run(net: &Net, url: &str, w: &mut dyn Write) -> Result<Done, Error>
     Ok(Done::Count(count))
 }
 
-/// The feed as UTF-8: one that says it is Latin-1 (read as Windows-1252, as browsers do) and is not UTF-8 is converted.
+/// The feed as UTF-8: one that says it is Latin-1 (read as Windows-1252, as browsers do) and is not UTF-8 is converted. UTF-8 under a
+/// wrong label with a few bad bytes is left as it is: most of its characters are good.
 fn utf8(xml: Vec<u8>) -> Vec<u8> {
     // 0x80 to 0x9F; the five codes it leaves out as they are.
     const HIGH: [char; 32] = [
@@ -68,7 +69,15 @@ fn utf8(xml: Vec<u8>) -> Vec<u8> {
     ];
     let head = String::from_utf8_lossy(&xml[..xml.len().min(200)]).to_ascii_lowercase();
     let decl = head.split_once("?>").map_or("", |(d, _)| d);
-    if !["iso-8859-1", "windows-1252"].iter().any(|e| decl.contains(e)) || std::str::from_utf8(&xml).is_ok() {
+    if !["iso-8859-1", "windows-1252"].iter().any(|e| decl.contains(e)) {
+        return xml;
+    }
+    let (mut good, mut bad) = (0, 0);
+    for c in xml.utf8_chunks() {
+        good += c.valid().chars().filter(|c| !c.is_ascii()).count();
+        bad += usize::from(!c.invalid().is_empty());
+    }
+    if bad <= good {
         return xml;
     }
     let mut s = String::with_capacity(xml.len() + xml.len() / 8);
@@ -474,6 +483,10 @@ mod tests {
         // UTF-8 under a wrong label stays as it is.
         let xml = "<?xml version='1.0' encoding='iso-8859-1'?><rss>\u{e9}</rss>".as_bytes();
         assert_eq!(utf8(xml.to_vec()), xml);
+        // So it does with a bad byte in it.
+        let mut xml = "<?xml version='1.0' encoding='iso-8859-1'?><rss>\u{e9}\u{e8}".as_bytes().to_vec();
+        xml.extend(b"\xe9 </rss>");
+        assert_eq!(utf8(xml.clone()), xml);
     }
 
     #[tokio::test]

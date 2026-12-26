@@ -131,7 +131,8 @@ async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, over
         0 => whole(net.get(url, None).await?)?,
         _ => match net.get(url, Some(have - back)).await {
             Ok(mut r) if r.status() == 206 => match content_range(&r) {
-                Some((from, total)) if from == have - back => {
+                // (a shorter file than the part is another one)
+                    Some((from, total)) if from == have - back && (total == 0 || total >= have) => {
                     first = goes_on(net, &mut r, part, from, back as usize).await?;
                     match first {
                         Some(_) => (r, have, total),
@@ -367,6 +368,28 @@ mod tests {
         let r = run(&Net::new(), &format!("{base}/ep.mp3"), &path, Limits::default(), &mut Vec::new()).await;
         assert_eq!(r, Ok(Done::Size(1200)));
         assert!(std::fs::read(&path).unwrap() == new, "spliced");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A shorter file whose bytes match the part's as far as they go: the part is not kept, or it would fail each time.
+    #[tokio::test]
+    async fn get_starts_again_when_the_file_is_shorter() {
+        let base = serve(|r| {
+            let from = r.headers().get("range").map(|v| v.to_str().unwrap()[6..].trim_end_matches('-').parse::<usize>().unwrap());
+            async move {
+                let new = content()[..390].to_vec();
+                let Some(from) = from else { return Response::new(full(new)) };
+                let range = format!("bytes {from}-389/390");
+                Response::builder().status(206).header("content-range", range).body(full(new[from..].to_vec())).unwrap()
+            }
+        })
+        .await;
+        let dir = tmpdir();
+        let path = dir.join("ep.mp3");
+        std::fs::write(dir.join("ep.mp3.part"), &content()[..400]).unwrap();
+        let r = run(&Net::new(), &format!("{base}/ep.mp3"), &path, Limits::default(), &mut Vec::new()).await;
+        assert_eq!(r, Ok(Done::Size(390)));
+        assert!(std::fs::read(&path).unwrap() == content()[..390]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
