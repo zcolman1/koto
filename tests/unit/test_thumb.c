@@ -964,6 +964,31 @@ static void test_thumb_jpeg_damaged(void) {
 	CHECK(rgb == NULL);
 }
 
+/* A few bytes make a scan, and each is a pass over the whole image: a file of
+ * thousands of empty ones would decode for hours. */
+static void test_thumb_jpeg_too_many_scans(void) {
+	static const uint8_t scan[10] = {0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0x10}; /* a DC refinement, no data */
+	enum { SCANS = 2000 };
+	size_t len;
+	uint8_t *data = slurp(COVERS "prog1080.jpg", &len);
+	uint8_t *many = malloc(len + SCANS * sizeof scan);
+	CHECK(data && many);
+	if (data && many) {
+		memcpy(many, data, len - 2); /* (all but the EOI) */
+		for (int k = 0; k < SCANS; k++)
+			memcpy(many + len - 2 + (size_t)k * sizeof scan, scan, sizeof scan);
+		memcpy(many + len - 2 + SCANS * sizeof scan, "\xff\xd9", 2);
+		uint8_t *rgb = NULL;
+		int side;
+		CHECK(thumb_jpeg_decode(&(thumb_src_t){.data = many, .len = len + SCANS * sizeof scan}, 400, 400,
+								THUMB_JPEG_RAM, NULL, NULL, &rgb, &side, NULL) == THUMB_JPEG_CANNOT_DECODE);
+		CHECK(rgb == NULL);
+		free(rgb);
+	}
+	free(data);
+	free(many);
+}
+
 /* From a file (here behind some other bytes, as a track's embedded cover is)
  * a JPEG is read as it decodes, and gives what it gives from memory, a cut one
  * included. A file that ends before its length, one that cannot be read and a
@@ -1077,6 +1102,7 @@ void run_thumb_tests(void) {
 	RUN(test_thumb_jpeg_spill_fails);
 	RUN(test_thumb_jpeg_gray_cmyk);
 	RUN(test_thumb_jpeg_damaged);
+	RUN(test_thumb_jpeg_too_many_scans);
 	RUN(test_thumb_jpeg_from_file);
 	RUN(test_thumb_square_rounds_as_division);
 }

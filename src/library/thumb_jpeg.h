@@ -35,10 +35,10 @@ typedef enum {
  * Coefficients over THUMB_JPEG_SPILL_MAX are TOO_LARGE before any is decoded.
  * A spill file that cannot be made (no such directory, or less free space
  * than it needs and 16 MiB) is NO_MEMORY. An image whose data stops early
- * keeps what there was, the rest grey; a file that ends before src->len is
- * CANNOT_DECODE. cancel (NULL: none) is checked between rows of blocks, where
- * it also waits for the UI's frame to end (uigate). max_side is at most
- * THUMB_JPEG_MAX_SIDE. */
+ * keeps what there was, the rest grey; a file that ends before src->len, or
+ * has over 100 scans, is CANNOT_DECODE. cancel (NULL: none) is checked between
+ * rows of blocks, where it also waits for the UI's frame to end (uigate).
+ * max_side is at most THUMB_JPEG_MAX_SIDE. */
 thumb_jpeg_result_t thumb_jpeg_decode(const thumb_src_t *src, int min_side, int max_side, size_t ram_cap,
 									  const char *spill_dir, const atomic_bool *cancel, uint8_t **rgb, int *side,
 									  int *read_errno);
