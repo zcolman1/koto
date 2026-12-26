@@ -3659,7 +3659,6 @@ struct library_writer {
 	char *root;			 /* the library's root, to re-read untagged files */
 	char root_name[256]; /* the title of the root folder's untagged album */
 	int64_t max_added;	 /* the largest added so far: new tracks stay above it, whatever the clock says */
-	int64_t added_before;	 /* max_added at open: a track with a larger added is new since */
 	bool strip;			 /* the articles rule every key but a genre's is made with, taken at open */
 	char *old_path;		 /* the database a rebuild set aside (set_aside), when there is one */
 	sqlite3_stmt *old_added; /* a track's added in it, by path (it attached as "old"), when it can be read */
@@ -3754,7 +3753,7 @@ static library_writer_t *writer_open(library_t *l, int busy_ms, bool old) {
 	sqlite3_stmt *m = NULL;
 	if (sqlite3_prepare_v2(w->db, "SELECT coalesce(max(added), 0) FROM tracks", -1, &m, NULL) == SQLITE_OK &&
 		sqlite3_step(m) == SQLITE_ROW)
-		w->max_added = w->added_before = sqlite3_column_int64(m, 0);
+		w->max_added = sqlite3_column_int64(m, 0);
 	sqlite3_finalize(m);
 	return w;
 }
@@ -4606,197 +4605,6 @@ static bool file_gone(const char *root, const char *rel) {
 	bool gone = lstat(full, &st) != 0 && (errno == ENOENT || errno == ENOTDIR);
 	free(full);
 	return gone;
-}
-
-/* --- files moved on a computer ----------------------------------------------- */
-
-void library_moves_free(lib_moves_t *m) {
-	if (!m)
-		return;
-	library_free_paths(m->old_paths, m->n);
-	library_free_paths(m->new_paths, m->n);
-	library_free_paths(m->old_albums, m->n_albums);
-	library_free_paths(m->new_albums, m->n_albums);
-	*m = (lib_moves_t){0};
-}
-
-/* The tracks to compare, in memory: ids and what is looked at first, not their texts. kind 0: gone, 1: new, 2: any
- * other track of the same size (it makes the match ambiguous). */
-#define MOVES_TABLES                                                                                            \
-	"DROP TABLE IF EXISTS temp.cand; DROP TABLE IF EXISTS temp.relink;"                                         \
-	"CREATE TEMP TABLE cand(size INTEGER, id INTEGER, kind INTEGER NOT NULL,"                                   \
-	" PRIMARY KEY(size, id)) WITHOUT ROWID;"                                                       \
-	"CREATE TEMP TABLE relink(gone INTEGER PRIMARY KEY, fresh INTEGER NOT NULL);"
-#define CAND_GONE "INSERT INTO temp.cand SELECT size, id, 0 FROM tracks WHERE seen <> ?1 AND id NOT IN" \
-				  " (SELECT id FROM temp.checked WHERE scan = ?1) AND size > 0"
-#define CAND_NEW "INSERT INTO temp.cand SELECT size, id, 1 FROM tracks WHERE seen = ?1 AND added > ?2" \
-				 " AND size > 0"
-#define CAND_REST "INSERT OR IGNORE INTO temp.cand SELECT t.size, t.id, 2 FROM tracks t WHERE EXISTS" \
-				  " (SELECT 1 FROM temp.cand c WHERE c.size = t.size)"
-/* In the table's order, so only the tracks of one size are sorted at a time. quote() keeps the texts apart. The
- * duration is left out: for some files it is an estimate, which a newer koto makes otherwise than the row's. */
-#define CAND_ROWS "SELECT c.size, quote(t.title) || quote(t.artist) || quote(t.album_artist) ||"        \
-				  " quote(t.album) || quote(t.genre) || quote(t.codec) || t.disc || ',' || t.number || ',' ||"         \
-				  " t.year || ',' || t.rate || ',' || t.bits || ',' || t.channels ident, c.kind, c.id, t.path"         \
-				  " FROM temp.cand c CROSS JOIN tracks t ON t.id = c.id WHERE t.title <> ''"                           \
-				  " AND (t.artist <> '' OR t.album <> '' OR t.album_artist <> '')"                                     \
-				  " ORDER BY c.size, ident"
-#define MOVED_ALBUMS "SELECT o.identity, n.identity FROM temp.relink r JOIN tracks g ON g.id = r.gone"                 \
-					 " JOIN tracks f ON f.id = r.fresh JOIN albums o ON o.id = g.album_id"                             \
-					 " JOIN albums n ON n.id = f.album_id WHERE o.id <> n.id GROUP BY o.id"                            \
-					 " HAVING min(n.id) = max(n.id) AND count(*) = (SELECT count(*) FROM tracks WHERE album_id = o.id)" \
-					 " AND count(*) = (SELECT count(*) FROM tracks WHERE album_id = n.id)"
-
-/* One INSERT into temp.cand; how many rows, -1 on error. */
-static int cand_fill(library_writer_t *w, const char *sql, int64_t a, int64_t b, int nbind) {
-	sqlite3_stmt *s = NULL;
-	bool ok = sqlite3_prepare_v2(w->db, sql, -1, &s, NULL) == SQLITE_OK;
-	if (ok && nbind > 0)
-		sqlite3_bind_int64(s, 1, a);
-	if (ok && nbind > 1)
-		sqlite3_bind_int64(s, 2, b);
-	ok = ok && sqlite3_step(s) == SQLITE_DONE;
-	if (!ok)
-		log_db(w->db, "moves");
-	int n = ok ? sqlite3_changes(w->db) : -1;
-	sqlite3_finalize(s);
-	return n;
-}
-
-static bool pair_add(char ***olds, char ***news, size_t *n, size_t *cap, const char *a, const char *b) {
-	if (*n == *cap) {
-		size_t ncap = *cap ? *cap * 2 : 16;
-		char **v = realloc(*olds, ncap * sizeof *v);
-		if (!v)
-			return false;
-		*olds = v;
-		if (!(v = realloc(*news, ncap * sizeof *v)))
-			return false;
-		*news = v;
-		*cap = ncap;
-	}
-	char *x = strdup(a), *y = strdup(b);
-	if (!x || !y) {
-		free(x);
-		free(y);
-		return false;
-	}
-	(*olds)[*n] = x;
-	(*news)[(*n)++] = y;
-	return true;
-}
-
-/* The tracks at hand that are the same by CAND_ROWS. */
-typedef struct {
-	int64_t size, gone_id, new_id;
-	char *ident, *gone, *fresh;
-	size_t n;
-} same_t;
-
-static void same_clear(same_t *g) {
-	free(g->ident);
-	free(g->gone);
-	free(g->fresh);
-	*g = (same_t){0};
-}
-
-/* Nothing is at the old path; or, on a card that ignores case, only the new path's own file is (its case was changed: not
- * compared as text, as the card folds more than ASCII). */
-static bool file_moved(const char *root, const char *from, const char *to) {
-	if (file_gone(root, from))
-		return true;
-	char *a = join_path(root, from), *b = join_path(root, to);
-	struct stat sa, sb;
-	bool same = a && b && lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
-	free(a);
-	free(b);
-	return same;
-}
-
-/* The group is done: a pair when it is one gone and one new, and nothing else. A file still at the old path was not
- * moved (it could not be read, or its folder is not a music folder now). */
-static bool same_end(library_writer_t *w, sqlite3_stmt *add, same_t *g, lib_moves_t *m, size_t *cap) {
-	bool ok = true;
-	if (g->n == 2 && g->gone && g->fresh && file_moved(w->root, g->gone, g->fresh)) {
-		sqlite3_bind_int64(add, 1, g->gone_id);
-		sqlite3_bind_int64(add, 2, g->new_id);
-		ok = run(w, add) && pair_add(&m->old_paths, &m->new_paths, &m->n, cap, g->gone, g->fresh);
-	}
-	same_clear(g);
-	return ok;
-}
-
-static bool find_pairs(library_writer_t *w, lib_moves_t *m) {
-	sqlite3_stmt *s = NULL, *add = NULL;
-	bool ok = sqlite3_prepare_v2(w->db, CAND_ROWS, -1, &s, NULL) == SQLITE_OK &&
-			  sqlite3_prepare_v2(w->db, "INSERT INTO temp.relink(gone, fresh) VALUES(?1, ?2)", -1, &add, NULL) == SQLITE_OK;
-	same_t g = {0};
-	size_t cap = 0;
-	int rc = SQLITE_ERROR;
-	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
-		int64_t size = sqlite3_column_int64(s, 0);
-		const char *ident = (const char *)sqlite3_column_text(s, 1), *path = (const char *)sqlite3_column_text(s, 4);
-		if (!ident || !path) {
-			ok = false;
-			break;
-		}
-		if (g.n && (g.size != size || strcmp(g.ident, ident) != 0))
-			ok = same_end(w, add, &g, m, &cap);
-		if (ok && !g.n) {
-			g.size = size;
-			ok = (g.ident = strdup(ident)) != NULL;
-		}
-		g.n++;
-		int kind = sqlite3_column_int(s, 2);
-		if (ok && kind == 0 && !g.gone) {
-			g.gone_id = sqlite3_column_int64(s, 3);
-			ok = (g.gone = strdup(path)) != NULL;
-		} else if (ok && kind == 1 && !g.fresh) {
-			g.new_id = sqlite3_column_int64(s, 3);
-			ok = (g.fresh = strdup(path)) != NULL;
-		}
-	}
-	ok = ok && rc == SQLITE_DONE && same_end(w, add, &g, m, &cap);
-	same_clear(&g);
-	sqlite3_finalize(s);
-	sqlite3_finalize(add);
-	return ok;
-}
-
-static bool find_albums(library_writer_t *w, lib_moves_t *m) {
-	sqlite3_stmt *s = NULL;
-	bool ok = sqlite3_prepare_v2(w->db, MOVED_ALBUMS, -1, &s, NULL) == SQLITE_OK;
-	size_t cap = 0;
-	int rc = SQLITE_ERROR;
-	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
-		const char *a = (const char *)sqlite3_column_text(s, 0), *b = (const char *)sqlite3_column_text(s, 1);
-		ok = a && b && pair_add(&m->old_albums, &m->new_albums, &m->n_albums, &cap, a, b);
-	}
-	ok = ok && rc == SQLITE_DONE;
-	sqlite3_finalize(s);
-	return ok;
-}
-
-bool library_writer_find_moves(library_writer_t *w, uint32_t scan_id, lib_moves_t *out) {
-	*out = (lib_moves_t){0};
-	if (!w)
-		return false;
-	if (w->old_added) /* a rebuild: a path put new here was known before it */
-		return true;
-	int n = sqlite3_exec(w->db, MOVES_TABLES, NULL, NULL, NULL) == SQLITE_OK ? 1 : -1;
-	if (n > 0)
-		n = cand_fill(w, CAND_GONE, scan_id, 0, 1);
-	if (n > 0)
-		n = cand_fill(w, CAND_NEW, scan_id, w->added_before, 2);
-	bool ok = n >= 0;
-	if (n > 0)
-		ok = cand_fill(w, CAND_REST, 0, 0, 0) >= 0 && find_pairs(w, out) && (out->n == 0 || find_albums(w, out));
-	if (!ok) {
-		log_db(w->db, "moves");
-		library_moves_free(out);
-	}
-	sqlite3_exec(w->db, "DROP TABLE IF EXISTS temp.cand; DROP TABLE IF EXISTS temp.relink", NULL, NULL, NULL);
-	return ok;
 }
 
 /* The ids of the rows of a select (id, path[, album_id]) whose files are gone; their albums into albums. */

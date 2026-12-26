@@ -45,9 +45,8 @@ struct lib_scanner {
 	bool joinable;		  /* the library's thread only */
 	atomic_bool running;  /* cleared by the scan thread before its last event */
 	atomic_bool cancel;
-	pthread_mutex_t held_mu; /* guards held, nheld, held_seq, preview and moves */
+	pthread_mutex_t held_mu; /* guards held, nheld, held_seq and preview */
 	lib_scan_preview_t preview;
-	lib_moves_t moves; /* found moved, until library_scan_take_moves */
 	struct {
 		bool set;
 		uint64_t seq;
@@ -139,30 +138,6 @@ lib_scan_preview_t library_scan_preview(library_t *l) {
 	lib_scan_preview_t preview = s->preview;
 	pthread_mutex_unlock(&s->held_mu);
 	return preview;
-}
-
-/* The scan's moves for the library's reader; m is empty after. */
-static void give_moves(lib_scanner_t *s, lib_moves_t *m) {
-	if (!m->n)
-		return;
-	printf("library: %zu files were renamed or moved\n", m->n);
-	pthread_mutex_lock(&s->held_mu);
-	library_moves_free(&s->moves);
-	s->moves = *m;
-	pthread_mutex_unlock(&s->held_mu);
-	*m = (lib_moves_t){0};
-}
-
-bool library_scan_take_moves(library_t *l, lib_moves_t *out) {
-	*out = (lib_moves_t){0};
-	lib_scanner_t *s = library_scanner(l);
-	if (!s)
-		return false;
-	pthread_mutex_lock(&s->held_mu);
-	*out = s->moves;
-	s->moves = (lib_moves_t){0};
-	pthread_mutex_unlock(&s->held_mu);
-	return out->n > 0;
 }
 
 /* An event with the totals so far. */
@@ -586,17 +561,10 @@ static outcome_t run(scan_t *sc, char *msg, size_t cap) {
 	if (!root_id(root, &after) || after.st_dev != before.st_dev || after.st_ino != before.st_ino)
 		return fail(msg, cap, MSG_ROOT);
 	bool removed = true;
-	/* Only a whole walk says what is gone. Not found out: the files start again with no history, as new ones. */
-	lib_moves_t moves = {0};
-	if (!sc->incomplete && sc->totals.added > 0)
-		library_writer_find_moves(sc->w, sc->scan_id, &moves);
 	if (sc->incomplete)
 		fprintf(stderr, "library: the walk was incomplete; nothing removed\n");
 	else if ((removed = library_writer_remove_unseen(sc->w, sc->scan_id, &sc->totals.removed)))
 		library_writer_drop_old(sc->w); /* every track on the card is in again */
-	if (removed)
-		give_moves(sc->s, &moves);
-	library_moves_free(&moves);
 	t = lap(sc, PH_REMOVE, t);
 	if (!removed)
 		return fail(msg, cap, "cannot write the library database");
@@ -698,15 +666,6 @@ lib_scanner_t *lib_scanner_create(library_t *l) {
 	return s;
 }
 
-void library_scan_stop(library_t *l) {
-	lib_scanner_t *s = library_scanner(l);
-	if (!s || !s->joinable)
-		return;
-	atomic_store(&s->cancel, true);
-	pthread_join(s->thread, NULL);
-	s->joinable = false;
-}
-
 void lib_scanner_destroy(lib_scanner_t *s) {
 	if (!s)
 		return;
@@ -715,7 +674,6 @@ void lib_scanner_destroy(lib_scanner_t *s) {
 		pthread_join(s->thread, NULL);
 	}
 	msgq_destroy(s->events);
-	library_moves_free(&s->moves);
 	pthread_mutex_destroy(&s->held_mu);
 	free(s);
 }

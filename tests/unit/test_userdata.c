@@ -2822,58 +2822,6 @@ static void test_listen_week_and_summary(void) {
 	ud_env_free(&e);
 }
 
-/* Files a scan found moved: everything follows, nothing already at a new path is replaced, and a failure changes
- * nothing. */
-static void test_userdata_files_moved(void) {
-	ud_env_t e;
-	ud_env_init(&e);
-	userdata_t *ud = ud_open(&e, NULL);
-	if (ud) {
-		static const char *const olds[] = {"a", "b", "book/1", "c"}, *const news[] = {"x/a", "x/b", "y/1", "x/c"};
-		static const char *const ids[] = {"f\x1fO\x1f" "1", "f\x1fP\x1f" "1"}, *const nids[] = {"f\x1fO\x1f" "2", "f\x1fP\x1f" "2"};
-		ud_play_t log = {.day = "2026-01-02", .title = "T", .artist = "R", .album = "O"};
-		snprintf(log.album_identity, sizeof log.album_identity, "%s", ids[0]);
-		CHECK(userdata_set_favourite(ud, "a", true, 10));
-		CHECK(userdata_played(ud, "a", UD_PLAY_LOG_FROM + 5, &log));
-		CHECK(userdata_set_favourite(ud, "a/under", true, 11)); /* not that file: it stays */
-		/* b has plays, and its new path a favourite already: neither changes. */
-		CHECK(userdata_played(ud, "b", 20, NULL) && userdata_played(ud, "b", 21, NULL));
-		CHECK(userdata_set_favourite(ud, "x/b", true, 12));
-		/* c's new path was played already. */
-		CHECK(userdata_played(ud, "c", 22, NULL) && userdata_played(ud, "c", 23, NULL) && userdata_played(ud, "x/c", 24, NULL));
-		userdata_book_t b = {.file = "book/1", .pos_ms = 777, .played_at = 30}, got;
-		CHECK(userdata_book_put(ud, "book/1", &b));
-		CHECK(userdata_bookmark_add(ud, "book/1", "book/1", 5, 6));
-		CHECK(userdata_set_favourite_album(ud, ids[0], true, 40) && userdata_set_favourite_album(ud, ids[1], true, 41) &&
-			  userdata_set_favourite_album(ud, nids[1], true, 42));
-
-		/* Two to one path is refused whole. */
-		static const char *const same[] = {"z", "z", "z", "z"};
-		CHECK(!userdata_files_moved(ud, olds, same, 4, NULL, NULL, 0));
-		CHECK(userdata_is_favourite(ud, "a") && !userdata_is_favourite(ud, "z"));
-
-		CHECK(userdata_files_moved(ud, NULL, NULL, 0, NULL, NULL, 0));
-		for (int again = 0; again < 2; again++) { /* a second time changes nothing */
-			CHECK(userdata_files_moved(ud, olds, news, 4, ids, nids, 2));
-			CHECK(userdata_is_favourite(ud, "x/a") && !userdata_is_favourite(ud, "a"));
-			CHECK(userdata_is_favourite(ud, "a/under"));
-			CHECK(userdata_play_count(ud, "x/a") == 1 && userdata_play_count(ud, "a") == 0);
-			CHECK(userdata_play_count(ud, "b") == 2 && userdata_play_count(ud, "x/b") == 0);
-			CHECK(userdata_is_favourite(ud, "x/b"));
-			CHECK(userdata_play_count(ud, "c") == 2 && userdata_play_count(ud, "x/c") == 1);
-			CHECK(!userdata_book_get(ud, "book/1", &got));
-			CHECK(userdata_book_get(ud, "y/1", &got) && got.pos_ms == 777 && strcmp(got.file, "y/1") == 0);
-			CHECK(userdata_is_favourite_album(ud, nids[0]) && !userdata_is_favourite_album(ud, ids[0]));
-			CHECK(userdata_is_favourite_album(ud, nids[1]) && userdata_is_favourite_album(ud, ids[1]));
-		}
-		userdata_close(ud);
-		CHECK(ud_db_int(e.db, "SELECT count(*) FROM bookmarks WHERE key = 'y/1' AND file = 'y/1'") == 1);
-		CHECK(ud_db_int(e.db, "SELECT count(*) FROM play_log WHERE path = 'x/a' AND album_identity = 'f\x1fO\x1f' || '2'") == 1);
-		CHECK(ud_db_int(e.db, "SELECT count(*) FROM favourites") == 3);
-	}
-	ud_env_free(&e);
-}
-
 void run_userdata_tests(void) {
 	RUN(test_play_log_table_added);
 	RUN(test_play_log_with_plays);
@@ -2961,5 +2909,4 @@ void run_userdata_tests(void) {
 	RUN(test_stations_upgrade);
 	RUN(test_stations_homepage);
 	RUN(test_listen_week_and_summary);
-	RUN(test_userdata_files_moved);
 }

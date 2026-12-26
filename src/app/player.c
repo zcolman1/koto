@@ -2840,23 +2840,7 @@ static bool forgets_retry(void) {
 	return fop.nforgets == 0;
 }
 
-/* Files renamed or moved on a computer keep their favourites and plays: user.db follows what the scan found. */
-static void follow_moves(void) {
-	lib_moves_t m;
-	if (!app.lib || !library_scan_take_moves(app.lib, &m)) return;
-	if (app.ud && !userdata_files_moved(app.ud, (const char *const *)m.old_paths, (const char *const *)m.new_paths, m.n,
-										(const char *const *)m.old_albums, (const char *const *)m.new_albums, m.n_albums))
-		fprintf(stderr, "koto: user.db did not follow %zu moved files\n", m.n);
-	library_moves_free(&m);
-}
-
-void player_library_stop(void) {
-	if (app.lib) library_scan_stop(app.lib);
-	follow_moves();
-}
-
 void player_library_event(const lib_event_t *ev) {
-	follow_moves();
 	if (fop.nforgets && (ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED || ev->type == LIB_COVERS_DONE))
 		forgets_retry();
 	if (fop.rescan && app.lib && (ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED) &&

@@ -20,8 +20,6 @@
   instead of to the next chapter or episode. Music still skips tracks.
 
 ### Library and files
-- Files you rename or move on a computer keep their favourites, play counts and book places
-  after the next scan, when koto can tell which file is which.
 - Playlists saved as UTF-16 (some Windows tools do this) open and can be edited. The first edit
   saves them as UTF-8.
 - MP3s with a constant bitrate and no length header show their total time, and the length in
