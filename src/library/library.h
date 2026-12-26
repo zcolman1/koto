@@ -538,6 +538,8 @@ void library_moves_free(lib_moves_t *m);
  * removed the old paths' rows, before its next event (the covers, which can take minutes, come after). Freed by the
  * caller with library_moves_free. */
 bool library_scan_take_moves(library_t *l, lib_moves_t *out);
+/* Cancels a scan that runs and waits for it to end (library_close does too): what it found moved can still be taken. */
+void library_scan_stop(library_t *l);
 
 /* The writer, for the scanner: its own read-write connection, used only on
  * the thread that opened it. It does not refer to the library_t afterwards.

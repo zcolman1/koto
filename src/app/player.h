@@ -155,6 +155,8 @@ bool player_episode_queued(const char *abs_path, ud_episode_t *out);
 void player_queue_drop(const char *abs_path);
 /* The library's events: at a scan's end (or its covers'), the Folders deletes it could not forget meanwhile. */
 void player_library_event(const lib_event_t *ev);
+/* Before library_close: ends a scan, and user.db follows the files it found moved. */
+void player_library_stop(void);
 /* The DSP settings again (R1_DSP's, for the tests) with this speed: a book's,
  * or 100 for music. Logged as "dsp: ...". */
 void player_send_speed(int x100);

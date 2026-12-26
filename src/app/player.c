@@ -2850,6 +2850,11 @@ static void follow_moves(void) {
 	library_moves_free(&m);
 }
 
+void player_library_stop(void) {
+	if (app.lib) library_scan_stop(app.lib);
+	follow_moves();
+}
+
 void player_library_event(const lib_event_t *ev) {
 	follow_moves();
 	if (fop.nforgets && (ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED || ev->type == LIB_COVERS_DONE))

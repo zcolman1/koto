@@ -1039,13 +1039,16 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 }
 
 /* Files a scan found moved: the pairs go into temp.moved_files, those with data at the new path are dropped, and each
- * table follows in one pass. No OR REPLACE: a row in the way (there is none by then) undoes it all. */
+ * table follows in one pass. No OR REPLACE: a row in the way (there is none by then) undoes it all. OR FAIL, as the whole
+ * transaction is undone anyway: SQLite then keeps no journal of the statement, which is in RAM on the R1, and with a
+ * long play log takes much of it (so does UPDATE FROM). */
 #define UD_FILES "CREATE TEMP TABLE IF NOT EXISTS moved_files(old TEXT PRIMARY KEY, new TEXT NOT NULL UNIQUE);" UD_MOVED_IDS \
 	";DELETE FROM temp.moved_files; DELETE FROM temp.moved_ids"
 /* (The inner IN keeps the list in memory to the paths in question, not every play's.) */
 #define UD_KEEP(table, col) "DELETE FROM temp.moved_files WHERE new IN (SELECT " col " FROM " table " WHERE " col \
 	" IN (SELECT new FROM temp.moved_files));"
-#define UD_FOLLOW(table, col) "UPDATE " table " SET " col " = m.new FROM temp.moved_files m WHERE " table "." col " = m.old;"
+#define UD_FOLLOW(table, col) "UPDATE OR FAIL " table " SET " col " = (SELECT new FROM temp.moved_files WHERE old = " table "." col \
+	") WHERE " col " IN (SELECT old FROM temp.moved_files);"
 static const char ud_files_sql[] =
 	UD_KEEP("favourites", "path") UD_KEEP("plays", "path") UD_KEEP("books", "key") UD_KEEP("books", "file")
 	UD_KEEP("bookmarks", "key") UD_KEEP("bookmarks", "file") UD_KEEP("play_log", "path")

@@ -486,6 +486,7 @@ int main(int argc, char **argv) {
 	thumbs_shutdown();
 	if (lib) {
 		loop_remove(loop, library_event_fd(lib));
+		player_library_stop();
 		library_close(lib);
 	}
 	userdata_close(ud); /* after the library, which has user.db attached: this one checkpoints it */

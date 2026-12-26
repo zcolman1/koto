@@ -4621,26 +4621,26 @@ void library_moves_free(lib_moves_t *m) {
 }
 
 /* The tracks to compare, in memory: ids and what is looked at first, not their texts. kind 0: gone, 1: new, 2: any
- * other track of the same size and duration (it makes the match ambiguous). */
+ * other track of the same size (it makes the match ambiguous). */
 #define MOVES_TABLES                                                                                            \
 	"DROP TABLE IF EXISTS temp.cand; DROP TABLE IF EXISTS temp.relink;"                                         \
-	"CREATE TEMP TABLE cand(size INTEGER, duration_ms INTEGER, id INTEGER, kind INTEGER NOT NULL,"              \
-	" PRIMARY KEY(size, duration_ms, id)) WITHOUT ROWID;"                                                       \
+	"CREATE TEMP TABLE cand(size INTEGER, id INTEGER, kind INTEGER NOT NULL,"                                   \
+	" PRIMARY KEY(size, id)) WITHOUT ROWID;"                                                       \
 	"CREATE TEMP TABLE relink(gone INTEGER PRIMARY KEY, fresh INTEGER NOT NULL);"
-#define CAND_GONE "INSERT INTO temp.cand SELECT size, duration_ms, id, 0 FROM tracks WHERE seen <> ?1 AND id NOT IN" \
-				  " (SELECT id FROM temp.checked WHERE scan = ?1) AND size > 0 AND duration_ms > 0"
-#define CAND_NEW "INSERT INTO temp.cand SELECT size, duration_ms, id, 1 FROM tracks WHERE seen = ?1 AND added > ?2" \
-				 " AND size > 0 AND duration_ms > 0"
-#define CAND_REST "INSERT OR IGNORE INTO temp.cand SELECT t.size, t.duration_ms, t.id, 2 FROM tracks t WHERE EXISTS" \
-				  " (SELECT 1 FROM temp.cand c WHERE c.size = t.size AND c.duration_ms = t.duration_ms)"
-/* In the table's order, so only the tracks of one size and duration are sorted at a time. quote() keeps the texts
- * apart. */
-#define CAND_ROWS "SELECT c.size, c.duration_ms, quote(t.title) || quote(t.artist) || quote(t.album_artist) ||"        \
+#define CAND_GONE "INSERT INTO temp.cand SELECT size, id, 0 FROM tracks WHERE seen <> ?1 AND id NOT IN" \
+				  " (SELECT id FROM temp.checked WHERE scan = ?1) AND size > 0"
+#define CAND_NEW "INSERT INTO temp.cand SELECT size, id, 1 FROM tracks WHERE seen = ?1 AND added > ?2" \
+				 " AND size > 0"
+#define CAND_REST "INSERT OR IGNORE INTO temp.cand SELECT t.size, t.id, 2 FROM tracks t WHERE EXISTS" \
+				  " (SELECT 1 FROM temp.cand c WHERE c.size = t.size)"
+/* In the table's order, so only the tracks of one size are sorted at a time. quote() keeps the texts apart. The
+ * duration is left out: for some files it is an estimate, which a newer koto makes otherwise than the row's. */
+#define CAND_ROWS "SELECT c.size, quote(t.title) || quote(t.artist) || quote(t.album_artist) ||"        \
 				  " quote(t.album) || quote(t.genre) || quote(t.codec) || t.disc || ',' || t.number || ',' ||"         \
 				  " t.year || ',' || t.rate || ',' || t.bits || ',' || t.channels ident, c.kind, c.id, t.path"         \
 				  " FROM temp.cand c CROSS JOIN tracks t ON t.id = c.id WHERE t.title <> ''"                           \
 				  " AND (t.artist <> '' OR t.album <> '' OR t.album_artist <> '')"                                     \
-				  " ORDER BY c.size, c.duration_ms, ident"
+				  " ORDER BY c.size, ident"
 #define MOVED_ALBUMS "SELECT o.identity, n.identity FROM temp.relink r JOIN tracks g ON g.id = r.gone"                 \
 					 " JOIN tracks f ON f.id = r.fresh JOIN albums o ON o.id = g.album_id"                             \
 					 " JOIN albums n ON n.id = f.album_id WHERE o.id <> n.id GROUP BY o.id"                            \
@@ -4688,7 +4688,7 @@ static bool pair_add(char ***olds, char ***news, size_t *n, size_t *cap, const c
 
 /* The tracks at hand that are the same by CAND_ROWS. */
 typedef struct {
-	int64_t size, ms, gone_id, new_id;
+	int64_t size, gone_id, new_id;
 	char *ident, *gone, *fresh;
 	size_t n;
 } same_t;
@@ -4700,12 +4700,11 @@ static void same_clear(same_t *g) {
 	*g = (same_t){0};
 }
 
-/* Nothing is at the old path; or, on a card that ignores case, only the new path's own file is (its case was changed). */
+/* Nothing is at the old path; or, on a card that ignores case, only the new path's own file is (its case was changed: not
+ * compared as text, as the card folds more than ASCII). */
 static bool file_moved(const char *root, const char *from, const char *to) {
 	if (file_gone(root, from))
 		return true;
-	if (strcasecmp(from, to) != 0)
-		return false;
 	char *a = join_path(root, from), *b = join_path(root, to);
 	struct stat sa, sb;
 	bool same = a && b && lstat(a, &sa) == 0 && lstat(b, &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
@@ -4735,26 +4734,25 @@ static bool find_pairs(library_writer_t *w, lib_moves_t *m) {
 	size_t cap = 0;
 	int rc = SQLITE_ERROR;
 	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
-		int64_t size = sqlite3_column_int64(s, 0), ms = sqlite3_column_int64(s, 1);
-		const char *ident = (const char *)sqlite3_column_text(s, 2), *path = (const char *)sqlite3_column_text(s, 5);
+		int64_t size = sqlite3_column_int64(s, 0);
+		const char *ident = (const char *)sqlite3_column_text(s, 1), *path = (const char *)sqlite3_column_text(s, 4);
 		if (!ident || !path) {
 			ok = false;
 			break;
 		}
-		if (g.n && (g.size != size || g.ms != ms || strcmp(g.ident, ident) != 0))
+		if (g.n && (g.size != size || strcmp(g.ident, ident) != 0))
 			ok = same_end(w, add, &g, m, &cap);
 		if (ok && !g.n) {
 			g.size = size;
-			g.ms = ms;
 			ok = (g.ident = strdup(ident)) != NULL;
 		}
 		g.n++;
-		int kind = sqlite3_column_int(s, 3);
+		int kind = sqlite3_column_int(s, 2);
 		if (ok && kind == 0 && !g.gone) {
-			g.gone_id = sqlite3_column_int64(s, 4);
+			g.gone_id = sqlite3_column_int64(s, 3);
 			ok = (g.gone = strdup(path)) != NULL;
 		} else if (ok && kind == 1 && !g.fresh) {
-			g.new_id = sqlite3_column_int64(s, 4);
+			g.new_id = sqlite3_column_int64(s, 3);
 			ok = (g.fresh = strdup(path)) != NULL;
 		}
 	}

@@ -698,6 +698,15 @@ lib_scanner_t *lib_scanner_create(library_t *l) {
 	return s;
 }
 
+void library_scan_stop(library_t *l) {
+	lib_scanner_t *s = library_scanner(l);
+	if (!s || !s->joinable)
+		return;
+	atomic_store(&s->cancel, true);
+	pthread_join(s->thread, NULL);
+	s->joinable = false;
+}
+
 void lib_scanner_destroy(lib_scanner_t *s) {
 	if (!s)
 		return;

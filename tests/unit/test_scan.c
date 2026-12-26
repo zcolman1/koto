@@ -2168,6 +2168,10 @@ static void test_scan_moves_found(void) {
 		CHECK(scan_moves(l, NULL, NULL));
 		move_file(&e, "A/1.m4a", "A/one.m4a");
 		CHECK(scan_moves(l, "A/1.m4a", "A/one.m4a"));
+		sqlite3 *raw = NULL; /* a row whose length was estimated otherwise, by an older koto */
+		CHECK(sqlite3_open(e.db, &raw) == SQLITE_OK &&
+			  sqlite3_exec(raw, "UPDATE tracks SET duration_ms = duration_ms + 5000", NULL, NULL, NULL) == SQLITE_OK);
+		sqlite3_close(raw);
 		move_file(&e, "A/one.m4a", "A/One.m4a"); /* its case alone */
 		CHECK(scan_moves(l, "A/one.m4a", "A/One.m4a"));
 		library_close(l);
