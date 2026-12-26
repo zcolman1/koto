@@ -849,6 +849,7 @@ void bt_woke(void) {
 	 * meanwhile opens no PCM that is gone. No toast (bt.resuming); the wake's POWERED tries bt.last at once. */
 	if (bt.audio[0] && !bt.receiver) feed(BTP_EV_STANDBY_DROP);
 	btstack_resume();
+	changed(); /* "Turning on…" until its POWERED */
 }
 
 bool bt_starting(void) {
@@ -1084,7 +1085,7 @@ size_t bt_devices(ui_bt_device_t *out, size_t cap) {
 void bt_state(ui_bt_state_t *out) {
 	memset(out, 0, sizeof *out);
 	out->on = bt.on;
-	out->starting = bt.on && !bt.up;
+	out->starting = bt.on && (!bt.up || bt.resuming); /* after a wake too: the devices are gone until it is up */
 	out->audio = bt.audio[0] != '\0';
 	snprintf(out->pending, sizeof out->pending, "%s", bt.want);
 	if (out->audio) {

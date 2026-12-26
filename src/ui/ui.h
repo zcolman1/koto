@@ -124,7 +124,7 @@ typedef struct {
 	int ncodecs;
 	char codec_pref[8];
 } ui_bt_device_t;
-/* bt_state: on is bt.on (starting: on, the stack not up yet); while a device is connected for
+/* bt_state: on is bt.on (starting: on, the stack not up yet, or not again after a wake); while a device is connected for
  * audio, audio is true with its address, name and codec ("SBC", "AAC"). pending: the device a
  * pair or connect is in flight for (the person's, or a try of bt.last), "" none. */
 typedef struct {

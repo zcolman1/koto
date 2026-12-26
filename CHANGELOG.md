@@ -35,6 +35,8 @@
 
 ### Fixes
 - Playing a track with a very long title over Bluetooth could crash koto.
+- The Bluetooth page says **Turning on…** after the R1 wakes from sleep, instead of showing no
+  devices until Bluetooth is back.
 - A radio station could stay silent after a pause, or stop just after it was started.
 - Holding a song and then sliding no longer queues it under its menu.
 - Podcast feeds with a bare "&" or older text encodings can be added, and a podcast download that
