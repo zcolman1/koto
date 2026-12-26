@@ -110,8 +110,11 @@ def _fakeroot_script(sqsh, root, overlays, new_sqsh, keep_stock=(), drop=()):
     for overlay in overlays:
         # Overlay files belong to root on the device, whoever owns them here,
         # and directories that already exist keep their stock mode and owner.
-        lines.append(f"tar -C {q(overlay)} --owner=0 --group=0 -cf - . | "
-                     f"tar -C {q(root)} {' '.join(TAR_EXTRACT_OPTS)}")
+        # Through a file, not a pipe: sh gives a pipe's last status only, so a file the first tar could not read
+        # would be missing from the image without a word.
+        tarball = Path(root).parent / "overlay.tar"
+        lines.append(f"tar -C {q(overlay)} --owner=0 --group=0 -cf {q(tarball)} .")
+        lines.append(f"tar -C {q(root)} {' '.join(TAR_EXTRACT_OPTS)} <{q(tarball)}")
     lines.append(f"mksquashfs {q(root)} {q(new_sqsh)} {' '.join(MKSQUASHFS_OPTS)} >/dev/null")
     return "\n".join(lines) + "\n"
 
