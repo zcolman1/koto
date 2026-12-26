@@ -5331,7 +5331,7 @@ static bool move_followed(library_writer_t *w, const move_t *m) {
 		"UPDATE fresh SET path = " MOVED("path") " WHERE " MOVE_OLD,
 		"UPDATE moves SET new = " MOVED("new") " WHERE kind = 0 AND (new = ?1 OR (new >= ?2 AND new < ?3))",
 		/* Onto a path that same batch left: no plain move any more (keeps new disjoint from old). */
-		"DELETE FROM moves WHERE kind = 0 AND EXISTS (SELECT 1 FROM moves o WHERE o.kind = 0 AND o.old = moves.new)",
+		"DELETE FROM moves WHERE kind = 0 AND new IN (SELECT old FROM moves WHERE kind = 0)",
 	};
 	int there = follows(w);
 	bool ok = there >= 0;
