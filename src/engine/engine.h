@@ -275,6 +275,11 @@ bool engine_play(engine_t *e, const char *const *paths, size_t n, size_t start);
  * the new queue's. For the thread that makes those requests. */
 bool engine_event_stale(engine_t *e, const engine_event_t *ev);
 
+/* Whether a stale event is to be left out: it tells of the replaced queue's tracks, or of its end, which the new
+ * queue has none of. An EV_STATE still counts (the new queue may say only a change of it), as do the events that are
+ * of no queue. */
+bool engine_event_dead(engine_t *e, const engine_event_t *ev);
+
 /* Whether a track now being opened is no longer wanted: a newer queue or a
  * CMD_STOP waits. For a source whose open can take long, to give up (failed or
  * lost, the engine then tries no more tracks and reports nothing). Engine

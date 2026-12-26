@@ -5653,6 +5653,36 @@ static void test_engine_play_while_failing(void) {
 	decoder_add_source(NULL);
 }
 
+/* A queue that began and ended unread before the next one was asked for: its
+ * tracks and its end are told as dead, its states are not, nor anything of
+ * the new queue. */
+static void test_engine_old_queue_events_dead(void) {
+	source_on();
+	ctx_t c;
+	ctx_init(&c, NULL);
+	const char *old[] = {FIX "album_vorbis_1.ogg"}, *new[] = {SRC_4S};
+	CHECK(engine_play(c.e, old, 1, 0));
+	sleep_ms(1500);
+	CHECK(engine_play(c.e, new, 1, 0));
+	int dead[2] = {0}, live[2] = {0}; /* EV_TRACK, EV_QUEUE_END */
+	bool state_dead = false;
+	engine_event_t ev;
+	for (int i = 0; i < 1000 && !live[1]; i++) {
+		while (engine_poll_event(c.e, &ev)) {
+			int *n = engine_event_dead(c.e, &ev) ? dead : live;
+			if (ev.type == EV_TRACK) n[0]++;
+			if (ev.type == EV_QUEUE_END) n[1]++;
+			if (ev.type == EV_STATE && n == dead) state_dead = true;
+		}
+		sleep_ms(5);
+	}
+	CHECK(dead[0] == 1 && dead[1] == 1);
+	CHECK(live[0] == 1 && live[1] == 1);
+	CHECK(!state_dead);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
 /* A pause, or a write that finds the device gone, while the output still
  * holds the previous track's tail reloads that track, and finds its source
  * gone: one EV_STATE PAUSED, then its EV_TRACK and "source gone" only (no
@@ -7734,6 +7764,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_refused_skips);
 	RUN(test_engine_stop_while_failing);
 	RUN(test_engine_play_while_failing);
+	RUN(test_engine_old_queue_events_dead);
 	RUN(test_engine_tail_reload_source_lost);
 	RUN(test_engine_live_restore_opens_at_0);
 	RUN(test_engine_live_restore_lost_resumes_at_0);

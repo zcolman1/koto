@@ -1413,6 +1413,11 @@ bool engine_event_stale(engine_t *e, const engine_event_t *ev) {
 	return ev->gen != atomic_load(&e->posted);
 }
 
+bool engine_event_dead(engine_t *e, const engine_event_t *ev) {
+	bool of_queue = ev->type == EV_TRACK || ev->type == EV_POSITION || ev->type == EV_ERROR || ev->type == EV_QUEUE_END;
+	return of_queue && engine_event_stale(e, ev);
+}
+
 bool engine_open_moot(engine_t *e) {
 	return atomic_load(&e->stops) > 0 || atomic_load(&e->posted) > atomic_load(&e->gen);
 }
