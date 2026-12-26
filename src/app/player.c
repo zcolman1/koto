@@ -75,6 +75,7 @@
 #define PAUSE_CLOSE_MS 30000
 #define POSITION_FAST_MS 500 /* EV_POSITION while Now Playing is open */
 #define PREV_RESTART_MS 3000 /* as the engine's (do_prev) */
+#define EPISODE_END_MS 1000 /* a paused episode this near its end is at it, for Next (next_skips) */
 #define POSITION_SLOW_MS 5000 /* otherwise: enough for the 30 s position save */
 #define SEEK_NEAR_MS 500 /* an EV_POSITION up to this short of a seek's place is from after it */
 #define DELETING_TOAST_MS 500 /* a delete still running after this says so */
@@ -1867,6 +1868,18 @@ static void skip(bool next, bool always) {
 	if (send_skip(next, always)) sleep_moved();
 }
 
+/* Next skips on in the book or the episode (book.next_forward, Settings > Controls), not to the next chapter or
+ * episode. In a show queue that is stopped (played out), or paused at its episode's end, it is Next as ever: a skip
+ * would start the episode again, or go nowhere. */
+static bool next_skips(void) {
+	if (!app.book[0] || strcmp(prefs_get("book.next_forward", "0"), "1") != 0) return false;
+	if (!episode_of(app.book) || app.state == ENGINE_PLAYING) return true;
+	size_t file;
+	uint64_t ms;
+	if (app.state == ENGINE_STOPPED) return false;
+	return !app.track_ms || !book_place_now(&file, &ms) || (long)file != app.track_index || ms + EPISODE_END_MS < app.track_ms;
+}
+
 void player_key(key_action_t a) {
 	/* The USB DAC mode: no local playback; the play key and the skips are the host's media keys,
 	 * before a book's sleep timer can take them (nothing plays here to extend). */
@@ -1894,8 +1907,7 @@ void player_key(key_action_t a) {
 	case KEY_ACT_VOL_DOWN: change_volume(-VOLUME_STEP); break;
 	case KEY_ACT_PLAYPAUSE: toggle(); break;
 	case KEY_ACT_NEXT:
-		/* book.next_forward (Settings > Controls): on in a book or an episode, not to the next one or chapter */
-		if (app.book[0] && strcmp(prefs_get("book.next_forward", "0"), "1") == 0) player_skip_step(true);
+		if (next_skips()) player_skip_step(true);
 		else skip(true, false);
 		break;
 	case KEY_ACT_PREV: skip(false, false); break;

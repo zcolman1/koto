@@ -16,8 +16,8 @@
 ### Audiobooks and podcasts
 - Choose how far the back and forward buttons in audiobooks and podcasts skip: 15, 30, 45 or 60
   seconds, under **Settings > Controls > Skip back** and **Skip forward**. Turn on **Next skips
-  forward** below them and Next skips that far too, instead of to the next chapter or episode.
-  Music still skips tracks.
+  forward** below them and the Next button on the side, or on headphones, skips that far too,
+  instead of to the next chapter or episode. Music still skips tracks.
 
 ## 0.9.2 (beta)
 

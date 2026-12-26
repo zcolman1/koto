@@ -584,7 +584,7 @@ static void pair_done(const bt_event_t *ev) {
 
 /* Spec 7: Play resumes (the car sends one at connect: never a pause), Pause
  * and Stop pause, PlayPause toggles, Next and Previous skip (by chapter in a
- * book), as the keys do. In the USB DAC mode Play, Pause and PlayPause are the
+ * book, or Next by book.forward_s with book.next_forward on), as the keys do. In the USB DAC mode Play, Pause and PlayPause are the
  * host's Play/Pause (a toggle: the R1 cannot know the host's state), and Next
  * and Previous its skips (player_key's); Stop pauses nothing there. */
 static void button(bt_player_cmd_t c) {
