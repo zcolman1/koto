@@ -774,6 +774,17 @@ static void col_text(sqlite3_stmt *s, int i, char *out, size_t cap) {
 	utf8_sanitize(t ? t : "", t ? (size_t)sqlite3_column_bytes(s, i) : 0, out, cap);
 }
 
+/* A key byte for byte, as it is looked up again: col_text would trim the space a cut one can end in. One that does not
+ * fit is "" (cannot be: they are made to the size they are kept in). */
+static void col_key(sqlite3_stmt *s, int i, char *out, size_t cap) {
+	const char *t = (const char *)sqlite3_column_text(s, i);
+	size_t n = t ? (size_t)sqlite3_column_bytes(s, i) : 0;
+	if (n >= cap)
+		n = 0;
+	memcpy(out, t ? t : "", n);
+	out[n] = '\0';
+}
+
 /* root + "/" + rel, malloc'd. */
 static char *join_path(const char *root, const char *rel) {
 	size_t rl = strlen(root), n = strlen(rel);
@@ -2628,8 +2639,8 @@ static void read_book(sqlite3_stmt *s, lib_book_t *b) {
 	b->duration_ms = (uint64_t)sqlite3_column_int64(s, 6);
 	col_text(s, 7, b->series, sizeof b->series);
 	col_text(s, 8, b->series_part, sizeof b->series_part);
-	col_text(s, 9, b->series_key, sizeof b->series_key);
-	col_text(s, 10, b->author_key, sizeof b->author_key);
+	col_key(s, 9, b->series_key, sizeof b->series_key);
+	col_key(s, 10, b->author_key, sizeof b->author_key);
 }
 
 size_t library_book_count(library_t *l) {
@@ -2708,7 +2719,7 @@ size_t library_book_authors(library_t *l, size_t offset, size_t limit, lib_book_
 	size_t n = 0;
 	while (n < limit && sqlite3_step(s) == SQLITE_ROW) {
 		lib_book_author_t *a = &out[n++];
-		col_text(s, 0, a->key, sizeof a->key);
+		col_key(s, 0, a->key, sizeof a->key);
 		col_text(s, 1, a->name, sizeof a->name);
 		a->books = (size_t)sqlite3_column_int64(s, 2);
 	}
@@ -2731,7 +2742,7 @@ size_t library_book_series(library_t *l, size_t offset, size_t limit, lib_book_s
 	size_t n = 0;
 	while (n < limit && sqlite3_step(s) == SQLITE_ROW) {
 		lib_book_series_t *r = &out[n++];
-		col_text(s, 0, r->key, sizeof r->key);
+		col_key(s, 0, r->key, sizeof r->key);
 		col_text(s, 1, r->name, sizeof r->name);
 		col_text(s, 2, r->author, sizeof r->author);
 		col_text(s, 3, r->cover, sizeof r->cover);
@@ -5171,11 +5182,12 @@ void library_writer_playlist_covers(library_writer_t *w, const atomic_bool *canc
 		}
 		after = sqlite3_column_int64(s, 0);
 		char rel[1024], old[LIB_PLAYLIST_COVERS * 28];
-		col_text(s, 1, rel, sizeof rel);
+		col_key(s, 1, rel, sizeof rel); /* a file's path: not made NFC or valid UTF-8 */
 		col_text(s, 2, old, sizeof old);
 		bool had = sqlite3_column_type(s, 2) != SQLITE_NULL;
 		done(s);
-		update_playlist_covers(w, after, rel, had ? old : NULL);
+		if (rel[0])
+			update_playlist_covers(w, after, rel, had ? old : NULL);
 	}
 }
 
