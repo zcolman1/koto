@@ -145,6 +145,8 @@ static void accent_roles(palette_t *p, bool is_light, int h) {
 	double press_min = is_light ? 3.0 : 2.8;
 	bool white = palette_contrast(PAL_WHITE, p->accent_fill) >= 3.0 && palette_contrast(PAL_WHITE, p->accent_pressed) >= press_min;
 	p->on_accent = white ? PAL_WHITE : PAL_BLACK;
+	p->second_fill = capped(h + 60, is_light ? 84 : 100, 61, 0.42);
+	p->on_second = palette_contrast(PAL_WHITE, p->second_fill) >= 3.0 ? PAL_WHITE : PAL_BLACK;
 }
 
 const palette_t *palette_get(appearance_t a, accent_t hue) {

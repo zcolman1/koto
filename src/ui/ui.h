@@ -351,7 +351,7 @@ typedef struct {
 } ui_amb_state_t;
 
 typedef struct {
-	/* shuffle: -1 keep, 0 off, 1 on. label: saved as the queue's source.
+	/* shuffle: -1 keep (a tap on a track), 0 off (Play), 1 on. label: saved as the queue's source.
 	 * origin: opaque text saved with the label (the page the queue came from); NULL or "" for none. */
 	void (*play)(const char *const *paths, size_t n, size_t start, int shuffle, const char *label,
 				 const char *origin);
@@ -394,7 +394,7 @@ typedef struct {
 	void (*positions)(bool fast);         /* 500 ms while Now Playing is open, else 5000 ms */
 
 	/* A book queue (nothing for music). The moves work playing, paused or
-	 * released, and a paused book stays paused. book_skip: -15000 or +30000
+	 * released, and a paused book stays paused. book_skip: delta_ms
 	 * across chapters and files, clamped to the book (past its end: the end,
 	 * which finishes it). book_chapter: -1 the chapter's start (within its
 	 * first 3 s the previous one's), +1 the next one's (none on the last).
@@ -438,8 +438,8 @@ typedef struct {
 	bool (*queue_move)(size_t from, size_t to);
 	bool (*queue_remove)(size_t pos);
 	bool (*queue_clear)(void); /* all but the playing track; ui_queue_changed is called before it returns */
-	/* Play next (next=true) or Add to queue: paths (absolute, borrowed for the call), n >= 1; label for the toast
-	 * when n == 1 (the title). Nothing loaded: they become the queue and play. Returns false when refused (toasted;
+	/* Play next (next=true: behind the tracks it lined up before) or Add to queue (the end): paths (absolute, borrowed for the call), n >= 1; title for
+	 * the toast, which has an Undo (the track's, or what n > 1 are: an album's name). Nothing loaded: they become the queue and play. Returns false when refused (toasted;
 	 * a book's or a show queue's: "Not while a book plays", "Not while a podcast plays"). */
 	bool (*queue_add)(const char *const *paths, size_t n, bool next, const char *title);
 	/* Folders' Delete: count first (async), then delete (async). Results come to ui_fileop_counted / ui_fileop_done. */
@@ -881,6 +881,13 @@ void ui_library_empty_line(ui_empty_page_t page, char *buf, size_t cap);
 void ui_toast(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 /* The same with an icon: glyph (an ICON_* string of icons_r24) left of the text. */
 void ui_toast_icon(const char *glyph, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+/* A toast with an Undo button: said over what, one line each, cut with dots, for 3 s (a finger on the button holds it).
+ * Undo calls undo, once, which toasts what came of it; a tap beside the button goes through to the page. */
+void ui_toast_undo(const char *said, const char *what, void (*undo)(void));
+/* There is nothing to undo any more: such a toast goes, any other stays. */
+void ui_toast_undo_drop(void);
+/* Every pointer reading, as ui_volume_touch: true while the touch under way began on the Undo button. */
+bool ui_toast_touch(bool pressed, int32_t x, int32_t y);
 /* The volume pop-up, as a phone's: a tall pill at the right edge, beside the side keys, filled from the bottom
  * level of max (0: 100), the speaker at its foot and the level at its top; it fades out 1.5 s after the last call. */
 void ui_volume_popup(int level, int max);
@@ -898,7 +905,7 @@ void ui_volume_set_size(int size);
 void ui_volume_preview(void);
 /* For the host checks: the pop-up shows (not fading out), the level it shows, and a finger has it (grown). */
 void ui_volume_state(bool *shown, int *level, bool *grown);
-/* The toast's container, its icon and text labels inside (hidden when none shows): the host
+/* The toast's container, its labels inside (hidden when none shows): the host
  * checks read it. */
 struct _lv_obj_t *ui_toast_obj(void);
 /* The pill that tells how far a scan is, its label inside (hidden when none shows): for the host checks too. */

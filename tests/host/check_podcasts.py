@@ -292,6 +292,41 @@ def case_resume_button(rig):
     return "show header resumes the episode begun last and pauses it; Play latest with none; the subscription in the bar"
 
 
+def case_next_forward(rig):
+    """Next with book.next_forward on: 30 s on in the episode, not to the next one."""
+    fork_show(rig.srv, [rig.srv.episode("f4", "Whisks", T0 + 3 * DAY)])
+    rig.subscribe("fork")
+    ids = [rig.episode_id(g) for g in ("f4", "f3")]
+    rig.run([*WIFI, *(f"pod download {i}" for i in ids), "podwait idle 20000"])
+    fifo = PacedFifo(rig.base / "pcm", 44100 * 4)  # in real time, as in case_resume_button
+    try:
+        out = rig.run([f"episode {ids[1]}", "await playing 1 5000", "wait 1000", "key next down", "wait 60", "key next up",
+                       "wait 900", "key play down", "wait 60", "key play up", "await playing 0 5000", "wait 500"],
+                      settings="book.next_forward=1\n", env={"R1_PCM": fifo.pcm})
+    finally:
+        fifo.close()
+    assert "await: timed out" not in out, out
+    pos = dict(rig.db("SELECT guid, pos_ms FROM episodes"))
+    assert 30000 < pos["f3"] < 40000 and pos["f4"] == 0, (pos, out)
+    # Paused, to the episode's end, and from there to the next one; that one played out, Next starts nothing again.
+    nxt = ["key next down", "wait 60", "key next up", "wait 900"]
+    with sqlite3.connect(rig.base / "db/user.db") as db:
+        db.execute("UPDATE episodes SET pos_ms = 0")
+    fifo = PacedFifo(rig.base / "pcm2", 44100 * 4)
+    try:
+        out = rig.run([f"episode {ids[1]}", "await playing 1 5000", "wait 500", "key play down", "wait 60", "key play up",
+                       "await playing 0 5000", *nxt, *nxt, "mini", *nxt, "mini", "playing", "key play down", "wait 60",
+                       "key play up", "await playing 1 5000", "await playing 0 15000", "wait 500", "volume", *nxt, "playing"],
+                      settings="book.next_forward=1\n", env={"R1_PCM": fifo.pcm})
+    finally:
+        fifo.close()
+    assert "await: timed out" not in out, out
+    assert re.findall(r"^mini: (.*)$", out, re.M) == ["Ladles", "Whisks"], out
+    assert re.findall(r"^playing: (\d)$", out, re.M) == ["0", "0"], out
+    assert "book: to file" not in out[out.rindex("\nvolume: "):], out  # nothing started again, however short
+    return "with its switch on, Next moves 30 s on in an episode, to the next one from its end, and restarts none played out"
+
+
 def case_download(rig):
     """A download: the file under Podcasts/<Show>/ (a safe name), no .part left, episodes.file set; standby held
     off meanwhile."""
@@ -417,7 +452,7 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_download,
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_next_forward, case_download,
                                   case_cancel, case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]

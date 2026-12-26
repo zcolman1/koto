@@ -66,7 +66,7 @@ static bool track_of(size_t row, size_t *track) {
 
 static void on_tap(lv_event_t *e) {
 	size_t t;
-	if (track_of(vlist_index_of(lv_event_get_current_target(e)), &t)) rows_play(&s.q, t, 0, s.label);
+	if (track_of(vlist_index_of(lv_event_get_current_target(e)), &t)) rows_play(&s.q, t, -1, s.label);
 }
 
 static void on_play(lv_event_t *e) {

@@ -1,4 +1,4 @@
-# Known issues in koto 0.9.0 (beta)
+# Known issues in koto 0.9.2 (beta)
 
 These are known problems in this release. Most have a workaround. See the [README](README.md) for
 install and recovery.
@@ -21,16 +21,19 @@ install and recovery.
   text. A playlist saved as UTF-16 (some Windows tools do this) isn't changed by Add to playlist,
   Remove or Edit, so it isn't overwritten; save it as UTF-8 to edit it on the R1.
 - **Some moved files lose their history.** When you rename or move files on a computer, koto finds
-  them at its next scan and keeps their favourites, play counts and book places. It can't when you
-  also change their tags or convert them, when a scan ran while they were off the card, or when there
-  are several copies it can't tell apart; nor when koto rebuilds its library before it has caught up
-  with the move.
-- **Renumbered songs keep the wrong history.** When a file takes a name another file had (you renumber
-  an album, or swap two songs), favourites, play counts and playlist entries stay with the name, not
-  the song. Rename in one step to names that weren't in use and they follow.
+  them at its next scan and keeps their favourites, play counts and book places. It can't when a
+  file has no title tag and you rename it (moving it to another folder with the same name still
+  works), when you also change tags or convert the file, when a scan ran while it was off the card,
+  when there are several copies it can't tell apart, or when koto rebuilds its library before
+  catching up with the move.
+- **Reused paths keep or combine old history.** When a file takes a name another file had in the same
+  scan (you renumber an album, or swap two songs), favourites, play counts and playlist entries stay
+  with the name, not the song; rename in one step to names that weren't in use and they follow. When
+  a moved file takes the path of a song deleted earlier, the old song's history is combined with it
+  instead of discarded.
 - **Some playlists don't follow moved files.** That's when the playlist itself was also moved to
-  another folder, is saved as UTF-16, or spells a file's name with other capital letters than the
-  file has.
+  another folder, is saved as UTF-16, spells a file's name with other capital letters than the
+  file has, or couldn't be written before a later scan found more moved files.
 
 ## Updates and the stock player
 

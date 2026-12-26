@@ -1386,7 +1386,9 @@ static void go_artist(int64_t id, const char *name) {
 	nav_go(SCR_ARTIST, (intptr_t)id);
 }
 
-bool rows_set_favourite(const char *key, bool album, bool on) {
+/* Makes a track (key: its path relative to the root) or an album (its identity) a favourite, or no more one, and
+ * toasts it, or why it could not. True when it was saved. */
+static bool set_favourite(const char *key, bool album, bool on) {
 	userdata_t *u = ui_userdata();
 	if (!u) {
 		/* With the card, user.db could not be opened (logged at start-up). */
@@ -1427,7 +1429,7 @@ static void qs_chosen(void *ud, int choice) {
 	case QA_ALBUM: go_album(qs.go_album); break;
 	case QA_ARTIST: go_artist(qs.go_artist, qs.artist); break;
 	case QA_FAV:
-		if (rows_set_favourite(qs.key, qs.album, !qs.was_fav) && qs.changed) qs.changed();
+		if (set_favourite(qs.key, qs.album, !qs.was_fav) && qs.changed) qs.changed();
 		break;
 	case QA_DELETE: rows_delete_confirm(qs.del); break; /* opens the next sheet */
 	case QA_REMOVE: {

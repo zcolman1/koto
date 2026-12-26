@@ -55,7 +55,7 @@
  *                              path of its first file, the rest of the line) is given
  *   episode <id>               the play_episode action for the podcast episode with that id
  *   episode-mark <id> <0|1>    the episode_mark action: 1 Mark as played, 0 Mark as unplayed
- *   book-skip <ms>             the book_skip action (-15000, 30000, any ms)
+ *   book-skip <ms>             the book_skip action (any ms)
  *   chapter <prev|next|N>      the book_chapter action (-1, +1), or book_goto_chapter N (0-based)
  *   bookmark add               the book_bookmark_add action: "bookmark: saved|near|failed"
  *   bookmark goto <i>          the book_bookmark_goto action (0-based, in book order)

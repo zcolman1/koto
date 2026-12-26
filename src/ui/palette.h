@@ -18,6 +18,7 @@ typedef struct {
 		pop, pop_line, pop_pressed, /* a sheet or a pop-up menu over the dimmed page: its colour, the line round a pop-up, a row or pill on it */
 		text, text_dim, text_faint, remove, /* remove: the text of a destructive choice or a warning */ accent, accent_fill, accent_chip, accent_pressed,
 		on_accent, /* text and glyphs on accent_fill and accent_pressed */
+		second_fill, on_second, /* a second action beside an accent_fill one: a hue 60 degrees on, as bright; text and glyphs on it */
 		key, key_special, key_down, /* the on-screen keyboard's keys (on panel): characters, the others, any pressed */
 		plain_fill, plain_pressed, on_plain, /* controls without the accent: the fill, pressed, and text and glyphs on them */
 		mini, /* the mini player's card: in light, a warm tray a step under both page backgrounds */
@@ -41,7 +42,7 @@ typedef struct {
  * ACCENT_HUES): the accent text 4.5:1 on bg and surface, the fills no brighter than a white glyph
  * or black one keeps 3:1 on, on_accent white unless white fails 3:1 on the fill or the press (then
  * black), every value exact in RGB565. The result stays valid until the next call for a with
- * another hue. */
+ * another hue. second_fill and on_second follow the hue as accent_fill and on_accent do. */
 const palette_t *palette_get(appearance_t a, accent_t hue);
 /* The saved preference: a hue in decimal ("215"), or a name of the presets before the wheel ("teal")
  * as its hue; NULL, "" or anything else gives ACCENT_DEFAULT. */

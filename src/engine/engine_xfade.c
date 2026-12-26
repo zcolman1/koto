@@ -77,8 +77,8 @@ static xfade_ask_t ask(const engine_t *e, size_t next, const audio_format_t *f, 
  * False, with nothing changed (d still the caller's), should the queue not
  * move on to next after all. */
 static bool start(engine_t *e, decoder_t *d, const audio_format_t *f, size_t next, uint64_t n) {
-	/* Not reachable: pq_peek said it would. pq_advance moves only pos, so
-	 * putting it back undoes it; the queue moves on below, after past has
+	/* Not reachable: pq_peek said it would. pq_advance moves only pos (a
+	 * wrap also forgets what Play next lined up), so putting it back undoes it; the queue moves on below, after past has
 	 * taken the outgoing track's own position. */
 	size_t at = e->pq.pos;
 	if (pq_advance(&e->pq, false) != (long)next) {

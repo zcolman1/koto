@@ -1058,11 +1058,11 @@ static void edit_queue(engine_t *e, const engine_cmd_t *c) {
 		e->shuffle = c->value != 0;
 		pq_set_shuffle(&e->pq, e->shuffle, c->ms ? (uint32_t)(c->ms ^ (c->ms >> 32)) : (uint32_t)now_ms(), c->pos);
 	} else if (c->type == CMD_MOVE) {
-		changed = pq_move(&e->pq, c->pos, c->to);
+		changed = c->value ? pq_move_next(&e->pq, c->pos) : pq_move(&e->pq, c->pos, c->to);
 	} else if (c->type == CMD_CLEAR) {
 		changed = pq_clear(&e->pq);
 	} else {
-		changed = pq_remove(&e->pq, c->pos);
+		changed = c->value ? pq_remove_tracks(&e->pq, c->pos, c->n) : pq_remove(&e->pq, c->pos);
 	}
 	if (changed) e->npast = 0;
 	flush_track_event(e);
@@ -1070,19 +1070,20 @@ static void edit_queue(engine_t *e, const engine_cmd_t *c) {
 }
 
 /* CMD_INSERT: r's paths (taken over) join the track list, numbered from
- * c->to, and enter the order just after the current position (Play next:
- * c->value), or at c->pos, moved to just after the current position when at
- * or before it (engine.h). Answered as edit_queue's edits
+ * c->to, and enter the order behind what Play next has lined up (Play next:
+ * c->value; pq_insert_next), or at c->pos, moved to just after the current
+ * position when at or before it (engine.h). Answered as edit_queue's edits
  * are. The output's history keeps its tracks: the positions at or after the
  * insert move along with it. */
 static void do_insert(engine_t *e, const engine_cmd_t *c, play_req_t *r) {
 	size_t at = c->pos < e->pq.n ? c->pos : e->pq.n;
-	if (e->pq.n && (c->value || at <= e->pq.pos)) at = e->pq.pos + 1;
+	if (e->pq.n && at <= e->pq.pos) at = e->pq.pos + 1;
+	if (c->value) at = pq_next_pos(&e->pq);
 	size_t n = r ? r->n : 0;
 	bool ok = n && c->to == e->npaths && n <= SIZE_MAX / sizeof *e->paths - e->npaths;
 	char **paths = ok ? realloc(e->paths, (e->npaths + n) * sizeof *e->paths) : NULL;
 	if (paths) e->paths = paths; /* only larger than it needs, should the insert fail */
-	if (paths && pq_insert(&e->pq, e->npaths, n, at)) {
+	if (paths && (c->value ? pq_insert_next(&e->pq, e->npaths, n) : pq_insert(&e->pq, e->npaths, n, at))) {
 		memcpy(e->paths + e->npaths, r->paths, n * sizeof *r->paths);
 		e->npaths += n;
 		free(r->paths); /* the strings are the engine's now */

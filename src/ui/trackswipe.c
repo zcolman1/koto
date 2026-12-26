@@ -9,7 +9,6 @@
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
 #include "src/ui/rowact.h"
-#include "src/ui/rows.h"
 #include "src/ui/touch.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
@@ -26,15 +25,11 @@ static struct {
 	bool can_left;
 	int32_t press_x, press_y;
 	bool crossed; /* the finger went from one side to the other: no flick acts any more */
-	int dir; /* +1 right (the queue), -1 left (Favourites) */
+	int dir; /* +1 right (Play next), -1 left (Add to queue) */
 	const trackswipe_row_t *def;
 	lv_obj_t *row; /* the one pressed, swiped or on its way back; NULL: none */
 	size_t index;  /* what it showed */
 	lib_track_t track;
-	char rel[sizeof(((lib_track_t *)0)->path)];
-	bool fav;  /* it was a favourite as the swipe began */
-	bool fav_read; /* fav and rel are this touch's */
-	bool tell; /* def->changed is due once the row is back */
 	rowact_t act; /* one for every list, moved to the one swiped */
 	bool made;
 } t;
@@ -73,16 +68,13 @@ static void settled(bool left) {
 	(void)left;
 	if (t.row) lv_obj_set_x(t.row, 0);
 	t.row = NULL;
-	if (!t.tell) return;
-	t.tell = false;
-	if (t.def->changed) t.def->changed();
 }
 
 /* The list it lay in was deleted: the next swipe makes another. */
 static void on_band_delete(lv_event_t *e) {
 	(void)e;
 	lv_anim_delete(&t.act, NULL);
-	t.made = t.tell = false;
+	t.made = false;
 	t.row = NULL;
 	if (t.state != IDLE) t.state = SWALLOW;
 }
@@ -113,7 +105,7 @@ static void on_press(lv_event_t *e) {
 	t.can_left = !nav_np_swipe() || p.x < right.x1;
 	t.press_x = p.x;
 	t.press_y = p.y;
-	t.crossed = t.fav_read = false;
+	t.crossed = false;
 	rowswipe_reset(&t.left, lv_area_get_width(&at), ROWACT_COMMIT);
 	rowswipe_reset(&t.right, lv_area_get_width(&at), ROWACT_COMMIT);
 	int32_t d;
@@ -131,18 +123,11 @@ void trackswipe_row(lv_obj_t *row, const trackswipe_row_t *def) {
 static void show_side(int dir) {
 	t.dir = dir;
 	if (dir > 0) {
-		/* TR: under an icon beside a track swiped right: add it to the queue. 80 px at the most */
-		rowact_look(&t.act, ICON_QUEUE, trc("swipe", "Queue"), ROLE_ACCENT_FILL, ROLE_ON_ACCENT);
+		/* TR: under an icon beside a track swiped right: play it next. 80 px at the most */
+		rowact_look(&t.act, ICON_QUEUE, trc("swipe", "Play next"), ROLE_ACCENT_FILL, ROLE_ON_ACCENT);
 	} else {
-		if (!t.fav_read) {
-			userdata_t *u = ui_userdata();
-			if (!library_rel(ui_library(), t.track.path, t.rel, sizeof t.rel)) t.rel[0] = '\0';
-			t.fav = u && t.rel[0] && userdata_is_favourite(u, t.rel);
-			t.fav_read = true;
-		}
-		if (t.fav) rowact_look(&t.act, ICON_HEART_BREAK, tr("Remove"), ROLE_REMOVE, ROLE_WHITE);
-		/* TR: under a heart beside a track swiped left: make it a favourite. 80 px at the most */
-		else rowact_look(&t.act, ICON_HEART, trc("swipe", "Favourite"), ROLE_HEART, ROLE_WHITE);
+		/* TR: under an icon beside a track swiped left: add it to the queue's end. 80 px at the most */
+		rowact_look(&t.act, ICON_PLUS, trc("swipe", "Queue"), ROLE_SECOND_FILL, ROLE_ON_SECOND);
 	}
 	rowact_begin(&t.act, lv_obj_get_y(t.row));
 }
@@ -174,13 +159,9 @@ static void begin(int dir) {
 }
 
 static void commit(void) {
-	if (t.dir > 0) {
-		const ui_actions_t *a = ui_actions();
-		const char *path = t.track.path;
-		if (a && a->queue_add) a->queue_add(&path, 1, false, t.track.title); /* toasts, refused too */
-	} else if (t.rel[0]) {
-		t.tell = rows_set_favourite(t.rel, false, !t.fav);
-	}
+	const ui_actions_t *a = ui_actions();
+	const char *path = t.track.path;
+	if (a && a->queue_add) a->queue_add(&path, 1, t.dir > 0, t.track.title); /* toasts, refused too */
 }
 
 /* The row is back in its place under a finger still down: 12 px on, past where it set off, it goes out the other side,

@@ -308,7 +308,7 @@ static void on_tap(lv_event_t *e) {
 		nav_go(SCR_ALBUM, (intptr_t)s.albums[album].id);
 		return;
 	}
-	rows_play(&s.q, grouped() ? groups_track_index(&s.groups, row) : row, 0, s.label);
+	rows_play(&s.q, grouped() ? groups_track_index(&s.groups, row) : row, -1, s.label);
 }
 
 /* A press on an album's header: its page's backdrop starts building. */
@@ -330,7 +330,7 @@ static bool swiped(lv_obj_t *r, lib_track_t *out) {
 	return t;
 }
 
-static const trackswipe_row_t swipes = {.track = swiped, .changed = after_favourite};
+static const trackswipe_row_t swipes = {.track = swiped};
 
 static lv_obj_t *make_all_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);

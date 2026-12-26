@@ -41,6 +41,8 @@ static uint32_t role_rgb(const palette_t *p, role_t r) {
 	case ROLE_ACCENT_CHIP: return p->accent_chip;
 	case ROLE_ACCENT_PRESSED: return p->accent_pressed;
 	case ROLE_ON_ACCENT: return p->on_accent;
+	case ROLE_SECOND_FILL: return p->second_fill;
+	case ROLE_ON_SECOND: return p->on_second;
 	case ROLE_KEY: return p->key;
 	case ROLE_KEY_SPECIAL: return p->key_special;
 	case ROLE_KEY_DOWN: return p->key_down;

@@ -3554,6 +3554,7 @@ static void test_engine_queue_copy_matches_paused(void) {
 			m = (engine_cmd_t){.type = CMD_MOVE, .pos = a, .to = b};
 		} else if (op < 6) {
 			m = (engine_cmd_t){.type = CMD_REMOVE, .pos = a};
+			if (b % 4 == 0) m = (engine_cmd_t){.type = CMD_REMOVE, .value = 1, .pos = a, .n = 2}; /* by number (Undo) */
 		} else if (op < 7) {
 			m = (engine_cmd_t){.type = CMD_JUMP, .pos = a % local.n};
 		} else if (op < 9) {
@@ -3568,7 +3569,10 @@ static void test_engine_queue_copy_matches_paused(void) {
 		}
 		switch (m.type) {
 		case CMD_MOVE: pq_move(&local, m.pos, m.to); break;
-		case CMD_REMOVE: pq_remove(&local, m.pos); break;
+		case CMD_REMOVE:
+			if (m.value) pq_remove_tracks(&local, m.pos, m.n);
+			else pq_remove(&local, m.pos);
+			break;
 		case CMD_JUMP: pq_jump(&local, m.pos); break;
 		default: pq_set_shuffle(&local, m.value, (uint32_t)m.ms, m.pos); break;
 		}
@@ -3868,6 +3872,40 @@ static void test_engine_insert_numbering(void) {
 	CHECK(seq == 5 && q.n == 5);
 	for (size_t i = 0; i < 5 && i < q.n; i++) CHECK(q.order[i] == want[i]);
 	pq_free(&q);
+	ctx_free(&c);
+}
+
+/* Play next keeps the order asked for when a pause in the tail of the track before takes the queue back a track. */
+static void test_engine_insert_next_after_tail_pause(void) {
+	ctx_t c;
+	ctx_init(&c, NULL);
+	ref_t a = load_ref(FIX "album_1.flac");
+	const char *paths[] = {FIX "album_1.flac", FIX "album_2.flac"};
+	const char *two[] = {FIX "album_2.flac", FIX "album_3.flac"}, *one[] = {FIX "album_3.flac"};
+	output_capture_set_delay(c.out, 22050);
+	output_capture_set_gate(c.out, 4096);
+	CHECK(play(&c, paths, 2, 0));
+	CHECK(output_capture_wait_blocked(c.out, 2000));
+	CHECK(insert(&c, two, 2, true, 1, 2)); /* 0, 2, 3, 1 */
+	output_capture_set_gate(c.out, (size_t)a.frames + 4096); /* goes on, up to there */
+	CHECK(wait_queue(&c, 2, 2000));
+	CHECK(output_capture_wait_blocked(c.out, 2000)); /* in track 2's second chunk */
+	CHECK(cmd(&c, CMD_PAUSE, 0, 0));
+	output_capture_release(c.out);
+	CHECK(wait_for_state(&c, EV_STATE, ENGINE_PAUSED, 2000, NULL));
+	CHECK(insert(&c, one, 1, true, 1, 4));
+	CHECK(cmd_at(&c, CMD_MOVE, 4, 4));
+	engine_cmd_t mv = {.type = CMD_MOVE, .pos = 4, .value = 1};
+	CHECK(engine_cmd(c.e, &mv));
+	CHECK(wait_queue(&c, 5, 2000));
+	playqueue_t q;
+	uint64_t seq = 0;
+	CHECK(engine_queue_copy(c.e, &q, &seq));
+	static const size_t want[] = {0, 2, 3, 4, 1};
+	CHECK(q.n == 5 && q.pos == 0 && pq_next_pos(&q) == 5);
+	for (size_t i = 0; i < 5 && i < q.n; i++) CHECK(q.order[i] == want[i]);
+	pq_free(&q);
+	free(a.pcm);
 	ctx_free(&c);
 }
 
@@ -7598,6 +7636,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_edit_announces_track_first);
 	RUN(test_engine_insert_after_preload);
 	RUN(test_engine_insert_numbering);
+	RUN(test_engine_insert_next_after_tail_pause);
 	RUN(test_engine_repath);
 	RUN(test_engine_insert_next_after_wrap);
 	RUN(test_engine_restore_with_order);

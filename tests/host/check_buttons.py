@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,6 +28,21 @@ PLAY = ["go tracks", "wait 500", "tapon Track 1", "await playing 1 5000", "wait 
 
 def press(name, ms=60):
     return [f"key {name} down", f"wait {ms}", f"key {name} up"]
+
+
+KEY_Y = {"power": 106, "volup": 257, "voldown": 349, "play": 500, "next": 592}  # the drawn buttons' middles
+
+
+def drawn(png):
+    """The drawn buttons in the accent colour, in a shot (8-bit RGB, no filters)."""
+    data = Path(png).read_bytes()
+    at = data.index(b"IDAT")
+    raw = zlib.decompress(data[at + 4:at + 4 + int.from_bytes(data[at - 4:at], "big")])
+
+    def lit(y):
+        r, _, b = raw[y * 1441 + 1 + 3 * 476:][:3]
+        return b > r + 40
+    return [name for name, y in KEY_Y.items() if lit(y)]
 
 
 def values(out, name):
@@ -209,10 +225,37 @@ def check_power(rig):
 
     out, d = rig.play(["go buttons", "wait 400", "tapon Hold", "wait 200", "dump", "tapon Power off or restart", "wait 700",
                        "dump", "tapon Switches", "wait 700", "tapon Night mode", "wait 800", *hold, "night", "tap 444 758",
-                       "wait 500", "sheettap Reset", "wait 500", *hold, "dump"])
-    assert re.search(r"^dump: \d+ Power \u00b7 Hold$", out, re.M) and values(out, "night")[-1].startswith("on=1"), out
+                       "wait 500", "sheettap Restore", "wait 500", *hold, "dump"])
+    assert "Start listening" in out and values(out, "night")[-1].startswith("on=1"), out
     assert saved(d) == ["buttons.power.hold=power"] and page in out, (saved(d), out)
     print("ok: the power button's hold is chosen on the page, and the reset gives the power page back")
+
+
+def check_power_double(rig):
+    twice = [*press("power"), "wait 60", *press("power"), "wait 700"]
+    dark = [*press("power"), "wait 700"]
+    out, _ = rig.play([*PLAY, *twice, "lit", "mini", *dark, "lit", "mini", *twice, "lit", "mini", *dark, "lit"],
+                      "buttons.power.double=next\n")
+    assert values(out, "lit") == ["1", "0", "1", "0"], out  # from the dark the first turns the screen on
+    assert values(out, "mini") == ["Track 2", "Track 2", "Track 3"], out
+    out, _ = rig.play([*PLAY, *twice, "lit", "mini"])
+    assert values(out, "lit") == ["1"] and values(out, "mini") == ["Track 1"], out  # nothing set: off, and on again
+    out, _ = rig.play([*PLAY, "stall 900", "wait 900", "lit", "mini"], "buttons.power.double=next\n",
+                      keys=[[(116, 1, 20), (116, 0, 80), (116, 1, 220), (116, 0, 280)]])
+    assert values(out, "lit") == ["1"] and values(out, "mini") == ["Track 2"], out  # read late, both at once
+    print("ok: two presses of power do what they are set to with the screen on, and one is still the screen")
+
+
+def check_volume_double(rig):
+    up = [*press("volup"), "wait 60", *press("volup"), "wait 700"]
+    out, d = rig.play([*PLAY, "go buttons", "wait 400", "tapon Double press", "wait 200", "tap 200 349", "wait 700", "dump", "tap 50 758",
+                       "wait 700", "tap 200 257", "wait 700", "dump",
+                       "tapon Playback", "wait 700", "tapon Next track", "wait 800", "volume", *up, "volume", "mini",
+                       *press("volup"), "wait 600", "volume", "key volup down", "wait 1200", "key volup up", "wait 200", "volume"])
+    assert saved(d) == ["buttons.volup.double=next"] and values(out, "mini") == ["Track 2"], (saved(d), out)
+    before, twice, once, held = levels(out)
+    assert twice == before and once == before + 1 and held > once + 3, out  # one press and a hold are the volume still
+    print("ok: a volume button's double press is chosen on the page and leaves its press and hold the volume")
 
 
 def check_dark(rig):
@@ -230,26 +273,105 @@ def check_page(rig):
                        "tapon Double press", "wait 100", *press("play", 700),
                        "wait 300", "night"])
     assert saved(d) == ["buttons.play.hold=night"], saved(d)  # the first with nothing set: the volume keeps changing
-    assert len(re.findall(r"^dump: \d+ No double press$", out, re.M)) == 3, out  # power and the volume
-    assert re.search(r"^dump: \d+ Play \u00b7 Hold$", out, re.M), out
+    double = out.split("Screen on or off")[1].split("dump: end")[1]
+    assert len(re.findall(r"^dump: \d+ Nothing$", double, re.M)) == 5, double  # every button can have a double press
     last = out.split("dump: ")[-60:]
     assert any("Night mode" in x for x in last) and any("Keep changing volume" in x for x in last), out  # back at Hold
     assert values(out, "night")[-1].startswith("on=1"), out
     print("ok: a choice on the page shows, is saved and works at once")
 
-    out, d = rig.play(["go buttons", "wait 400", "tap 444 758", "wait 500", "sheettap Reset", "wait 400",
+    out, d = rig.play(["go buttons", "wait 400", "tap 444 758", "wait 500", "sheettap Restore", "wait 400",
                        *press("play", 700), "wait 200", "night"], "buttons.play.hold=night\nbuttons.remote.two=back\n")
     assert values(out, "night")[-1].startswith("on=0"), out
     assert "buttons.play.hold=none" in saved(d) and "buttons.remote.two=back" in saved(d), saved(d)
     print("ok: the reset puts the side buttons back and leaves the remote")
 
 
+def check_drawn(rig):
+    """The drawn buttons: the one being set is lit on the picker, one pressed is on the page."""
+    d = Path(tempfile.mkdtemp(prefix="shots", dir=rig.base))
+    shot = lambda name: f"shot {d}/{name}.png"
+    script = ["go buttons", "wait 500", shot("page")]
+    for name, y in KEY_Y.items():
+        if name != "power":
+            script += [f"tap 460 {y}", "wait 700", shot("pick-" + name), "tap 50 758", "wait 700"]
+    script += ["tapon Hold", "wait 200", f"tap 200 {KEY_Y['power']}", "wait 700", shot("pick-power"), "tap 50 758", "wait 700"]
+    for name in ("volup", "voldown", "play", "next"):
+        script += [f"key {name} down", "wait 100", shot("down-" + name), f"key {name} up", "wait 60", shot("up-" + name),
+                   "wait 500", shot("off-" + name)]
+    script += ["key volup down", "wait 60", "key next down", "wait 60", shot("two"), "key volup up", "wait 500", shot("one"),
+               "key next up", "wait 500",
+               "key remote-play down", "wait 60", shot("remote"), "key remote-play up", "wait 1500", "go controls", "wait 600",
+               "tapon Headphone remote", "wait 500", "sheettap Two clicks", "wait 700", shot("clicks"), "dump"]
+    out, _ = rig.play(script)
+    lit = {p.stem: drawn(p) for p in d.glob("*.png")}
+    for name in KEY_Y:
+        assert lit["pick-" + name] == [name], (name, lit)
+    for name in ("volup", "voldown", "play", "next"):
+        assert lit["down-" + name] == lit["up-" + name] == [name] and lit["off-" + name] == [], (name, lit)
+    assert sorted(lit["two"]) == ["next", "volup"] and lit["one"] == ["next"], lit
+    assert lit["page"] == lit["remote"] == lit["clicks"] == [], lit
+    assert re.search(r"^dump: \d+ Two clicks$", out, re.M), out
+    print("ok: the button being set is lit on the picker, and one pressed on the page while it is held and a moment after")
+
+
+def check_gesture_shown(rig):
+    """The small R1 over a list: its button goes in once, twice close together, or for long."""
+    def ins(slot, scroll=False):
+        """How long it was in each time, and out between, in ms."""
+        d = Path(tempfile.mkdtemp(prefix="mini", dir=rig.base))
+        frames = [x for i in range(110) for x in (f"shot {d}/{i:03}.png", "wait 25")]
+        if scroll:  # a finger moves the list up and down all the while
+            frames = [x for i in range(0, 220, 2)
+                      for x in (f"finger 200 {600 - 3 * abs(i % 110 - 55)}", *frames[i:i + 2])] + ["finger up", "wait 300"]
+        rig.play(["go buttons", "wait 400", *slot, "tap 200 257", "wait 700", "tapon Switches", "wait 600", *frames])
+        runs = []
+        for p in sorted(d.glob("*.png")):
+            raw = zlib.decompress((b := p.read_bytes())[(at := b.index(b"IDAT")) + 4:at + 4 + int.from_bytes(b[at - 4:at], "big")])
+            r, _, blue = raw[74 * 1441 + 1 + 3 * 470:][:3]
+            out, t = blue > r + 40, p.stat().st_mtime_ns / 1e6
+            if not runs or runs[-1][0] != out:
+                runs.append([out, t, t])
+            runs[-1][2] = t
+        return [(out, b[1] - a[1]) for (out, *_), a, b in zip(runs, runs, runs[1:])][1:]  # (whole ones)
+
+    with ThreadPoolExecutor(4) as pool:
+        twice = ["tapon Double press", "wait 200"]
+        press, double, hold, scrolled = pool.map(ins, ([], twice, ["tapon Hold", "wait 200"], twice), (False, False, False, True))
+    within = lambda runs: [ms for out, ms in runs if not out]
+    between = lambda runs: [ms for out, ms in runs if out]
+    assert within(press) and max(within(press)) < 500 and all(ms > 900 for ms in between(press)), press
+    assert within(double) and max(within(double)) < 450 and min(between(double)) < 450, double
+    assert max(within(hold), default=0) > 700, hold
+    assert len(within(scrolled)) >= 2 and min(between(scrolled)) < 450, scrolled
+    print("ok: the small R1 shows a press, a double press or a hold, while its list scrolls too")
+
+
+def check_default(rig):
+    """The picker offers what the button does at first, by its name, and each action once."""
+    keys = "buttons.volup.press=night\nbuttons.next.press=none\n"
+    out, d = rig.play(["go buttons", "wait 400", "tapon Night mode", "wait 700", "dumpg", "volume", "tap 50 758", "wait 700",
+                       "tapon Nothing", "wait 700", "dumpg", "volume", "tap 50 758", "wait 700", "tapon Play or pause", "wait 700",
+                       "dumpg", "volume", "tap 50 758", "wait 700", "tapon Double press", "wait 200", "tap 200 257", "wait 700",
+                       "tapon Playback", "wait 700", "tapon Next track", "wait 800", "tapon Next track", "wait 700", "dumpg", "volume",
+                       "tapon Nothing", "wait 800", "tapon Press", "wait 200", "tapon Night mode", "wait 700", "tapon Volume up",
+                       "wait 800"], keys)
+    # What it does now, what it does at first unless that is one of the others, and Nothing; over the four groups.
+    pages = [re.findall(r"^dumpg: .* (Night mode|Volume up|Next track|Play or pause|Nothing|Default)$", part, re.M)
+             for part in re.split(r"\nvolume: \d+\n", out)[:4]]
+    assert [sorted(p) for p in pages] == [["Default", "Night mode", "Nothing", "Volume up"], ["Default", "Next track", "Nothing"],
+                                          ["Nothing", "Play or pause"], ["Default", "Next track", "Nothing"]], (pages, out)
+    assert "buttons.volup.press=volup" in saved(d), saved(d)
+    print("ok: the picker offers koto's own action, marked, and no action twice")
+
+
 def check_bars(rig):
-    """The page has its bar at the bottom, in the mini player's place, which is back with the next page."""
+    """The page and its picker have their bar at the bottom, in the mini player's place, which is back with a list."""
     shown = lambda out: values(out, "mini-shown")
     out, _ = rig.play([*PLAY, "go buttons", "wait 600", "mini", "drag 60 400 160 400 800", "wait 900", "mini", "tapon Next track",
-                       "wait 700", "mini", "tap 50 86", "wait 700", "mini", "tap 50 758", "wait 700", "mini", "dump"])
-    assert shown(out) == ["0", "0", "1", "0", "1"], (shown(out), out)
+                       "wait 700", "mini", "tapon Playback", "wait 700", "mini", "tap 50 86", "wait 700", "tap 50 758", "wait 700",
+                       "mini", "tap 50 758", "wait 700", "mini", "dump"])
+    assert shown(out) == ["0", "0", "0", "1", "0", "1"], (shown(out), out)
     assert re.search(r"^dump: \d+ Track 2$", out, re.M), out
     print("ok: no mini player over the page, and it is back as the page is left")
     # A swipe back from its bar, where the mini player would be, is the page's alone, let go early or not; so is one from
@@ -348,6 +470,37 @@ def check_book(rig):
     song, after = values(out, "mini")
     assert song == "Track 1" and after != song, (song, after, out)
     print("ok: the last book goes on, from a pause or from music, and one that plays is left alone")
+
+
+def check_next_forward(rig):
+    """Next skips forward, as far as chosen: in a book, by Controls' rows; music's Next is as ever."""
+    def place(d):
+        with sqlite3.connect(next(d.rglob("user.db"))) as c:
+            return c.execute("select pos_ms from books").fetchone()[0]
+
+    book = ["go books", "wait 500", "tapon The Book", "await playing 1 5000", "wait 500", *press("next"), "wait 900",
+            *press("next"), "wait 900", *press("play"), "await playing 0 2000", "wait 500"]
+    out, d = rig.play(book)
+    assert place(d) < 20000, (place(d), out)  # as it comes: its one chapter has no next
+    out, d = rig.play(["go controls", "wait 500", "tapon Next skips forward", "wait 300", *book, *PLAY,
+                       *press("next"), "wait 1200", "mini"])
+    assert "book.next_forward=1" in (d / "settings.ini").read_text().splitlines(), out
+    assert 60000 < place(d) < 75000, (place(d), out)
+    assert values(out, "mini") == ["Track 2"], out
+    out, d = rig.play(["go controls", "wait 500", "tapon Next skips forward", "wait 300"], "book.next_forward=1\n")
+    assert "book.next_forward=0" in (d / "settings.ini").read_text().splitlines(), out
+    # Another length: the ring built with the old one shows it, and the ring, Next and a button's action all use it.
+    out, d = rig.play(["go controls", "wait 500", "tapon Skip forward", "wait 500", "sheettap 45 s", "wait 500",
+                       "tapon Skip back", "wait 500", "sheettap 60 s", "wait 500",
+                       *book, "np", "wait 700", "dump", "tap 424 644", "wait 900", *press("volup"), "wait 900",
+                       "tap 56 644", "wait 900", *press("voldown"), "wait 900"],
+                      "book.next_forward=1\nbuttons.volup.press=forward\nbuttons.voldown.press=back\n")
+    assert {"book.forward_s=45", "book.back_s=60"} <= set((d / "settings.ini").read_text().splitlines()), out
+    assert all(re.search(rf"^dump: \d+ {n}$", out, re.M) for n in (45, 60)), out
+    assert 60000 < place(d) < 80000, (place(d), out)  # four on, two back
+    out, _ = rig.play(["go buttons", "wait 500", "dump"], "book.forward_s=60\nbuttons.next.press=forward\nbuttons.play.press=back\nbook.back_s=45\n")
+    assert re.search(r"^dump: \d+ Forward 60 seconds$", out, re.M) and re.search(r"^dump: \d+ Back 45 seconds$", out, re.M), out
+    print("ok: Next skips as far as chosen in a book with its switch on, as the ring and the action do, and still skips a song")
 
 
 def check_things_page(rig):
@@ -515,9 +668,9 @@ def main():
         (Path(tmp) / "c").mkdir()
         rig, more = Rig(Path(tmp) / "a"), Rig(Path(tmp) / "b", more=True)
         files = Rig(Path(tmp) / "c", more=True, loose=True)  # its folders are renamed: a library of its own
-        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_dark, check_page, check_bars,
+        checks = (check_standard, check_hold, check_double, check_moved, check_seek, check_power, check_power_double, check_volume_double, check_dark, check_page, check_drawn, check_gesture_shown, check_default, check_bars,
                   check_remote, check_open, check_shuffles, check_switches,
-                  check_sleep, check_book, check_busy, check_mid_swipe)
+                  check_sleep, check_book, check_next_forward, check_busy, check_mid_swipe)
         with ThreadPoolExecutor(6) as pool:  # each mostly waits: no load to speak of
             jobs = [pool.submit(check, rig) for check in checks]
             jobs.append(pool.submit(check_moved_files, files))

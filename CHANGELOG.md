@@ -1,6 +1,34 @@
 # Changes
 
-## 0.9.2 (beta, unreleased)
+## 0.9.3 (beta, unreleased)
+
+### Button actions
+- **Volume up**, **Volume down** and **Power** can have a double press too. A single press of
+  Power is still always the screen. With a double press set, the screen turns off a moment
+  later, in case a second press comes.
+- The buttons drawn on the page are blank now, as what each one does is yours to choose. Press
+  a real one and its drawing lights up. Pick an action and the one you are setting stays lit
+  beside the choices. The longer lists have a small R1 at the top instead, its button going in
+  once, twice or for a while: a press, a double press or a hold.
+- The choices for a button show what it does by default, marked **Default**, so one button can
+  go back on its own. The arrow at the bottom right restores them all.
+
+### Audiobooks and podcasts
+- Choose how far the back and forward buttons in audiobooks and podcasts skip: 15, 30, 45 or 60
+  seconds, under **Settings > Controls > Skip back** and **Skip forward**. Turn on **Next skips
+  forward** below them and the Next button on the side, or on headphones, skips that far too,
+  instead of to the next chapter or episode. Music still skips tracks.
+
+### Library
+- Rename or move music on a computer and it keeps its favourites, play counts, book places and
+  bookmarks. koto recognises the files at its next scan and updates your playlists to match,
+  changing only the lines of the files that moved. Files without a title tag still follow when
+  moved to another folder with the same file name.
+
+## 0.9.2 (beta)
+
+**Updating from 0.9.1?** Join Wi-Fi and open **Settings > System > Updates**. From 0.9.0, copy
+`r1.upt` to the top level of the SD card and choose **Settings > System > Update from SD card**.
 
 ### Button actions
 - In **Settings > Controls > Button actions**, choose what a press, a double press or a hold of
@@ -25,16 +53,20 @@
   and changing a clock option no longer drops the seconds.
 
 ### Library and playback
-- Swipe right on a track's title in a list to add it to the queue, or left to add it to
-  Favourites or take it out. Slide back the other way before letting go to switch between
+- Swipe right on a track's title in a list to play it next, or left to add it to
+  the end of the queue. Slide back the other way before letting go to switch between
   the two. A swipe that starts on the cover or the track number still goes
   back. Turn it off under **Settings > Controls > Lists and gestures > Swipe tracks in lists**.
 - **Play** on an album, artist or playlist becomes **Pause** while it plays and **Resume**
   while it is paused, instead of starting again from the first track. Spotify and TIDAL
   lists do the same.
-- Rename or move music on a computer and it keeps its favourites, play counts, book places and
-  bookmarks. koto recognises the files at its next scan and updates your playlists to match,
-  changing only the lines of the files that moved.
+- Choose **Play next** for several songs and they play in the order you chose them, before the
+  rest of the queue. **Add to queue** still puts a song at the end.
+- Turning shuffle on or off keeps the songs you chose with **Play next** next, in their order.
+- Tapping a song keeps shuffle on if it was on: that song plays first, then the rest of its
+  list shuffled. **Play** still plays a list in order.
+- Added something to the queue by mistake? Tap **Undo** in the message that follows a swipe,
+  **Play next** or **Add to queue**. An album or playlist comes out again in one go.
 - Hold the heart to add the song to a playlist and you return to Now Playing afterwards.
 - Track titles use the space beside short durations.
 - With Now Playing set to **Swipe left**, Online, More, DAC, LocalSend, Set manually and the
@@ -282,5 +314,6 @@ A review before the release led to these fixes:
 - **Disconnect means disconnect.** Headphones you disconnect yourself are no longer reconnected
   when you turn Bluetooth off and on, or when the R1 wakes or restarts. Connecting them from the
   Bluetooth page, or headphones that connect by themselves (taken out of the case, say), ends
-  that. Headphones that leave on their own (switched off, out of range) still reconnect as before.
+  that. The same goes for headphones that leave on their own (switched off, out of range, or
+  taken by your phone), so koto doesn't take them back from your phone.
 - **About shows the release version,** and the log is quieter.

@@ -516,6 +516,7 @@ msgstr ""
 msgid "15 min"
 msgstr ""
 
+#. TR: how far a skip back or forward goes
 msgid "15 s"
 msgstr ""
 
@@ -534,6 +535,9 @@ msgstr ""
 msgid "45 min"
 msgstr ""
 
+msgid "45 s"
+msgstr ""
+
 msgid "5 min"
 msgstr ""
 
@@ -541,6 +545,9 @@ msgid "60 %"
 msgstr ""
 
 msgid "60 min"
+msgstr ""
+
+msgid "60 s"
 msgstr ""
 
 msgid "70 %"
@@ -683,14 +690,11 @@ msgstr ""
 msgid "Added to Tracks"
 msgstr ""
 
-msgid "Added to queue"
+msgid "Added to Up next"
 msgstr ""
 
-#, c-format
-msgid "Added to queue: %s track"
-msgid_plural "Added to queue: %s tracks"
-msgstr[0] ""
-msgstr[1] ""
+msgid "Added to queue"
+msgstr ""
 
 msgid "Added to the playlist"
 msgstr ""
@@ -855,8 +859,11 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-msgid "Back 15 seconds"
-msgstr ""
+#, c-format
+msgid "Back %d second"
+msgid_plural "Back %d seconds"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Background"
 msgstr ""
@@ -1517,6 +1524,10 @@ msgstr ""
 msgid "Decline"
 msgstr ""
 
+#. TR: at the end of a row: the action a button has until another is picked for it
+msgid "Default"
+msgstr ""
+
 msgid "Delete"
 msgstr ""
 
@@ -1697,11 +1708,6 @@ msgstr ""
 msgid "Fast filter Phase compensated"
 msgstr ""
 
-#. TR: under a heart beside a track swiped left: make it a favourite. 80 px at the most
-msgctxt "swipe"
-msgid "Favourite"
-msgstr ""
-
 msgid "Favourite albums"
 msgstr ""
 
@@ -1844,8 +1850,12 @@ msgstr ""
 msgid "Format not supported"
 msgstr ""
 
-msgid "Forward 30 seconds"
-msgstr ""
+#. TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds
+#, c-format
+msgid "Forward %d second"
+msgid_plural "Forward %d seconds"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Frequency"
 msgstr ""
@@ -1984,6 +1994,10 @@ msgstr ""
 #. TR: shown in the top bar while an OPML file is imported: "Importing 3 of 14…".
 #, c-format
 msgid "Importing %1$d of %2$d…"
+msgstr ""
+
+#. TR: the second line under "Next skips forward"
+msgid "In audiobooks and podcasts"
 msgstr ""
 
 #, c-format
@@ -2437,6 +2451,10 @@ msgstr ""
 msgid "Next equalizer preset"
 msgstr ""
 
+#. TR: a switch: the Next button skips ahead (as far as "Skip forward" says) in a book or a podcast, not to the next chapter or episode
+msgid "Next skips forward"
+msgstr ""
+
 msgid "Next track"
 msgstr ""
 
@@ -2489,9 +2507,6 @@ msgid "No connection"
 msgstr ""
 
 msgid "No disc number"
-msgstr ""
-
-msgid "No double press"
 msgstr ""
 
 #. TR: A podcast whose feed lists no episodes.
@@ -2926,6 +2941,11 @@ msgstr ""
 msgid "Play next"
 msgstr ""
 
+#. TR: under an icon beside a track swiped right: play it next. 80 px at the most
+msgctxt "swipe"
+msgid "Play next"
+msgstr ""
+
 msgid "Play or pause"
 msgstr ""
 
@@ -2950,13 +2970,6 @@ msgstr ""
 
 msgid "Playing next"
 msgstr ""
-
-#. TR: %s is a count, "1,204"
-#, c-format
-msgid "Playing next: %s track"
-msgid_plural "Playing next: %s tracks"
-msgstr[0] ""
-msgstr[1] ""
 
 msgid "Playing now"
 msgstr ""
@@ -3062,7 +3075,7 @@ msgstr ""
 msgid "Queue"
 msgstr ""
 
-#. TR: under an icon beside a track swiped right: add it to the queue. 80 px at the most
+#. TR: under an icon beside a track swiped left: add it to the queue's end. 80 px at the most
 msgctxt "swipe"
 msgid "Queue"
 msgstr ""
@@ -3175,6 +3188,9 @@ msgstr ""
 msgid "Removed from Tracks"
 msgstr ""
 
+msgid "Removed from queue"
+msgstr ""
+
 msgid "Removed from the playlist"
 msgstr ""
 
@@ -3244,9 +3260,6 @@ msgstr ""
 msgid "Reset listening stats?"
 msgstr ""
 
-msgid "Reset the buttons?"
-msgstr ""
-
 msgid "Reset to flat"
 msgstr ""
 
@@ -3260,6 +3273,13 @@ msgid "Restarting"
 msgstr ""
 
 msgid "Restarting Bluetooth DAC"
+msgstr ""
+
+msgid "Restore"
+msgstr ""
+
+#. TR: asks before every side button does again what it did at first
+msgid "Restore koto's defaults?"
 msgstr ""
 
 #. TR: A podcast show's button for the episode begun, the time left after it: "Resume · 23 min left".
@@ -3346,6 +3366,7 @@ msgstr ""
 msgid "Screen calibration"
 msgstr ""
 
+#. TR: "Screen on or off": beside the power button, what its press does (it cannot be changed)
 msgid "Screen on or off"
 msgstr ""
 
@@ -3566,6 +3587,14 @@ msgid "Size"
 msgstr ""
 
 msgid "Skip"
+msgstr ""
+
+#. TR: a setting: how far the back button of a book or a podcast skips, "15 s"
+msgid "Skip back"
+msgstr ""
+
+#. TR: a setting: how far the forward button of a book or a podcast skips, "30 s"
+msgid "Skip forward"
 msgstr ""
 
 #, c-format
@@ -4063,6 +4092,10 @@ msgid "Unavailable"
 msgstr ""
 
 msgid "Undated"
+msgstr ""
+
+#. TR: the button of a toast ("Playing next"): takes the tracks out of the queue again. 150 px at the most
+msgid "Undo"
 msgstr ""
 
 msgid "Unknown"

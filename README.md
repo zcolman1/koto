@@ -6,7 +6,7 @@ TIDAL, podcasts and internet radio.
 It installs as a normal SD card firmware update. HiBy's own player stays on the R1: koto falls back
 to it automatically if something goes wrong, and you can switch back to stock firmware at any time.
 
-> **Status:** 0.9.1 public beta.
+> **Status:** 0.9.2 public beta.
 
 [Known issues](KNOWN-ISSUES.md) · [Changelog](CHANGELOG.md) · [Building from source](docs/DEVELOPING.md)
 
@@ -39,8 +39,9 @@ to it automatically if something goes wrong, and you can switch back to stock fi
 1. Copy `r1.upt` to the **top level** of your SD card (not inside a folder) and insert the card.
 2. In HiBy's stock player, open **System settings > Firmware update > Via SD-card** and confirm.
 3. The R1 restarts into recovery, installs the update, and reboots into koto.
-4. On first boot, pick your time zone (and optionally join Wi-Fi to set the clock) and tap
-   **Get started**. koto will then scan your library; subsequent starts only scan for changes.
+4. On first boot, tap **Get started** and answer a few questions: appearance, Wi-Fi (optional; it
+   sets the clock), date and time, music folders and how Now Playing opens. koto then scans your
+   library; subsequent starts only scan for changes.
 
 You can delete `r1.upt` from the card afterwards.
 
@@ -116,11 +117,10 @@ the fallback.
 
 See [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
 
-## License & trademarks
+## License
 
 koto is released under the [MIT License](LICENSE). Third-party libraries and fonts under
 `third_party/` keep their own licenses.
 
 koto is an independent project and is not affiliated with, endorsed or supported by HiBy, Spotify,
-TIDAL or Last.fm. Spotify is a trademark of Spotify AB (icon from Phosphor, MIT). TIDAL is a
-trademark of its owner.
+TIDAL or Last.fm. The Spotify icon is from Phosphor (MIT).

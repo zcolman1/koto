@@ -259,7 +259,7 @@ static bool swiped(lv_obj_t *row, lib_track_t *out) {
 	return !s.editing && track_at(vlist_index_of(row), out);
 }
 
-static const trackswipe_row_t swipes = {.track = swiped, .changed = after_favourite};
+static const trackswipe_row_t swipes = {.track = swiped};
 
 static lv_obj_t *make_row(void *ud, lv_obj_t *parent) {
 	lv_obj_t *r = rows_make_track_art(ud, parent);
@@ -652,7 +652,7 @@ static void request(action_t action, size_t target) {
 	switch (action) {
 	case PLAY: play_from(0, 0); break;
 	case SHUFFLE: play_from((size_t)rand() % s.n, 1); break;
-	case PLAY_ROW: play_from(target, 0); break;
+	case PLAY_ROW: play_from(target, -1); break;
 	case ROW_SHEET: open_row_sheet(target); break;
 	case EDIT:
 		s.editing = true;

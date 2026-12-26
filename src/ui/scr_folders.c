@@ -437,7 +437,7 @@ static void on_tap(lv_event_t *e) {
 		const char *name = in->loaded == 0 ? (in->files ? tr("Files") : tr("Folders")) : slash ? slash + 1 : in->path;
 		char origin[600];
 		origin_now(origin, sizeof origin);
-		ui_actions()->play((const char *const *)paths, nf, at, 0, name, origin);
+		ui_actions()->play((const char *const *)paths, nf, at, -1, name, origin);
 	}
 	for (size_t k = 0; k < made; k++)
 		free(paths[k]);

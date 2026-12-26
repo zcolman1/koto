@@ -377,7 +377,7 @@ static void on_tap(lv_event_t *e) {
 			paths[k] = s.res.tracks[k].path;
 		char origin[600];
 		origin_now(origin, sizeof origin);
-		if (act && act->play) act->play(paths, s.res.n_tracks, i, 0, tr("Search"), origin);
+		if (act && act->play) act->play(paths, s.res.n_tracks, i, -1, tr("Search"), origin);
 	}
 }
 

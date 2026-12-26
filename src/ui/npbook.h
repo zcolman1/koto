@@ -1,5 +1,5 @@
 /* Now Playing for a book (spec 4b §7.1): what the page shows instead of music's. "AUDIOBOOK" over
- * the time left in the book, the chapter's line under the title, the -15 s and +30 s rings in
+ * the time left in the book, the chapter's line under the title, the skip back and forward (book.back_s, book.forward_s) rings in
  * place of shuffle and repeat, and the bottom row in place of Up next: the Chapters bar, the speed
  * button (its sheet) and the sleep button (its sheet), and the bookmark button on the heart's spot
  * (with a user.db; a tap saves the place and toasts). nowplaying.c owns the rest: the title, the
@@ -18,6 +18,8 @@
 
 /* Builds the book's widgets on Now Playing's page, hidden. */
 void npbook_create(lv_obj_t *page);
+/* The rings' seconds, from book.back_s and book.forward_s: after a change of one. */
+void npbook_skips_changed(void);
 /* What the page plays: music (all hidden), a book, or an episode's show queue. */
 enum { NPBOOK_MUSIC, NPBOOK_BOOK, NPBOOK_EPISODE };
 /* Shows the kind's widgets (the bookmark button only with a user.db) and hides the others. */

@@ -26,6 +26,10 @@ void standby_configure(standby_t *s, const standby_cfg_t *c, uint64_t now) {
 	s->countdown_at = now;
 }
 
+void standby_power_double(standby_t *s, bool on) {
+	s->power_double = on;
+}
+
 /* Every suspend condition (spec "Standby"). */
 static bool may_suspend(const standby_t *s) {
 	return !s->screen_on && s->cfg.standby_on && s->cfg.suspend_available && !s->suspending &&
@@ -51,6 +55,8 @@ uint64_t standby_deadline(const standby_t *s) {
 		d = min_u64(d, s->activity_at + s->cfg.screen_timeout_ms);
 	if (hold_pending(s))
 		d = min_u64(d, s->power_down_at + SB_HOLD_MS);
+	if (s->tap == SB_TAP_OFF)
+		d = min_u64(d, s->power_down_at + SB_DOUBLE_MS);
 	if (may_suspend(s))
 		d = min_u64(d, s->countdown_at + s->cfg.standby_after_ms);
 	return d;
@@ -76,6 +82,7 @@ static unsigned screen_on(standby_t *s, uint64_t now) {
 }
 
 static unsigned screen_off(standby_t *s, uint64_t now) {
+	s->tap = SB_TAP_NONE;
 	if (!s->screen_on)
 		return 0;
 	s->screen_on = false;
@@ -98,7 +105,17 @@ static unsigned hold(standby_t *s, uint64_t now) {
 	return SB_DO_POWER_HOLD;
 }
 
-static unsigned power_down(standby_t *s, uint64_t now) {
+static unsigned power_down(standby_t *s, uint64_t now, bool second) {
+	bool twice = second && s->power_double && s->screen_on && s->tap != SB_TAP_NONE;
+	s->tap = SB_TAP_NONE;
+	if (twice) {
+		/* Acted on as it goes down: its release, and holding it, do nothing. */
+		s->woke = s->swallowing = false;
+		s->power_down = s->hold_fired = true;
+		s->power_down_at = now;
+		key(s, now);
+		return SB_DO_POWER_DOUBLE;
+	}
 	if (s->woke && now - s->woke_at < SB_SWALLOW_MS) {
 		/* The press that woke the device: it and its release are dropped. */
 		s->woke = false;
@@ -118,6 +135,7 @@ static unsigned power_down(standby_t *s, uint64_t now) {
 static unsigned power_up(standby_t *s, uint64_t now) {
 	if (s->swallowing) {
 		s->swallowing = false;
+		s->tap = SB_TAP_ON; /* it turned the screen on: a second press may follow */
 		return 0;
 	}
 	if (!s->power_down)
@@ -127,7 +145,15 @@ static unsigned power_up(standby_t *s, uint64_t now) {
 		return 0;
 	if (now - s->power_down_at >= SB_HOLD_MS)
 		return hold(s, now); /* held past 1 s, its tick not yet in */
-	return s->screen_on ? screen_off(s, now) : screen_on(s, now);
+	if (!s->screen_on) {
+		s->tap = SB_TAP_ON;
+		return screen_on(s, now);
+	}
+	if (s->power_double && now - s->power_down_at < SB_DOUBLE_MS) {
+		s->tap = SB_TAP_OFF;
+		return 0;
+	}
+	return screen_off(s, now);
 }
 
 static unsigned playback(standby_t *s, uint64_t now, int value) {
@@ -248,6 +274,8 @@ static unsigned suspended(standby_t *s, const sb_event_t *ev) {
 static unsigned tick(standby_t *s, uint64_t now) {
 	if (hold_pending(s) && now >= s->power_down_at + SB_HOLD_MS)
 		return hold(s, now); /* the hold counts as activity: no timeout now */
+	if (s->tap == SB_TAP_OFF && now >= s->power_down_at + SB_DOUBLE_MS)
+		return screen_off(s, now);
 	if (screen_timeout_enabled(s) && now >= s->activity_at + s->cfg.screen_timeout_ms)
 		return screen_off(s, now); /* the countdown starts now: no suspend yet */
 	if (may_suspend(s) && now >= s->countdown_at + s->cfg.standby_after_ms) {
@@ -267,7 +295,7 @@ unsigned standby_handle(standby_t *s, const sb_event_t *ev) {
 		key(s, ev->now);
 		return 0;
 	case SB_EV_POWER_DOWN:
-		return power_down(s, ev->now);
+		return power_down(s, ev->now, ev->flag);
 	case SB_EV_POWER_UP:
 		return power_up(s, ev->now);
 	case SB_EV_TRANSPORT:

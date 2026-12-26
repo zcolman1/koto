@@ -110,6 +110,10 @@
 #define TOAST_RADIUS 16
 #define TOAST_ICON_GAP 10
 #define TOAST_FADE_MS 150
+#define TOAST_UNDO_H 80 /* one with Undo is TOAST_W x this, the button all its height */
+#define TOAST_UNDO_PAD 24 /* Undo's room at either side of its word */
+#define TOAST_UNDO_MIN 112 /* the button's width at least ... */
+#define TOAST_UNDO_MAX 200 /* ... and at most */
 #define EDGE_W 1 /* the outline of what floats over the pages (float_look) */
 #define PILL_H 48
 #define PILL_GAP 12 /* the pill above the toast's place */
@@ -157,6 +161,10 @@ static struct {
 	uint32_t ring_at; /* since when */
 	lv_timer_t *ring_timer;
 	lv_obj_t *toast, *toast_icon, *toast_text; /* the pill, its glyph (hidden when none) and its text */
+	lv_obj_t *toast_undo, *undo_said, *undo_what, *undo_btn; /* what one with Undo shows instead, and its button */
+	void (*undo)(void); /* the button's; NULL: a toast without one, or it was pressed */
+	bool undo_down;		/* a finger is on the glass, wherever it came down */
+	bool undo_owns;		/* the touch under way began on the button: no page gesture hears it */
 	lv_timer_t *toast_timer; /* NULL: hidden, or fading out */
 	bool keyboard;           /* an on-screen keyboard is up: the toast and the pill stand over it */
 	/* The volume pop-up: the pill, the fill rising in it (it clips its own copies of the glyph and the level,
@@ -335,6 +343,7 @@ static void toast_opa(void *obj, int32_t v) {
 
 /* Off the screen, at once. */
 static void toast_gone(void) {
+	ui.undo = NULL;
 	lv_anim_delete(ui.toast, toast_opa);
 	lv_obj_set_style_opa(ui.toast, LV_OPA_TRANSP, 0); /* so the next one fades in */
 	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
@@ -384,8 +393,33 @@ void ui_toast_hide(void) {
 	toast_gone();
 }
 
+/* The toast is up with what it says now, for ms from now. */
+static void toast_up(uint32_t ms) {
+	lv_obj_remove_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
+	place_pill();
+	if (ui.toast_timer) {
+		lv_timer_set_period(ui.toast_timer, ms);
+		lv_timer_reset(ui.toast_timer);
+	} else {
+		ui.toast_timer = lv_timer_create(toast_expired, ms, NULL);
+		lv_timer_set_repeat_count(ui.toast_timer, 1);
+	}
+	toast_fade(true);
+}
+
+/* The look with Undo (a fixed size, its parts placed by hand) or the plain one, as wide as its text. */
+static void toast_look(bool undo) {
+	lv_obj_set_flag(ui.toast_undo, LV_OBJ_FLAG_HIDDEN, !undo);
+	lv_obj_set_flag(ui.toast_text, LV_OBJ_FLAG_HIDDEN, undo);
+	if (undo) lv_obj_add_flag(ui.toast_icon, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_set_style_pad_ver(ui.toast, undo ? 0 : TOAST_PAD_V - EDGE_W, 0);
+	lv_obj_set_style_pad_hor(ui.toast, undo ? 0 : TOAST_PAD_H - EDGE_W, 0);
+}
+
 /* Shows text, with glyph (NULL: none) left of it, for TOAST_MS from now. */
 static void toast_show(const char *glyph, const char *text) {
+	ui.undo = NULL;
+	toast_look(false);
 	int32_t text_w = TOAST_W - 2 * TOAST_PAD_H;
 	if (glyph && *glyph) {
 		lv_point_t g;
@@ -399,15 +433,7 @@ static void toast_show(const char *glyph, const char *text) {
 	}
 	lv_obj_set_style_max_width(ui.toast_text, text_w, 0); /* it wraps there: the pill is at most TOAST_W */
 	lv_label_set_text(ui.toast_text, text);
-	lv_obj_remove_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
-	place_pill();
-	if (ui.toast_timer) {
-		lv_timer_reset(ui.toast_timer);
-	} else {
-		ui.toast_timer = lv_timer_create(toast_expired, TOAST_MS, NULL);
-		lv_timer_set_repeat_count(ui.toast_timer, 1);
-	}
-	toast_fade(true);
+	toast_up(TOAST_MS);
 }
 
 void ui_toast(const char *fmt, ...) {
@@ -430,6 +456,94 @@ void ui_toast_icon(const char *glyph, const char *fmt, ...) {
 	va_end(ap);
 	utf8_cut_end(text);
 	toast_show(glyph, text);
+}
+
+void ui_toast_undo(const char *said, const char *what, void (*undo)(void)) {
+	if (!ui.toast) return;
+	char line[256];
+	snprintf(line, sizeof line, "%s", what);
+	utf8_cut_end(line);
+	kit_label_set(ui.undo_said, said);
+	kit_label_set(ui.undo_what, line);
+	ui.undo = undo;
+	toast_look(true);
+	toast_up(TOAST_MS);
+}
+
+void ui_toast_undo_drop(void) {
+	if (ui.undo) ui_toast_hide();
+}
+
+static bool on_undo(int32_t x, int32_t y) {
+	lv_area_t a;
+	lv_obj_get_coords(ui.undo_btn, &a);
+	return x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2;
+}
+
+bool ui_toast_touch(bool pressed, int32_t x, int32_t y) {
+	bool was = ui.undo_owns;
+	if (!pressed) ui.undo_owns = false;
+	else if (!was && !ui.undo_down) ui.undo_owns = ui.undo && on_undo(x, y);
+	ui.undo_down = pressed;
+	/* A finger on it holds the toast, one fading out too. */
+	if (pressed && ui.undo_owns && ui.undo) {
+		if (ui.toast_timer) lv_timer_reset(ui.toast_timer);
+		else toast_up(TOAST_MS);
+	}
+	return was || ui.undo_owns;
+}
+
+/* A finger that slid off the button before it lifted does nothing. */
+static void undo_clicked(lv_event_t *e) {
+	lv_point_t p;
+	lv_indev_t *indev = lv_event_get_indev(e);
+	void (*undo)(void) = ui.undo;
+	if (!undo || !indev) return;
+	lv_indev_get_point(indev, &p);
+	if (!on_undo(p.x, p.y)) return;
+	ui_toast_hide(); /* once only; what undo toasts comes in its place */
+	undo();
+}
+
+static void make_undo(void) {
+	const int32_t w = TOAST_W - 2 * EDGE_W, h = TOAST_UNDO_H - 2 * EDGE_W;
+	ui.toast_undo = lv_obj_create(ui.toast);
+	lv_obj_remove_style_all(ui.toast_undo);
+	lv_obj_set_size(ui.toast_undo, w, h);
+	lv_obj_remove_flag(ui.toast_undo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(ui.toast_undo, LV_OBJ_FLAG_HIDDEN);
+
+	/* TR: the button of a toast ("Playing next"): takes the tracks out of the queue again. 150 px at the most */
+	const char *word = tr("Undo");
+	lv_point_t sz;
+	lv_text_get_size(&sz, word, type_headline, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	int32_t bw = LV_CLAMP(TOAST_UNDO_MIN, sz.x + 2 * TOAST_UNDO_PAD, TOAST_UNDO_MAX);
+	ui.undo_btn = lv_obj_create(ui.toast_undo);
+	lv_obj_remove_style_all(ui.undo_btn);
+	lv_obj_set_size(ui.undo_btn, bw, h);
+	lv_obj_align(ui.undo_btn, LV_ALIGN_RIGHT_MID, 0, 0);
+	lv_obj_set_style_radius(ui.undo_btn, TOAST_RADIUS - EDGE_W, 0);
+	style_press_only(ui.undo_btn, ROLE_PRESSED);
+	lv_obj_remove_flag(ui.undo_btn, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_event_cb(ui.undo_btn, undo_clicked, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *l = lv_label_create(ui.undo_btn);
+	style_text(l, type_headline, ROLE_ACCENT);
+	lv_label_set_text(l, word);
+	lv_obj_center(l);
+
+	lv_obj_t *line = lv_obj_create(ui.toast_undo);
+	lv_obj_remove_style_all(line);
+	lv_obj_set_size(line, EDGE_W, h);
+	lv_obj_set_x(line, w - bw - EDGE_W);
+	style_bg(line, ROLE_SEP_CARD);
+	lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+	int32_t x = TOAST_PAD_H - EDGE_W, tw = w - bw - EDGE_W - x - 12;
+	int32_t h1 = lv_font_get_line_height(type_body), y = (h - h1 - lv_font_get_line_height(type_secondary)) / 2;
+	ui.undo_said = kit_label(ui.toast_undo, type_body, ROLE_TEXT, tw);
+	lv_obj_set_pos(ui.undo_said, x, y);
+	ui.undo_what = kit_label(ui.toast_undo, type_secondary, ROLE_TEXT_DIM, tw);
+	lv_obj_set_pos(ui.undo_what, x, y + h1);
 }
 
 /* ---- the volume pop-up ------------------------------------------------------ */
@@ -1084,7 +1198,7 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	powerpage_create(); /* over the sheets; it moves to the front as it opens */
 
 	/* The toast floats above everything, just over the mini player: a card as wide as
-	 * its text (at most TOAST_W), centred, its bottom at toast_bottom. Taps go through it. */
+	 * its text (at most TOAST_W), centred, its bottom at toast_bottom. Taps go through it, but for Undo's (make_undo). */
 	ui.toast = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(ui.toast);
 	lv_obj_set_size(ui.toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1105,6 +1219,7 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	lv_label_set_long_mode(ui.toast_text, LV_LABEL_LONG_MODE_WRAP);
 	lv_obj_set_style_max_width(ui.toast_text, TOAST_W - 2 * TOAST_PAD_H, 0);
 	lv_label_set_text(ui.toast_text, "");
+	make_undo();
 	lv_obj_set_style_opa(ui.toast, LV_OPA_TRANSP, 0); /* so the first one fades in too */
 	lv_obj_add_flag(ui.toast, LV_OBJ_FLAG_HIDDEN);
 	place_toast();
@@ -1477,6 +1592,7 @@ void ui_screen(bool on) {
 	if (!on) recapview_close();
 	nowplaying_screen(on);
 	spinner_screen(on);
+	buttons_screen(on);
 	settings_screen(on);
 	setup_screen(on);
 	loading_screen(on);

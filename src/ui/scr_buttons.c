@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "src/app/bookspeed.h"
 #include "src/app/keybind.h"
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
@@ -21,8 +22,8 @@
 
 /* Where the R1's buttons are beside its screen, in screen pixels: from HiBy's drawing of the right side (power 13.0 to
  * 22.2 % of the way down the body, volume 28.2 to 46.2 %, play and next 52.1 to 70.1 %) and its front picture (the screen
- * starts 72 px down a body 1012 px tall). Power is where every page has its top bar, so this page has that at the
- * bottom, under the gestures, and no mini player. */
+ * starts 72 px down a body 1012 px tall). Power is where every page has its top bar, so the pages that draw them (this one
+ * and the picker) have that at the bottom, and no mini player. */
 #define POWER_Y 60
 #define VOLUME_Y 211
 #define TRACK_Y 454
@@ -39,7 +40,7 @@
 #define SEG_H 64
 #define SEG_PAD 4
 
-static const char *const action_names[KB_ACTION_COUNT] = {
+static const char *const action_names[KB_ACTION_COUNT] = { /* KB_FORWARD and KB_BACK: action_name's */
 	/* TR: what a button does: no action */
 	[KB_NOTHING] = TR_MARK("Nothing"),
 	[KB_PLAYPAUSE] = TR_MARK("Play or pause"),
@@ -47,8 +48,6 @@ static const char *const action_names[KB_ACTION_COUNT] = {
 	[KB_PREV] = TR_MARK("Previous track"),
 	[KB_VOL_UP] = TR_MARK("Volume up"),
 	[KB_VOL_DOWN] = TR_MARK("Volume down"),
-	[KB_FORWARD] = TR_MARK("Forward 30 seconds"),
-	[KB_BACK] = TR_MARK("Back 15 seconds"),
 	/* TR: what a button does: the queue shuffled, or back in order */
 	[KB_SHUFFLE] = TR_MARK("Shuffle on or off"),
 	/* TR: what a button does: the song in or out of Favourites, or a bookmark in an audiobook */
@@ -135,9 +134,9 @@ static const struct {
 	/* Each with what is most likely wanted first. */
 	{KB_DO_ADD, {KB_PLAYPAUSE, KB_NEXT, KB_PREV, KB_FAVOURITE, KB_VOL_UP, KB_VOL_DOWN, THING(KB_KIND_PLAYLIST), KB_FORWARD,
 		KB_BACK, KB_SPEED}, 10},
-	{KB_DO_PLAY, {THING(KB_KIND_PLAYLIST), KB_SHUFFLE_FAVOURITES, KB_SHUFFLE_SONGS, THING(KB_KIND_ALBUM), THING(KB_KIND_ARTIST),
-		KB_CONTINUE_BOOK, KB_CONTINUE_PODCAST, THING(KB_KIND_STATION), KB_SHUFFLE_ALBUMS, KB_SHUFFLE_MOST, KB_ALBUM_RANDOM,
-		KB_ALBUM_NEWEST, KB_NEWEST_EPISODE, THING(KB_KIND_GENRE), KB_SHUFFLE_FAV_ALBUMS}, 15},
+	{KB_DO_PLAY, {THING(KB_KIND_PLAYLIST), KB_SHUFFLE_FAVOURITES, KB_SHUFFLE_FAV_ALBUMS, KB_SHUFFLE_SONGS, THING(KB_KIND_ALBUM),
+		THING(KB_KIND_ARTIST), KB_CONTINUE_BOOK, KB_CONTINUE_PODCAST, THING(KB_KIND_STATION), KB_SHUFFLE_ALBUMS, KB_SHUFFLE_MOST,
+		KB_ALBUM_RANDOM, KB_ALBUM_NEWEST, KB_NEWEST_EPISODE, THING(KB_KIND_GENRE)}, 15},
 	{KB_DO_OPEN, {KB_OPEN_NOW_PLAYING, KB_OPEN_QUEUE, KB_OPEN_FAVOURITES, THING(KB_KIND_PLAYLIST), KB_OPEN_PLAYLISTS,
 		KB_OPEN_SPOTIFY, KB_OPEN_SEARCH, KB_OPEN_LYRICS, KB_OPEN_SONG_ALBUM, KB_OPEN_SONG_ARTIST, KB_OPEN_ALBUMS, KB_OPEN_ARTISTS,
 		THING(KB_KIND_ALBUM), THING(KB_KIND_ARTIST), KB_OPEN_PODCASTS, KB_OPEN_BOOKS, KB_OPEN_TIDAL, KB_OPEN_RADIO, KB_OPEN_TRACKS,
@@ -146,17 +145,40 @@ static const struct {
 		KB_POWER_PAGE}, 11},
 };
 #define ACTION_CAP 224 /* an action's text */
-#define ROWS_Y (KIT_TOPBAR_H + 8) /* in a page's root */
+#define PICK_Y POWER_Y /* the first row's top, level with the first button's */
 #define PICK_H 80
 #define PICK_GAP 32
 #define ACTION_H 72 /* a group of eight is in view whole */
 #define CHECK_W 40 /* the tick's or the caret's room at a row's end */
+#define DEFAULT_W 120 /* the room of "Default" there */
+#define LIT_MS 200 /* a key let go stays lit this long: a short press is seen */
 
-static const char *const button_names[KB_BTN_COUNT] = {TR_MARK("Play"), TR_MARK("Next"), TR_MARK("Volume up"),
-	TR_MARK("Volume down"), TR_MARK("Power")};
-static const char *const button_icons[KB_BTN_COUNT] = {ICON_PLAY, ICON_SKIP_FORWARD, ICON_PLUS, ICON_MINUS, ICON_POWER};
-/* (the filled fonts have play and skip) */
-static const lv_font_t *const button_fonts[KB_BTN_COUNT] = {&icons_f24, &icons_f24, &icons_r28, &icons_r28, &icons_r32};
+/* The R1's buttons down its right side: their tops on the screen. They have no names of their own: what each does is the
+ * person's to set, so the pages show which one it is by where it is. */
+static const int key_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = TRACK_Y, [KB_BTN_NEXT] = TRACK_Y + HALF_H, [KB_BTN_VOL_UP] = VOLUME_Y,
+	[KB_BTN_VOL_DOWN] = VOLUME_Y + HALF_H, [KB_BTN_POWER] = POWER_Y};
+
+/* The small R1 at the top bar's right end, seen from the front, for the pages whose rows need the whole width. */
+#define MINI_X 14 /* in the bar's KIT_BAR_TARGET */
+#define MINI_W 36
+#define MINI_H 64
+#define MINI_KEY_H 7
+#define MINI_KEY_W 4
+#define MINI_LIT_W 14 /* the one being set sticks out, and goes in as it is pressed */
+#define MINI_FIRST_MS 700 /* from the page's coming to the first press shown */
+#define MINI_WAIT_MS 200  /* a page sliding: looked at again after this */
+static const int mini_y[KB_BTN_COUNT] = {[KB_BTN_PLAY] = 36, [KB_BTN_NEXT] = 44, [KB_BTN_VOL_UP] = 17, [KB_BTN_VOL_DOWN] = 25,
+	[KB_BTN_POWER] = 5};
+
+typedef struct {
+	lv_obj_t *key[KB_BTN_COUNT], *fill[KB_BTN_COUNT];
+	lv_obj_t *power; /* the one icon: a press of it is always the screen */
+} rail_t;
+
+typedef struct {
+	lv_obj_t *box, *key[KB_BTN_COUNT];
+} mini_t;
+
 static const char *const gesture_names[KB_GESTURES] = {TR_MARK("Press"), TR_MARK("Double press"), TR_MARK("Hold")};
 static const char *const click_names[3] = {TR_MARK("One click"), TR_MARK("Two clicks"), TR_MARK("Three clicks")};
 
@@ -164,23 +186,30 @@ static struct {
 	nav_screen_t scr;
 	lv_obj_t *seg[KB_GESTURES];
 	bool restored; /* the gesture came back with the page: kept */
-	lv_obj_t *row[KB_BTN_COUNT], *half[KB_BTN_COUNT]; /* a button's action, and the button */
+	lv_obj_t *row[KB_BTN_COUNT]; /* a button's action */
+	rail_t rail;
+	lv_timer_t *unlight; /* once: puts out the keys let go */
+	bool down[KB_BTN_COUNT];
 	lv_obj_t *text[KB_BTN_COUNT], *caret[KB_BTN_COUNT];
 	lv_obj_t *reset;
 	int gesture; /* the kb_gesture_t shown */
 	keybind_map_t map;
 } s;
 
-/* A slot's action: what it is now, Nothing, and the groups. */
+/* A slot's action: what it is now, what it is at first, Nothing, and the groups. */
+enum { PICK_NOW, PICK_DEFAULT, PICK_NOTHING, PICK_GROUP, PICK_ROWS = PICK_GROUP + GROUPS };
 static struct {
 	nav_screen_t scr;
-	lv_obj_t *header, *now, *nothing;
+	lv_obj_t *header, *row[PICK_ROWS], *text[PICK_ROWS], *line[PICK_ROWS];
+	lv_obj_t *none_default; /* Nothing is what it is at first */
+	rail_t rail;
 	int slot;
 } pick;
 
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *header, *col, *row[GROUP_ROWS], *text[GROUP_ROWS], *tick[GROUP_ROWS], *caret[GROUP_ROWS];
+	mini_t mini;
 	int group;
 } grp;
 
@@ -190,6 +219,7 @@ static struct {
 	lv_obj_t *header, *none;
 	vlist_t *list;
 	rowcache_t *cache;
+	mini_t mini;
 	int group;
 	kb_kind_t kind;
 	thing_row_t held; /* the one tapped, while the sheet asks how it is to play */
@@ -210,6 +240,17 @@ static const char *slot_name(int slot) {
 	return keybind_name_pref(slot, pref) ? prefs_get(pref, "") : "";
 }
 
+/* An action's own name; buf holds a skip's, with its length. */
+static const char *action_name(kb_action_t a, char buf[ACTION_CAP]) {
+	if (a != KB_FORWARD && a != KB_BACK) return tr_item(action_names[a]);
+	bool on = a == KB_FORWARD;
+	int secs = bookspeed_skip_s(prefs_get(on ? "book.forward_s" : "book.back_s", NULL), on);
+	/* TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds */
+	const char *fmt = on ? trn("Forward %d second", "Forward %d seconds", secs) : trn("Back %d second", "Back %d seconds", secs);
+	snprintf(buf, ACTION_CAP, fmt, secs);
+	return buf;
+}
+
 /* An action as the page says it; buf holds a page's or a thing's. */
 static const char *action_text(int slot, kb_action_t a, char buf[ACTION_CAP]) {
 	kb_do_t what;
@@ -222,7 +263,7 @@ static const char *action_text(int slot, kb_action_t a, char buf[ACTION_CAP]) {
 		snprintf(buf, ACTION_CAP, fmt, slot_name(slot));
 		return buf;
 	}
-	if (a < KB_OPEN_FIRST || a == KB_OPEN_SONG_ALBUM || a == KB_OPEN_SONG_ARTIST) return tr_item(action_names[a]);
+	if (a < KB_OPEN_FIRST || a == KB_OPEN_SONG_ALBUM || a == KB_OPEN_SONG_ARTIST) return action_name(a, buf);
 	/* TR: what a button does: opens a page; %s is its name, "Spotify", "Favourites" */
 	snprintf(buf, ACTION_CAP, tr("Open %s"), tr_item(action_names[a]));
 	return buf;
@@ -237,6 +278,163 @@ static void show_segment(lv_obj_t *const *seg, int n, int on) {
 	}
 }
 
+static lv_obj_t *box(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius) {
+	lv_obj_t *o = lv_obj_create(parent);
+	lv_obj_remove_style_all(o);
+	lv_obj_set_pos(o, x, y);
+	lv_obj_set_size(o, w, h);
+	lv_obj_set_style_radius(o, radius, 0);
+	lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	return o;
+}
+
+/* ---- the drawn buttons ----------------------------------------------------- */
+
+/* The buttons, blank, running off the screen's edge towards the real ones. */
+static void make_rail(rail_t *r, lv_obj_t *root) {
+	for (int b = 0; b < KB_BTN_COUNT; b++) {
+		/* A rocker's half shows its half of the whole rocker, a line's width short of the other's. */
+		bool lower = b == KB_BTN_NEXT || b == KB_BTN_VOL_DOWN, upper = b == KB_BTN_PLAY || b == KB_BTN_VOL_UP;
+		int32_t h = HALF_H - (lower || upper ? 1 : 0), whole = lower || upper ? 2 * HALF_H : HALF_H;
+		lv_obj_t *k = r->key[b] = box(root, ROCKER_X, key_y[b] - KIT_STATUS_H + (lower ? 1 : 0), ROCKER_W, h, 0);
+		r->fill[b] = box(k, 0, lower ? h - whole : 0, ROCKER_W + ROCKER_R, whole, ROCKER_R);
+	}
+	r->power = kit_icon(r->key[KB_BTN_POWER], &icons_r32, ICON_POWER, ROLE_TEXT);
+	lv_obj_center(r->power);
+}
+
+static void light_key(rail_t *r, int b, bool lit) {
+	style_bg(r->fill[b], lit ? ROLE_ACCENT_FILL : ROLE_KEY_DOWN);
+	if (b == KB_BTN_POWER) style_text(r->power, NULL, lit ? ROLE_ON_ACCENT : ROLE_TEXT);
+}
+
+/* The slot's button lit; none and no buttons at all for the remote's. */
+static void show_rail(rail_t *r, int slot) {
+	for (int b = 0; b < KB_BTN_COUNT; b++) {
+		lv_obj_set_flag(r->key[b], LV_OBJ_FLAG_HIDDEN, slot >= KB_SLOT_REMOTE(1));
+		light_key(r, b, b == slot / KB_GESTURES);
+	}
+}
+
+static void mini_play(void);
+
+static void make_mini(mini_t *m, lv_obj_t *header) {
+	m->box = box(header, 480 - KIT_BAR_TARGET, 0, KIT_BAR_TARGET, KIT_TOPBAR_H, 0);
+	int32_t top = (KIT_TOPBAR_H - MINI_H) / 2;
+	lv_obj_t *body = box(m->box, MINI_X, top, MINI_W, MINI_H, 7);
+	lv_obj_set_style_border_width(body, 2, 0);
+	style_apply(body, PROP_BORDER, ROLE_TEXT_FAINT, 0);
+	for (int b = 0; b < KB_BTN_COUNT; b++) m->key[b] = box(m->box, MINI_X + MINI_W + 1, top + mini_y[b], MINI_KEY_W, MINI_KEY_H, 1);
+	nav_header_set_right(header, KIT_BAR_TARGET);
+}
+
+static void show_mini(mini_t *m, int slot) {
+	lv_obj_set_flag(m->box, LV_OBJ_FLAG_HIDDEN, slot >= KB_SLOT_REMOTE(1));
+	for (int b = 0; b < KB_BTN_COUNT; b++) {
+		bool lit = b == slot / KB_GESTURES;
+		lv_obj_set_width(m->key[b], lit ? MINI_LIT_W : MINI_KEY_W);
+		style_bg(m->key[b], lit ? ROLE_ACCENT_FILL : ROLE_TEXT_FAINT);
+	}
+	mini_play();
+}
+
+/* The small R1's button pressed as the gesture is, over and over: how far it sticks out, and for how long. A timer and not
+ * an animation, which would keep all that waits for a still UI (uiidle.h) from its turn. */
+typedef struct {
+	uint8_t w;
+	uint16_t ms;
+} mini_step_t;
+#define MINI_MID_W ((MINI_LIT_W + MINI_KEY_W) / 2)
+#define MINI_OUT(t) {MINI_LIT_W, t}
+#define MINI_IN(t) {MINI_MID_W, 30}, {MINI_KEY_W, t}, {MINI_MID_W, 30}
+static const mini_step_t mini_press[] = {MINI_OUT(1400), MINI_IN(150)};
+static const mini_step_t mini_double[] = {MINI_OUT(1400), MINI_IN(110), MINI_OUT(120), MINI_IN(110)};
+static const mini_step_t mini_hold[] = {MINI_OUT(1400), MINI_IN(1000)};
+static const struct {
+	const mini_step_t *step;
+	int n;
+} mini_steps[KB_GESTURES] = {[KB_PRESS] = {mini_press, sizeof mini_press / sizeof *mini_press},
+	[KB_DOUBLE] = {mini_double, sizeof mini_double / sizeof *mini_double},
+	[KB_HOLD] = {mini_hold, sizeof mini_hold / sizeof *mini_hold}};
+
+static struct {
+	lv_timer_t *timer; /* while a small R1 is in sight and the screen is lit */
+	int step;
+	bool dark;
+} play;
+
+static bool mini_width(int32_t w) {
+	mini_t *const minis[] = {&grp.mini, &thg.mini};
+	bool seen = false;
+	for (int i = 0; i < 2; i++) {
+		if (!lv_obj_is_visible(minis[i]->box)) continue;
+		lv_obj_set_width(minis[i]->key[pick.slot / KB_GESTURES], w);
+		seen = true;
+	}
+	return seen;
+}
+
+static void on_mini(lv_timer_t *t) {
+	int g = pick.slot % KB_GESTURES;
+	/* Out and still while the page itself slides; a list that scrolls does not stop it. */
+	bool busy = pick.slot >= KB_SLOT_REMOTE(1) || nav_is_moving();
+	play.step = busy ? 0 : (play.step + 1) % mini_steps[g].n;
+	const mini_step_t *s1 = &mini_steps[g].step[play.step];
+	if (!mini_width(s1->w)) { /* the page was left: its next show starts it again */
+		lv_timer_delete(t);
+		play.timer = NULL;
+		return;
+	}
+	lv_timer_set_period(t, busy ? MINI_WAIT_MS : s1->ms);
+}
+
+static void mini_play(void) {
+	play.step = 0;
+	if (play.dark || pick.slot >= KB_SLOT_REMOTE(1)) return;
+	if (!play.timer) play.timer = lv_timer_create(on_mini, MINI_FIRST_MS, NULL);
+	if (!play.timer) return;
+	lv_timer_set_period(play.timer, MINI_FIRST_MS);
+	lv_timer_reset(play.timer);
+}
+
+void buttons_screen(bool on) {
+	play.dark = !on;
+	if (on) {
+		screen_id_t now = nav_current_id();
+		if (now == SCR_BUTTON_GROUP || now == SCR_BUTTON_THING) mini_play();
+		return;
+	}
+	if (!play.timer) return;
+	lv_timer_delete(play.timer);
+	play.timer = NULL;
+	mini_width(MINI_LIT_W);
+}
+
+static void on_unlight(lv_timer_t *t) {
+	(void)t;
+	s.unlight = NULL; /* (once: LVGL deletes it) */
+	for (int b = 0; b < KB_BTN_COUNT; b++)
+		if (!s.down[b]) light_key(&s.rail, b, false);
+}
+
+void buttons_key(key_action_t key, bool down) {
+	int b = key == KEY_ACT_POWER ? KB_BTN_POWER : keybind_button(key);
+	if (b < 0 || !s.rail.key[b]) return;
+	if (down && nav_current_id() != SCR_BUTTONS) return;
+	if (down == s.down[b]) return;
+	s.down[b] = down;
+	if (down) {
+		light_key(&s.rail, b, true);
+		return;
+	}
+	if (s.unlight) lv_timer_delete(s.unlight);
+	s.unlight = lv_timer_create(on_unlight, LIT_MS, NULL);
+	if (s.unlight) lv_timer_set_repeat_count(s.unlight, 1);
+	else light_key(&s.rail, b, false);
+}
+
+/* ---- the page's rows ------------------------------------------------------- */
+
 static void refresh(void) {
 	keybind_load(&s.map, prefs_get);
 	show_segment(s.seg, KB_GESTURES, s.gesture);
@@ -244,32 +442,45 @@ static void refresh(void) {
 		int slot = KB_SLOT(b, s.gesture);
 		bool offered = keybind_pref(slot) != NULL;
 		char buf[ACTION_CAP];
-		/* TR: "Screen on or off": beside the power button, what its press does (it cannot be changed). "No double press":
-		 * beside a button that has none */
-		kit_label_set(s.text[b], offered ? action_text(slot, s.map.act[slot], buf) :
-			s.gesture == KB_PRESS ? tr("Screen on or off") : tr("No double press"));
+		/* TR: "Screen on or off": beside the power button, what its press does (it cannot be changed) */
+		kit_label_set(s.text[b], offered ? action_text(slot, s.map.act[slot], buf) : tr("Screen on or off"));
 		style_text(s.text[b], NULL, !offered ? ROLE_TEXT_FAINT : s.map.act[slot] == KB_NOTHING ? ROLE_TEXT_DIM : ROLE_TEXT);
 		lv_obj_set_flag(s.caret[b], LV_OBJ_FLAG_HIDDEN, !offered);
 		lv_obj_set_flag(s.row[b], LV_OBJ_FLAG_CLICKABLE, offered);
-		lv_obj_set_flag(s.half[b], LV_OBJ_FLAG_CLICKABLE, offered);
+		lv_obj_set_flag(s.rail.key[b], LV_OBJ_FLAG_CLICKABLE, offered);
 	}
 	lv_obj_set_flag(s.reset, LV_OBJ_FLAG_HIDDEN, keybind_sides_default(&s.map));
 }
 
 /* ---- the picker ------------------------------------------------------------ */
 
-/* Its slot's name, "Next \u00b7 Hold", over what it does now. */
+/* The picker's rows down from the top: what the slot does now, what it does at first and Nothing, each once, then the
+ * groups. Beside the drawn buttons, or as wide as the page for the remote, which has none here. */
 static void pick_show(intptr_t arg, int32_t scroll_y) {
 	(void)scroll_y;
 	pick.slot = arg >= 0 && arg < KB_SLOTS && keybind_pref((int)arg) ? (int)arg : 0;
 	keybind_load(&s.map, prefs_get);
+	bool remote = pick.slot >= KB_SLOT_REMOTE(1);
+	kb_action_t now = s.map.act[pick.slot], first = keybind_default(pick.slot);
 	char text[ACTION_CAP];
-	if (pick.slot >= KB_SLOT_REMOTE(1)) snprintf(text, sizeof text, "%s", tr(click_names[pick.slot - KB_SLOT_REMOTE(1)]));
-	else snprintf(text, sizeof text, "%s \u00b7 %s", tr(button_names[pick.slot / KB_GESTURES]), tr(gesture_names[pick.slot % KB_GESTURES]));
-	nav_header_set_title(pick.header, text);
-	kit_label_set(pick.now, action_text(pick.slot, s.map.act[pick.slot], text));
-	kit_label_set(pick.nothing, action_text(pick.slot, KB_NOTHING, text));
-	lv_obj_set_flag(lv_obj_get_parent(pick.nothing), LV_OBJ_FLAG_HIDDEN, s.map.act[pick.slot] == KB_NOTHING);
+	nav_header_set_title(pick.header, remote ? tr(click_names[pick.slot - KB_SLOT_REMOTE(1)]) : tr(gesture_names[pick.slot % KB_GESTURES]));
+	kit_label_set(pick.text[PICK_NOW], action_text(pick.slot, now, text));
+	kit_label_set(pick.text[PICK_DEFAULT], action_text(pick.slot, first, text));
+	kit_label_set(pick.text[PICK_NOTHING], action_text(pick.slot, KB_NOTHING, text));
+	lv_obj_set_flag(pick.none_default, LV_OBJ_FLAG_HIDDEN, first != KB_NOTHING);
+	int32_t w = remote ? 480 : ROCKER_X, y = PICK_Y - KIT_STATUS_H;
+	for (int i = 0; i < PICK_ROWS; i++) {
+		bool shown = i == PICK_DEFAULT ? first != now && first != KB_NOTHING : i != PICK_NOTHING || now != KB_NOTHING;
+		lv_obj_set_flag(pick.row[i], LV_OBJ_FLAG_HIDDEN, !shown);
+		if (!shown) continue;
+		if (i == PICK_GROUP) y += PICK_GAP;
+		lv_obj_set_y(pick.row[i], y);
+		lv_obj_set_width(pick.row[i], w);
+		lv_obj_set_width(pick.text[i], w - 2 * KIT_MARGIN - (i == PICK_DEFAULT || (i == PICK_NOTHING && first == KB_NOTHING) ? DEFAULT_W : CHECK_W));
+		if (pick.line[i]) lv_obj_set_width(pick.line[i], w - 2 * KIT_MARGIN);
+		y += PICK_H;
+	}
+	show_rail(&pick.rail, pick.slot);
 }
 
 /* The slot's new action, on a thing or NULL, and back to the page the picker was opened from. */
@@ -291,6 +502,11 @@ static void choose(kb_action_t act) {
 static void on_now(lv_event_t *e) {
 	(void)e;
 	choose(s.map.act[pick.slot]);
+}
+
+static void on_default(lv_event_t *e) {
+	(void)e;
+	choose(keybind_default(pick.slot));
 }
 
 static void on_nothing(lv_event_t *e) {
@@ -318,15 +534,17 @@ static void grp_show(intptr_t arg, int32_t scroll_y) {
 	grp.group = (int)(arg / KB_SLOTS);
 	keybind_load(&s.map, prefs_get);
 	nav_header_set_title(grp.header, tr(group_names[grp.group]));
+	show_mini(&grp.mini, pick.slot);
 	for (int i = 0; i < GROUP_ROWS; i++) {
 		bool shown = i < groups[grp.group].n;
 		lv_obj_set_flag(grp.row[i], LV_OBJ_FLAG_HIDDEN, !shown);
 		if (!shown) continue;
 		int a = groups[grp.group].act[i];
+		char buf[ACTION_CAP];
 		bool list = a >= KB_ACTION_COUNT, now = a == (int)s.map.act[pick.slot];
 		if (list) now = thing_now((kb_kind_t)(a - KB_ACTION_COUNT), groups[grp.group].what);
 		/* TR: a row that opens the playlists, for a button that puts the song playing into one of them */
-		kit_label_set(grp.text[i], !list ? tr_item(action_names[a]) : groups[grp.group].what == KB_DO_ADD ? tr("Add to a playlist") :
+		kit_label_set(grp.text[i], !list ? action_name((kb_action_t)a, buf) : groups[grp.group].what == KB_DO_ADD ? tr("Add to a playlist") :
 			tr(kinds[a - KB_ACTION_COUNT].row));
 		lv_obj_set_flag(grp.tick[i], LV_OBJ_FLAG_HIDDEN, !now);
 		lv_obj_set_flag(grp.caret[i], LV_OBJ_FLAG_HIDDEN, now || !list);
@@ -373,6 +591,7 @@ static void thg_show(intptr_t arg, int32_t scroll_y) {
 	thg.kind = (kb_kind_t)(arg / (KB_SLOTS * GROUPS));
 	keybind_load(&s.map, prefs_get);
 	nav_header_set_title(thg.header, tr(kinds[thg.kind].title));
+	show_mini(&thg.mini, pick.slot);
 	thg_refresh();
 	vlist_scroll_to(thg.list, scroll_y);
 }
@@ -425,6 +644,7 @@ static void thg_bind_row(void *ud, lv_obj_t *row, size_t i) {
 
 static void make_things(void) {
 	lv_obj_t *root = make_page(&thg.scr, &thg.header, "", thg_show);
+	make_mini(&thg.mini, thg.header);
 	thg.scr.scroll_y = thg_scroll_y;
 	thg.scr.library_changed = thg_library_changed;
 	thg.cache = rowcache_create(sizeof(thing_row_t), 16, 4, thg_fetch, NULL);
@@ -457,8 +677,9 @@ static void on_reset_choice(void *ud, int choice) {
 
 static void on_reset(lv_event_t *e) {
 	(void)e;
-	const char *const options[] = {tr("Reset"), tr("Cancel")};
-	sheet_open(tr("Reset the buttons?"), options, 2, on_reset_choice, NULL);
+	const char *const options[] = {tr("Restore"), tr("Cancel")};
+	/* TR: asks before every side button does again what it did at first */
+	sheet_open(tr("Restore koto's defaults?"), options, 2, on_reset_choice, NULL);
 }
 
 /* ---- the headphone remote -------------------------------------------------- */
@@ -487,6 +708,10 @@ static void show(intptr_t arg, int32_t scroll_y) {
 	(void)scroll_y;
 	if (!s.restored) s.gesture = KB_PRESS;
 	s.restored = false;
+	for (int b = 0; b < KB_BTN_COUNT; b++) {
+		s.down[b] = false; /* (let go while the R1 slept) */
+		light_key(&s.rail, b, false);
+	}
 	refresh();
 }
 
@@ -501,23 +726,10 @@ static void restore_state(const char *state) {
 	s.restored = true;
 }
 
-static lv_obj_t *box(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius) {
-	lv_obj_t *o = lv_obj_create(parent);
-	lv_obj_remove_style_all(o);
-	lv_obj_set_pos(o, x, y);
-	lv_obj_set_size(o, w, h);
-	lv_obj_set_style_radius(o, radius, 0);
-	lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-	return o;
-}
-
-/* The n buttons in a row at screen y, from b down: the card with what they do, and the buttons themselves, running off the
- * screen's edge towards the real ones. */
-static void make_buttons(lv_obj_t *root, int32_t y, kb_button_t b, int n) {
-	lv_obj_t *card = box(root, CARD_X, y - KIT_STATUS_H, CARD_W, n * HALF_H, KIT_R_CARD);
+/* The card beside n buttons, from b down: what they do. */
+static void make_buttons(lv_obj_t *root, kb_button_t b, int n) {
+	lv_obj_t *card = box(root, CARD_X, key_y[b] - KIT_STATUS_H, CARD_W, n * HALF_H, KIT_R_CARD);
 	style_bg(card, ROLE_CARD);
-	lv_obj_t *rocker = box(root, ROCKER_X, y - KIT_STATUS_H, ROCKER_W + ROCKER_R, n * HALF_H, ROCKER_R);
-	style_bg(rocker, ROLE_KEY_DOWN);
 	for (int i = 0; i < n; i++, b++) {
 		lv_obj_t *r = s.row[b] = box(card, 0, i * HALF_H, CARD_W, HALF_H, KIT_R_CARD);
 		style_press_only(r, ROLE_PRESSED);
@@ -525,10 +737,8 @@ static void make_buttons(lv_obj_t *root, int32_t y, kb_button_t b, int n) {
 		lv_obj_align(s.caret[b], LV_ALIGN_RIGHT_MID, -KIT_MARGIN + 4, 0);
 		s.text[b] = kit_label(r, type_body, ROLE_TEXT, CARD_W - 2 * KIT_MARGIN - 24);
 		lv_obj_align(s.text[b], LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
-		lv_obj_t *h = s.half[b] = box(rocker, 0, i * HALF_H, ROCKER_W, HALF_H, 0);
-		lv_obj_center(kit_icon(h, button_fonts[b], button_icons[b], ROLE_TEXT));
 		lv_obj_add_event_cb(r, on_button, LV_EVENT_CLICKED, (void *)(intptr_t)b);
-		lv_obj_add_event_cb(h, on_button, LV_EVENT_CLICKED, (void *)(intptr_t)b);
+		lv_obj_add_event_cb(s.rail.key[b], on_button, LV_EVENT_CLICKED, (void *)(intptr_t)b);
 		if (i) kit_hairline(card, KIT_MARGIN, i * HALF_H, CARD_W - KIT_MARGIN, ROLE_SEP_CARD);
 	}
 }
@@ -582,21 +792,38 @@ static lv_obj_t *make_page(nav_screen_t *scr, lv_obj_t **header, const char *tit
 	return root;
 }
 
+/* "Default" at the end of the row of what the button does at first. */
+static lv_obj_t *row_default(lv_obj_t *row) {
+	lv_obj_t *l = kit_label(row, type_label, ROLE_TEXT_FAINT, DEFAULT_W - 8);
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+	/* TR: at the end of a row: the action a button has until another is picked for it */
+	lv_label_set_text(l, tr("Default"));
+	lv_obj_align(l, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+	return l;
+}
+
 static void make_picker(void) {
 	lv_obj_t *root = make_page(&pick.scr, &pick.header, "", pick_show);
-	lv_obj_t *r = make_row(root, ROWS_Y, PICK_H, true, on_now, 0);
-	pick.now = row_text(r);
-	row_mark(r, ICON_CHECK, ROLE_ACCENT);
-	pick.nothing = row_text(make_row(root, ROWS_Y + PICK_H, PICK_H, true, on_nothing, 0));
-	style_text(pick.nothing, NULL, ROLE_TEXT_DIM);
-	for (int g = 0; g < GROUPS; g++) {
-		r = make_row(root, ROWS_Y + 2 * PICK_H + PICK_GAP + g * PICK_H, PICK_H, g == GROUPS - 1, on_group, g);
-		lv_label_set_text(row_text(r), tr(group_names[g]));
+	pick.scr.bar_low = true;
+	lv_obj_set_y(pick.header, BAR_Y - KIT_STATUS_H);
+	static const lv_event_cb_t cbs[PICK_GROUP] = {on_now, on_default, on_nothing};
+	for (int i = 0; i < PICK_ROWS; i++) {
+		lv_obj_t *r = pick.row[i] = make_row(root, 0, PICK_H, true, i < PICK_GROUP ? cbs[i] : on_group, i - PICK_GROUP);
+		pick.text[i] = row_text(r);
+		if (i != PICK_NOTHING && i != PICK_ROWS - 1) pick.line[i] = kit_hairline(r, KIT_MARGIN, PICK_H - 1, 480 - 2 * KIT_MARGIN, ROLE_SEP);
+		if (i < PICK_GROUP) continue;
+		lv_label_set_text(pick.text[i], tr(group_names[i - PICK_GROUP]));
 		row_mark(r, ICON_CARET_RIGHT, ROLE_TEXT_FAINT);
 	}
+	row_mark(pick.row[PICK_NOW], ICON_CHECK, ROLE_ACCENT);
+	style_text(pick.text[PICK_NOTHING], NULL, ROLE_TEXT_DIM);
+	row_default(pick.row[PICK_DEFAULT]);
+	pick.none_default = row_default(pick.row[PICK_NOTHING]);
+	make_rail(&pick.rail, root);
 	nav_register(SCR_BUTTON_PICK, &pick.scr);
 
 	root = make_page(&grp.scr, &grp.header, "", grp_show);
+	make_mini(&grp.mini, grp.header);
 	grp.scr.scroll_y = grp_scroll_y;
 	lv_obj_t *col = grp.col = box(root, 0, KIT_TOPBAR_H, 480, 800 - KIT_STATUS_H - KIT_TOPBAR_H, 0);
 	kit_bottom_inset(col);
@@ -604,7 +831,7 @@ static void make_picker(void) {
 	lv_obj_set_scroll_dir(col, LV_DIR_VER);
 	nav_header_track(grp.header, col);
 	for (int i = 0; i < GROUP_ROWS; i++) {
-		r = grp.row[i] = make_row(col, i * ACTION_H, ACTION_H, false, on_action, i);
+		lv_obj_t *r = grp.row[i] = make_row(col, i * ACTION_H, ACTION_H, false, on_action, i);
 		grp.text[i] = row_text(r);
 		grp.tick[i] = row_mark(r, ICON_CHECK, ROLE_ACCENT);
 		grp.caret[i] = row_mark(r, ICON_CARET_RIGHT, ROLE_TEXT_FAINT);
@@ -622,9 +849,10 @@ void buttons_page_create(void) {
 	s.reset = kit_icon_button(header, ICON_ARROW_COUNTER_CLOCKWISE, 480 - KIT_BAR_TARGET, 0, on_reset, NULL);
 	nav_header_set_right(header, KIT_BAR_TARGET);
 	make_segments(root, s.seg, gesture_names, KB_GESTURES, on_gesture);
-	make_buttons(root, POWER_Y, KB_BTN_POWER, 1);
-	make_buttons(root, VOLUME_Y, KB_BTN_VOL_UP, 2);
-	make_buttons(root, TRACK_Y, KB_BTN_PLAY, 2);
+	make_rail(&s.rail, root);
+	make_buttons(root, KB_BTN_POWER, 1);
+	make_buttons(root, KB_BTN_VOL_UP, 2);
+	make_buttons(root, KB_BTN_PLAY, 2);
 	nav_register(SCR_BUTTONS, &s.scr);
 	make_picker();
 	make_things();

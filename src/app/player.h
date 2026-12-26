@@ -35,6 +35,7 @@ void player_key(key_action_t a);
 /* Moves delta_ms within what plays: a book's across its chapters and files (book_skip), a track's from its start at the
  * least; past its end, the next track. Nothing with nothing loaded, for a station, or before a streamed track is heard. */
 void player_skip_by(int delta_ms);
+void player_skip_step(bool forward); /* player_skip_by the length chosen in Settings > Controls (book.forward_s, book.back_s) */
 bool player_shuffle(void); /* the queue is shuffled */
 int player_repeat(void);   /* the person's choice, a repeat_t */
 

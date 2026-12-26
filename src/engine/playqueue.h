@@ -15,6 +15,8 @@ typedef enum { REPEAT_OFF, REPEAT_ONE, REPEAT_ALL } repeat_t;
 
 typedef struct {
 	size_t n, pos;      /* entries in the queue; the current position in order */
+	size_t next_at, next_end; /* the tracks lined up by Play next: positions [next_at, next_end) in order, kept once
+	                           * played (Previous goes back into them); empty when equal */
 	size_t *order;      /* play order: track indices */
 	size_t *list;       /* the queue's own (unshuffled) order: the same tracks; == order when not shuffled */
 	repeat_t repeat;
@@ -33,6 +35,9 @@ size_t pq_find(const playqueue_t *q, size_t track);   /* its position in order, 
 bool pq_jump(playqueue_t *q, size_t pos);             /* false: pos >= n */
 bool pq_move(playqueue_t *q, size_t from, size_t to); /* the entry ends at `to`; false: either >= n */
 bool pq_remove(playqueue_t *q, size_t pos);           /* false: pos >= n or pos == q->pos */
+/* The tracks first .. first+count-1 that are in the queue go, wherever they are, but for the current one, as
+ * pq_remove of each. False: none went. */
+bool pq_remove_tracks(playqueue_t *q, size_t first, size_t count);
 bool pq_clear(playqueue_t *q);                        /* every entry but the current one goes; false: there is no other */
 /* Tracks first .. first+count-1 (new indices: in neither array) enter the
  * order at `at` (pos + 1: next; n: the end), shuffled or not: they are not
@@ -41,6 +46,15 @@ bool pq_clear(playqueue_t *q);                        /* every entry but the cur
  * off keeps them there. The current track stays current. False, q
  * unchanged: count == 0, at > n, or out of memory. */
 bool pq_insert(playqueue_t *q, size_t first, size_t count, size_t at);
+/* Where Play next puts a track: after the current one and the tracks lined up right behind it, so that several play
+ * in the order they were asked for. Tracks lined up elsewhere (behind a jump, further on after a step back) do not
+ * count. 0 on an empty queue. pq_insert_next is pq_insert there and pq_move_next pq_move, and what they place is
+ * lined up; an entry lined up and still to come stays where it is. pq_set_shuffle keeps those still to come next;
+ * pq_clear and a wrap under REPEAT_ALL forget what was lined up; pq_move takes entries in and out of it by where they
+ * are put. */
+size_t pq_next_pos(const playqueue_t *q);
+bool pq_insert_next(playqueue_t *q, size_t first, size_t count);
+bool pq_move_next(playqueue_t *q, size_t from); /* false: from >= n or from == q->pos */
 void pq_copy(playqueue_t *dst, const playqueue_t *src); /* deep; dst empty when out of memory; dst == src: nothing */
 void pq_free(playqueue_t *q);
 
@@ -69,7 +83,9 @@ long pq_back(playqueue_t *q);
  * shuffle driven by xorshift32 seeded with `seed` (0 is mapped to a fixed
  * non-zero constant). The same seed and inputs give the same order. Turning
  * it off sets the order to the list at the current track. `seed` and `first`
- * are ignored when turning off. */
+ * are ignored when turning off. Either way the tracks lined up by Play next and
+ * still to come stay right behind the current one, in their order (turning it
+ * off moves them there in the list too); out of memory, they are as any other. */
 void pq_set_shuffle(playqueue_t *q, bool on, uint32_t seed, size_t first);
 
 void pq_set_repeat(playqueue_t *q, repeat_t r);

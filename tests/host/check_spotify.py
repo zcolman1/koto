@@ -376,7 +376,7 @@ def check_queue(rig):
                                 "np", "wait 400", "dump"], paced=True)
     assert re.findall(r"^queued: \d+ spotify:track:(\w+)", out, re.M) == [T(i) for i in (1, 2, 3, 5, 2)], out
     first, last, playing = dumps(out)
-    assert "Playing next: Album One" in first and "Added to queue: Album One" in last, out
+    assert first[first.index("Playing next") + 1] == "Album One" and last[last.index("Added to queue") + 1] == "Album One", out
     assert "Album One · Tester" in playing, out
     saved = (d / "spotify/queue").read_text().splitlines()
     assert f"spotify:track:{T(2)}\tAlbum One\tTester\tAlbum Vorbis\t3000\t" + "a1" * 20 + f"\t{A01}\t0000000000000000000r01" in saved, saved

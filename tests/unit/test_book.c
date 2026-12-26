@@ -290,6 +290,11 @@ static void test_bookspeed(void) {
 	CHECK(bookspeed_parse("-100") == 100);
 	CHECK(bookspeed_parse(NULL) == 100);
 
+	CHECK(bookspeed_skip_s(NULL, true) == 30 && bookspeed_skip_s(NULL, false) == 15);
+	CHECK(bookspeed_skip_s("15", true) == 15 && bookspeed_skip_s("30", false) == 30);
+	CHECK(bookspeed_skip_s("45", true) == 45 && bookspeed_skip_s("60", false) == 60);
+	CHECK(bookspeed_skip_s("20", true) == 30 && bookspeed_skip_s("", false) == 15 && bookspeed_skip_s("60x", false) == 15);
+
 	CHECK(bookspeed_step(100, 1) == 105);
 	CHECK(bookspeed_step(100, -1) == 95);
 	CHECK(bookspeed_step(300, 1) == 300);
