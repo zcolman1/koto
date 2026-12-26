@@ -377,7 +377,7 @@ static void show_now_playing(void) {
 			if (spotify_meta(np.path, &t)) np.duration_ms = t.duration_ms; /* until its EV_TRACK */
 		} else if (app.track_index == cur) {
 			np.duration_ms = app.track_ms;
-			/* An episode's MP3 without a Xing/Info header has no length from its decoder: its feed's. */
+			/* An episode's MP3 without a Xing/Info header may have no length from its decoder: its feed's. */
 			const ud_episode_t *e = np.duration_ms ? NULL : queued_row(np.path);
 			if (e) np.duration_ms = e->duration_ms;
 			np.rate = app.track_fmt.rate;

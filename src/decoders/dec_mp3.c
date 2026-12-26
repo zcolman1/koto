@@ -26,6 +26,7 @@ typedef struct {
 	 * bitrate and rate bits h2. */
 	cbr_t cbr;
 	uint64_t cbr_start, cbr_num, cbr_den;
+	uint64_t cbr_end; /* just past the audio: the file's size less any tags at its end */
 	uint32_t cbr_spf;
 	uint8_t cbr_h1, cbr_h2;
 	drmp3_seek_point cbr_point; /* bound only while landing on it */
@@ -50,6 +51,8 @@ static drmp3_bool32 mp3_tell_cb(void *ud, drmp3_int64 *cursor) {
 	*cursor = p;
 	return DRMP3_TRUE;
 }
+
+static uint64_t mp3_measure(mp3_t *m);
 
 static void *mp3_open(FILE *f, audio_format_t *fmt, bool live, char *err, size_t errlen) {
 	mp3_t *m = calloc(1, sizeof *m);
@@ -83,11 +86,15 @@ static void *mp3_open(FILE *f, audio_format_t *fmt, bool live, char *err, size_t
 	fmt->rate = mp3->sampleRate;
 	fmt->channels = (uint8_t)mp3->channels;
 	fmt->bits = 16;
-	/* Known only when the LAME/Xing header gives a length: counting frames
-	 * otherwise means scanning the whole file, too slow for opening a track.
-	 * (The seek table scan below also counts them, but it runs on the first
-	 * seek, after the format has been reported.) */
-	fmt->total_frames = mp3->totalPCMFrameCount != DRMP3_UINT64_MAX ? drmp3_get_pcm_frame_count(mp3) : 0;
+	/* Known when the LAME/Xing header gives a length, and else when a few
+	 * short reads can tell (mp3_measure): counting frames otherwise means
+	 * scanning the whole file, too slow for opening a track. (The seek table
+	 * scan below also counts them, but it runs on the first seek, after the
+	 * format has been reported.) */
+	if (mp3->totalPCMFrameCount != DRMP3_UINT64_MAX)
+		fmt->total_frames = drmp3_get_pcm_frame_count(mp3);
+	else
+		fmt->total_frames = live ? 0 : mp3_measure(m);
 	return m;
 }
 
@@ -413,9 +420,13 @@ static int mp3_cbr_detect(mp3_t *m) {
 		end = st.st_size;
 	else if (fseeko(m->file, 0, SEEK_END) == 0)
 		end = ftello(m->file);
-	if (end < 0 || (uint64_t)end <= m->cbr_start)
+	if (end < 0)
 		return 0;
-	uint64_t frames = ((uint64_t)end - m->cbr_start) * m->cbr_den / m->cbr_num;
+	/* dr_mp3 found any ID3v1 or APE tag at the end, and stops before it. */
+	m->cbr_end = (uint64_t)end < mp3->streamLength ? (uint64_t)end : mp3->streamLength;
+	if (m->cbr_end <= m->cbr_start)
+		return 0;
+	uint64_t frames = (m->cbr_end - m->cbr_start) * m->cbr_den / m->cbr_num;
 	if (frames < 16)
 		return 0;
 	for (int q = 1; q <= 3; q++) {
@@ -425,6 +436,48 @@ static int mp3_cbr_detect(mp3_t *m) {
 			return r;
 	}
 	return 1;
+}
+
+/* The MP3 frames of a CBR file: a frame on the grid close to the end shows
+ * that everything before it kept the bitrate, so its number is known, and the
+ * few left are counted by their headers. 0 when there is none there (the
+ * bitrate changed, or the end is not audio). */
+static uint64_t mp3_cbr_count(mp3_t *m) {
+	uint64_t j = (m->cbr_end - m->cbr_start) * m->cbr_den / m->cbr_num - 3, off; /* mp3_cbr_detect: 16 or more */
+	if (mp3_cbr_find(m, j, &off) <= 0)
+		return 0;
+	uint8_t h[4];
+	mpeg_frame_t fr;
+	while (off + 4 <= m->cbr_end && mp3_read_at(m, off, h, 4) == 4 && mpeg_frame_parse(h, &fr) && h[1] == m->cbr_h1 &&
+	       (h[2] & 0x0c) == (m->cbr_h2 & 0x0c) && off + (uint64_t)fr.bytes <= m->cbr_end) {
+		off += (uint64_t)fr.bytes;
+		j++;
+	}
+	return j;
+}
+
+/* The length in PCM frames of a file without a Xing or Info header's count, 0
+ * when only a scan of the whole file could tell (VBR): exact for CBR, else
+ * from a VBRI header (Fraunhofer's encoder), which dr_mp3 does not read. About
+ * 25 KB of reads in all, that leave stdio's position alone; so only for a file
+ * (a stream's reads may wait for the network, and its length may be known
+ * otherwise). */
+static uint64_t mp3_measure(mp3_t *m) {
+	struct stat st;
+	int fd = fileno(m->file);
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+		return 0;
+	uint64_t frames = 0;
+	if (!m->mp3.isVBR) {
+		m->cbr = mp3_cbr_detect(m) > 0 ? CBR_YES : CBR_NO; /* a seek uses it too */
+		if (m->cbr == CBR_YES)
+			frames = mp3_cbr_count(m);
+	}
+	uint8_t b[36 + 18];
+	if (!frames && m->cbr_spf && mp3_read_at(m, m->cbr_start, b, sizeof b) == sizeof b && memcmp(b + 36, "VBRI", 4) == 0)
+		frames = (uint64_t)b[50] << 24 | (uint64_t)b[51] << 16 | (uint64_t)b[52] << 8 | b[53];
+	uint64_t pcm = frames * m->cbr_spf, delay = m->mp3.delayInPCMFrames;
+	return pcm > delay ? pcm - delay : 0;
 }
 
 /* Lands on `target` (raw stream frames) through a seek point made for it:

@@ -632,21 +632,32 @@ static void test_crossfade_clamps_to_half(void) {
 	ctx_free(&c);
 }
 
-/* g.mp3 (no Info header: its decoder gives no length) then b.wav at 1 s: nothing to place a fade by, so the
+/* About 1 s of VBR MP3 with no Xing header, whose length is unknown. */
+#define UNKNOWN_MP3 XF "g/unknown.tmp.mp3"
+static void make_unknown_mp3(void) {
+	static char buf[30000];
+	FILE *in = fopen(FIX "tone_long_vbr_noxing.mp3", "rb"), *out = fopen(UNKNOWN_MP3, "wb");
+	CHECK(in && out && fread(buf, 1, sizeof buf, in) == sizeof buf && fwrite(buf, 1, sizeof buf, out) == sizeof buf);
+	if (in) fclose(in);
+	if (out) fclose(out);
+}
+
+/* That (its decoder gives no length) then b.wav at 1 s: nothing to place a fade by, so the
  * join is the gapless one, sample-exact */
 static void test_crossfade_unknown_length_is_gapless(void) {
 	ctx_t c;
 	ctx_init(&c, NULL);
 	audio_format_t fmt;
 	char err[128];
-	decoder_t *d = decoder_open(XF "g/g.mp3", &fmt, err, sizeof err);
+	make_unknown_mp3();
+	decoder_t *d = decoder_open(UNKNOWN_MP3, &fmt, err, sizeof err);
 	CHECK(d != NULL);
 	if (d) {
 		CHECK(fmt.total_frames == 0);
 		decoder_close(d);
 	}
-	ref_t g = load_ref(XF "g/g.mp3"), b = load_ref(XF "b/b.wav");
-	const char *paths[] = {XF "g/g.mp3", XF "b/b.wav"};
+	ref_t g = load_ref(UNKNOWN_MP3), b = load_ref(XF "b/b.wav");
+	const char *paths[] = {UNKNOWN_MP3, XF "b/b.wav"};
 	CHECK(xf(&c, 1000));
 	CHECK(play(&c, paths, 2, 0));
 	CHECK(wait_for(&c, EV_QUEUE_END, 5000, NULL));
@@ -655,6 +666,7 @@ static void test_crossfade_unknown_length_is_gapless(void) {
 	free(g.pcm);
 	free(b.pcm);
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* a setting past the 12 s cap is the cap (the half-track clamp hides it on the 4 s pair, so the engine's log line) */
@@ -6231,14 +6243,15 @@ static void test_ambient_file_loops_and_blends(void) {
 static void test_ambient_file_unknown_length_joins(void) {
 	audio_format_t f;
 	char err[96];
-	decoder_t *d = decoder_open(FIX "tone_noxing.mp3", &f, err, sizeof err);
+	make_unknown_mp3();
+	decoder_t *d = decoder_open(UNKNOWN_MP3, &f, err, sizeof err);
 	CHECK(d && f.total_frames == 0 && f.rate == 44100);
 	if (d) decoder_close(d);
 	ctx_t c;
 	ctx_init(&c, NULL);
 	const size_t total = 4 * 44100;
 	output_capture_set_gate(c.out, total);
-	CHECK(ambient(&c, AMB_FILE, FIX "tone_noxing.mp3", 0, false));
+	CHECK(ambient(&c, AMB_FILE, UNKNOWN_MP3, 0, false));
 	CHECK(gate_at(&c, total, 5000));
 	drain(&c);
 	CHECK(c.amb_on && c.count[EV_AMBIENT] == 1 && opened(&c, 0, 44100, 24, false));
@@ -6247,6 +6260,7 @@ static void test_ambient_file_unknown_length_joins(void) {
 	output_capture_release(c.out);
 	CHECK(wait_ambient(&c, false, "", 1000));
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* A card file's region and fades (engine_ambient_t's start_ms, length_ms and
@@ -6420,11 +6434,12 @@ static void test_ambient_region_too_short(void) {
  * seek back to 200 ms, and it plays on (4 s, every tenth of a second after the
  * fade in sounding) with no off. */
 static void test_ambient_region_unknown_length(void) {
+	make_unknown_mp3();
 	ctx_t c;
 	ctx_init(&c, NULL);
 	const size_t total = 4 * 44100;
 	output_capture_set_gate(c.out, total);
-	CHECK(ambient_region(&c, FIX "tone_noxing.mp3", 200, 0, 200));
+	CHECK(ambient_region(&c, UNKNOWN_MP3, 200, 0, 200));
 	CHECK(gate_at(&c, total, 5000));
 	drain(&c);
 	CHECK(c.amb_on && c.count[EV_AMBIENT] == 1 && opened(&c, 0, 44100, 24, false));
@@ -6435,6 +6450,7 @@ static void test_ambient_region_unknown_length(void) {
 	output_capture_release(c.out);
 	CHECK(wait_ambient(&c, false, "", 1000));
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* fade_ms 400: the fade in is done by 500 ms (the window ending there at the

@@ -454,7 +454,7 @@ static void test_tags_mp3_duration(void) {
 	CHECK(t.kbps >= 192 * 3 / 4 && t.kbps <= 192 * 5 / 4);
 	CHECK(strcmp(t.title, "tone") == 0);
 
-	/* No Info header: the first frame's bitrate over the bytes, which counts
+	/* No Info header: the bitrate over the bytes, which counts
 	 * the encoder delay and padding (40 frames of 1152: 1045 ms). */
 	CHECK(read_fix(FIX "tone_noxing.mp3", &t));
 	CHECK(t.duration_ms >= 1030 && t.duration_ms <= 1060);
@@ -462,6 +462,12 @@ static void test_tags_mp3_duration(void) {
 	/* A minute of CBR: the Info header again. */
 	CHECK(read_fix(FIX "tone_long.mp3", &t));
 	CHECK(t.duration_ms >= 59940 && t.duration_ms <= 60060);
+
+	/* A minute of VBR without a header: an estimate from places all over it. */
+	CHECK(read_fix(FIX "tone_long_vbr_noxing.mp3", &t));
+	if (t.duration_ms < 57000 || t.duration_ms > 63000)
+		fprintf(stderr, "tone_long_vbr_noxing.mp3: %llu ms\n", (unsigned long long)t.duration_ms);
+	CHECK(t.duration_ms >= 57000 && t.duration_ms <= 63000);
 }
 
 static void test_tags_wav(void) {

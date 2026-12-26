@@ -676,6 +676,76 @@ static void test_mp3_total_frames_matches_decode(void) {
 	free(m.pcm);
 }
 
+/* Fixture src less `cut` bytes at its end, then n bytes of tail, as fixture dst; with
+ * vbri, a VBRI header with that frame count is written over the first frame. */
+static void remake_mp3(const char *src, const char *dst, long cut, const void *tail, size_t n, uint32_t vbri) {
+	char a[256], b[256];
+	snprintf(a, sizeof a, FIX "%s", src);
+	snprintf(b, sizeof b, FIX "%s", dst);
+	FILE *in = fopen(a, "rb"), *out = fopen(b, "wb");
+	CHECK(in && out);
+	if (in && out) {
+		fseek(in, 0, SEEK_END);
+		long len = ftell(in);
+		uint8_t *buf = malloc((size_t)len);
+		rewind(in);
+		CHECK(buf && fread(buf, 1, (size_t)len, in) == (size_t)len);
+		if (buf && vbri) {
+			size_t at = memcmp(buf, "ID3", 3) == 0 ? 10 + ((size_t)buf[6] << 21 | buf[7] << 14 | buf[8] << 7 | buf[9]) : 0;
+			memset(buf + at + 4, 0, 50); /* the side info: silence */
+			memcpy(buf + at + 36, "VBRI", 4);
+			for (int k = 0; k < 4; k++) buf[at + 50 + k] = (uint8_t)(vbri >> (24 - 8 * k));
+		}
+		CHECK(buf && fwrite(buf, 1, (size_t)(len - cut), out) == (size_t)(len - cut));
+		CHECK(fwrite(tail, 1, n, out) == n);
+		free(buf);
+	}
+	if (in) fclose(in);
+	if (out) fclose(out);
+}
+
+/* Without a header's count, a CBR file's length is known at open all the same,
+ * to the frame: whole, cut inside its last frame, and with tags at its end. */
+static void test_mp3_cbr_length_without_header(void) {
+	const char *names[] = {"tone_noxing.mp3", "tone_long_noinfo.mp3", "radio.mp3"};
+	const char *tmp = "cbr_length.tmp.mp3";
+	uint8_t v1[128] = "TAG";
+	for (size_t i = 0; i < sizeof names / sizeof *names; i++)
+		for (int k = 0; k < 3; k++) {
+			remake_mp3(names[i], tmp, k == 1 ? 100 : 0, v1, k == 2 ? sizeof v1 : 0, 0);
+			decoded_t m = decode_all(tmp);
+			if (m.fmt.total_frames != (uint64_t)m.frames)
+				fprintf(stderr, "%s, %d: %llu frames at open, %ld decoded\n", names[i], k,
+						(unsigned long long)m.fmt.total_frames, m.frames);
+			CHECK(m.ok && m.frames > 40000 && m.fmt.total_frames == (uint64_t)m.frames);
+			free(m.pcm);
+		}
+	unlink(FIX "cbr_length.tmp.mp3");
+}
+
+/* A length that is not certain is not reported: VBR, and CBR that goes on as
+ * something else. A VBRI header's count is taken. */
+static void test_mp3_uncertain_length_is_unknown(void) {
+	const char *tmp = "vbr_length.tmp.mp3";
+	audio_format_t fmt;
+	char err[96];
+	decoder_t *d = decoder_open(FIX "tone_long_vbr_noxing.mp3", &fmt, err, sizeof err);
+	CHECK(d && fmt.total_frames == 0);
+	if (d) decoder_close(d);
+
+	static uint8_t junk[20000];
+	remake_mp3("tone_long_noinfo.mp3", tmp, 0, junk, sizeof junk, 0);
+	d = decoder_open(FIX "vbr_length.tmp.mp3", &fmt, err, sizeof err);
+	CHECK(d && fmt.total_frames == 0);
+	if (d) decoder_close(d);
+
+	remake_mp3("tone_long_vbr_noxing.mp3", tmp, 0, junk, 0, 2297);
+	d = decoder_open(FIX "vbr_length.tmp.mp3", &fmt, err, sizeof err);
+	CHECK(d && fmt.total_frames == 2297 * 1152);
+	if (d) decoder_close(d);
+	unlink(FIX "vbr_length.tmp.mp3");
+}
+
 /* A seek back to 0.5 s after reading past 0.7 s (what resume after a pause
  * does) must land on exactly the frame a continuous decode has there. dr_mp3
  * decodes from the seek point's leading MP3 frames, which rebuilds the bit
@@ -1498,6 +1568,8 @@ void run_decoder_tests(void) {
 	RUN(test_read_error_returns_minus_one_once_wav);
 	RUN(test_read_error_returns_minus_one_once_flac);
 	RUN(test_mp3_total_frames_matches_decode);
+	RUN(test_mp3_cbr_length_without_header);
+	RUN(test_mp3_uncertain_length_is_unknown);
 	RUN(test_mp3_backward_seek_is_sample_exact);
 	RUN(test_mp3_backward_seek_does_not_rescan_the_file);
 	RUN(test_mp3_short_backward_seek_skips_table);

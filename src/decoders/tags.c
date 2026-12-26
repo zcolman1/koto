@@ -1184,10 +1184,47 @@ static bool mpeg_find(FILE *f, uint64_t start, uint64_t end, uint64_t *at, mpeg_
 	return false;
 }
 
+/* Places looked at in a file without a frame count, and the bytes read at each (two of the largest frames fit). */
+#define MPEG_SAMPLES 16
+#define MPEG_SAMPLE_BYTES 4096
+
+/* The length of the audio in [start, end), of frames like fr, by the bitrate
+ * found at MPEG_SAMPLES places spread evenly over it, each standing for its
+ * share of the bytes: right for a constant bitrate, an estimate for a varying
+ * one, whose first frame alone (often silence) may be far off. */
+static uint64_t mpeg_sampled_ms(FILE *f, uint64_t start, uint64_t end, const mpeg_frame_t *fr) {
+	uint8_t buf[MPEG_SAMPLE_BYTES];
+	double per_kbps = 0; /* the sum of 1 / kbps */
+	int places = 0;
+	for (int k = 0; k < MPEG_SAMPLES; k++) {
+		uint64_t o = start + (end - start) * (uint64_t)k / MPEG_SAMPLES;
+		size_t got = read_at(f, o, buf, end - o < sizeof buf ? (size_t)(end - o) : sizeof buf);
+		uint32_t kbps = 0, n = 0;
+		for (size_t i = 0; i + 4 <= got && n < 2; i++) {
+			/* the frames in a row from here: one alone may be chance */
+			mpeg_frame_t nf;
+			kbps = n = 0;
+			for (size_t p = i; p + 4 <= got && mpeg_frame_parse(buf + p, &nf) && nf.layer == fr->layer &&
+							   nf.mpeg1 == fr->mpeg1 && nf.rate == fr->rate;
+				 p += (size_t)nf.bytes) {
+				kbps += nf.kbps;
+				n++;
+			}
+		}
+		if (n >= 2) {
+			per_kbps += (double)n / kbps;
+			places++;
+		}
+	}
+	if (!places)
+		return (end - start) * 8 / fr->kbps;
+	return (uint64_t)((double)(end - start) * 8 * per_kbps / places + 0.5);
+}
+
 /* The length of the audio from its first frame (at, fr) to end: from a
  * Xing/Info header's frame count less the LAME header's encoder delay and
  * padding (as dr_mp3 trims them), from a VBRI header's frame count, or from
- * the first frame's bitrate over the bytes. */
+ * the bitrate at places in the file over the bytes. */
 static uint64_t mpeg_duration_ms(FILE *f, uint64_t at, uint64_t end, const mpeg_frame_t *fr) {
 	uint8_t b[512];
 	size_t n = read_at(f, at, b, (size_t)fr->bytes < sizeof b ? (size_t)fr->bytes : sizeof b);
@@ -1217,8 +1254,8 @@ static uint64_t mpeg_duration_ms(FILE *f, uint64_t at, uint64_t end, const mpeg_
 		pcm = pcm > trim ? pcm - trim : 0;
 		return pcm * 1000 / fr->rate;
 	}
-	uint64_t bytes = end - at - (header ? (uint64_t)fr->bytes : 0);
-	return bytes * 8 / fr->kbps;
+	uint64_t start = at + (header ? (uint64_t)fr->bytes : 0);
+	return start < end ? mpeg_sampled_ms(f, start, end, fr) : 0;
 }
 
 /* Read the ID3v2 tags at the start of the file (rarely more than one) into t.
