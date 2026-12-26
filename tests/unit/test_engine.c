@@ -5880,6 +5880,33 @@ static void test_engine_live_pause_plays_on(void) {
 	decoder_add_source(NULL);
 }
 
+/* The same at a rate the output refuses: with no lead-in to go back for, the
+ * resampler starts from silence, and the track is heard again. */
+static void test_engine_live_pause_plays_on_upsampled(void) {
+	live_on();
+	ctx_t c;
+	ctx_init(&c, NULL);
+	ref_t ref = load_ref(FIX "vorbis_44k.ogg");
+	const char *paths[] = {LIVE_4S};
+	engine_event_t ev;
+	output_capture_reject_rate(c.out, 44100);
+	output_capture_set_gate(c.out, 44100);
+	CHECK(play(&c, paths, 1, 0));
+	CHECK(output_capture_wait_blocked(c.out, 5000));
+	CHECK(cmd(&c, CMD_PAUSE, 0, 0));
+	output_capture_release(c.out);
+	CHECK(wait_for_state(&c, EV_STATE, ENGINE_PAUSED, 5000, &ev));
+	size_t before = captured(&c);
+	CHECK(cmd(&c, CMD_RESUME, 0, 0));
+	CHECK(wait_for(&c, EV_QUEUE_END, 10000, &ev));
+	CHECK(ev.played_out);
+	CHECK(c.nerrors == 0);
+	CHECK(captured(&c) > before + 44100 && captured(&c) <= 2 * (size_t)ref.frames);
+	free(ref.pcm);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
 /* --- ambient -------------------------------------------------------------- */
 
 /* Engine-side ambient (engine_set_ambient). The output is paced
@@ -7714,6 +7741,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_live_jump_opens_at_0);
 	RUN(test_engine_live_seek_ignored);
 	RUN(test_engine_live_pause_plays_on);
+	RUN(test_engine_live_pause_plays_on_upsampled);
 	RUN(test_ambient_alone_plays);
 	RUN(test_ambient_record_freed);
 	RUN(test_ambient_under_music);
