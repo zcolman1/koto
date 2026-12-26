@@ -986,6 +986,20 @@ static void test_filemove_follow_old_copy(void) {
 	env_free(&e);
 }
 
+/* A length is an estimate for some files, which a newer koto may make otherwise: it does not tell files apart. */
+static void test_filemove_follow_other_length(void) {
+	env_t e;
+	env_init(&e);
+	copy_from(&e, SONG1, "1.m4a");
+	if (env_open(&e)) {
+		give_history(&e, "1.m4a", true, 4);
+		sql(e.db, "UPDATE tracks SET duration_ms = duration_ms + 5000");
+		move_outside(&e, "1.m4a", "2.m4a");
+		CHECK(scan(e.lib) && follow(&e) && has_history(&e, "2.m4a", true, 4));
+	}
+	env_free(&e);
+}
+
 /* Tagged anew where it is, with a copy as it was made elsewhere: it has not moved. */
 static void test_filemove_follow_retagged(void) {
 	env_t e;
@@ -1578,6 +1592,7 @@ void run_filemove_tests(void) {
 	RUN(test_filemove_follow_path_reused);
 	RUN(test_filemove_follow_scan_cut_short);
 	RUN(test_filemove_follow_old_copy);
+	RUN(test_filemove_follow_other_length);
 	RUN(test_filemove_follow_retagged);
 	RUN(test_filemove_follow_waiting);
 	RUN(test_filemove_follow_busy);

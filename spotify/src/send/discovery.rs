@@ -21,6 +21,8 @@ const BURST_MS: [u64; 3] = [100, 500, 2000];
 const REANNOUNCE_GAP: Duration = Duration::from_secs(10);
 /// The most peers remembered (by anyone on the LAN, at line rate): the one heard longest ago makes room.
 pub const PEER_CAP: usize = 64;
+/// The longest fingerprint or alias remembered: PEER_CAP of a register body's 1 MB would be all the R1's memory.
+const PEER_TEXT_MAX: usize = 1024;
 /// At most one re-announce in this time whoever is heard: a flood of new fingerprints is not answered in kind.
 const REANNOUNCE_ANY_GAP: Duration = Duration::from_secs(1);
 /// The app hears of a new peer (or a new alias) at most this many at once, then one every EVENT_EVERY: it logs them.
@@ -102,6 +104,9 @@ impl Default for PeerLog {
 impl PeerLog {
     /// Whether the app hears of `alias` (fingerprint `fp`) now.
     pub fn tell(&mut self, now: Instant, fp: &str, alias: &str) -> bool {
+        if fp.len() > PEER_TEXT_MAX || alias.len() > PEER_TEXT_MAX {
+            return false;
+        }
         if let Some((t, a)) = self.told.get_mut(fp) {
             if a == alias {
                 *t = now;
@@ -286,6 +291,15 @@ mod tests {
 
     fn m(fp: &str) -> Vec<u8> {
         format!(r#"{{"alias":"Pixel","fingerprint":"{fp}","announce":true}}"#).into_bytes()
+    }
+
+    #[test]
+    fn oversized_peers_are_not_remembered() {
+        let (mut log, now) = (PeerLog::default(), Instant::now());
+        let big = "x".repeat(PEER_TEXT_MAX + 1);
+        assert!(!log.tell(now, "f", &big) && !log.tell(now, &big, "Phone"));
+        assert_eq!(log.len(), 0);
+        assert!(log.tell(now, "f", "Phone"));
     }
 
     #[test]

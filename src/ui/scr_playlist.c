@@ -726,11 +726,16 @@ static bool file_entries(const lib_playlist_t *p, char ***out, size_t *n, size_t
 	plfile_recover(p->path); /* a save cut short by a power cut left it as its backup */
 	char *text = read_file(p->path, len, why);
 	if (!text) return false;
+	size_t tlen = *len;
+	if (!m3u_to_utf8(&text, &tlen, PL_FILE_MAX, NULL)) {
+		*why = tr("Playlist too large");
+		return false;
+	}
 	char dir[sizeof p->path];
 	snprintf(dir, sizeof dir, "%s", p->path);
 	char *slash = strrchr(dir, '/');
 	if (slash) *slash = '\0';
-	*n = m3u_parse_listed(text, *len, dir, library_root(ui_library()), listed, out);
+	*n = m3u_parse_listed(text, tlen, dir, library_root(ui_library()), listed, out);
 	free(text);
 	return true;
 }

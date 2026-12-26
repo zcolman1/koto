@@ -377,7 +377,7 @@ static void show_now_playing(void) {
 			if (spotify_meta(np.path, &t)) np.duration_ms = t.duration_ms; /* until its EV_TRACK */
 		} else if (app.track_index == cur) {
 			np.duration_ms = app.track_ms;
-			/* An episode's MP3 without a Xing/Info header has no length from its decoder: its feed's. */
+			/* An episode's MP3 without a Xing/Info header may have no length from its decoder: its feed's. */
 			const ud_episode_t *e = np.duration_ms ? NULL : queued_row(np.path);
 			if (e) np.duration_ms = e->duration_ms;
 			np.rate = app.track_fmt.rate;
@@ -1095,9 +1095,10 @@ static bool open_moot(void) {
 
 static void handle_event(const engine_event_t *ev) {
 	app.ep_fresh = false;
-	/* Of the queue before the one now asked for: its indices are not this one's, and its songs are no longer wanted. */
+	/* Of the queue before the one now asked for: its indices are not this one's, its songs are no longer wanted, and
+	 * its end is not this one's (it would stop the station just asked for). */
+	if (engine_event_dead(app.engine, ev)) return;
 	bool stale = engine_event_stale(app.engine, ev);
-	if (stale && ev->type == EV_ERROR) return;
 	bool went_back = ev->type == EV_TRACK && episode_leave(ev->index);
 	/* A position from before the seek (sent ahead of a pause in flight):
 	 * neither its place nor the end of the seek's wait. */

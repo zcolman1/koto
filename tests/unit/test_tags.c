@@ -71,10 +71,11 @@ static void test_media_kind_sniff(void) {
 	static const uint8_t ftyp[12] = {0, 0, 0, 20, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '};
 	write_file(dir, "a", flac, sizeof flac, path, sizeof path);
 	CHECK(media_kind_of(path) == MEDIA_FLAC);
+	/* A tag or a frame header with nothing behind it proves nothing. */
 	write_file(dir, "b.bin", id3, sizeof id3, path, sizeof path);
-	CHECK(media_kind_of(path) == MEDIA_MP3);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
 	write_file(dir, "c", mpeg, sizeof mpeg, path, sizeof path);
-	CHECK(media_kind_of(path) == MEDIA_MP3);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
 	write_file(dir, "d", bad_rate, sizeof bad_rate, path, sizeof path);
 	CHECK(media_kind_of(path) == MEDIA_NONE);
 	write_file(dir, "e", free_rate, sizeof free_rate, path, sizeof path);
@@ -95,6 +96,164 @@ static void test_media_kind_sniff(void) {
 		snprintf(path, sizeof path, "%s/%s", dir, names[k]);
 		unlink(path);
 	}
+	rmdir(dir);
+}
+
+/* Write pre (npre bytes) and then the start of the file src (at most max
+ * bytes) to path. */
+static void write_prefixed(const char *path, const void *pre, size_t npre, const char *src, size_t max) {
+	FILE *in = fopen(src, "rb"), *out = fopen(path, "wb");
+	CHECK(in != NULL && out != NULL);
+	if (in && out) {
+		char b[4096];
+		CHECK(fwrite(pre, 1, npre, out) == npre);
+		for (size_t n; max && (n = fread(b, 1, max < sizeof b ? max : sizeof b, in)) > 0; max -= n)
+			CHECK(fwrite(b, 1, n, out) == n);
+	}
+	if (in) fclose(in);
+	if (out) fclose(out);
+}
+
+/* An empty ID3v2.4 tag of 300 bytes, and two of them. */
+#define ID3_LEN 310
+static void make_id3(uint8_t b[2 * ID3_LEN]) {
+	memset(b, 0, 2 * ID3_LEN);
+	for (int k = 0; k < 2; k++)
+		memcpy(b + k * ID3_LEN, "ID3\4\0\0\0\0\2\54", 10);
+}
+
+/* Every format without an extension is known, plays and has its facts read. */
+static void test_sniffed_files_play(void) {
+	uint8_t id3[2 * ID3_LEN];
+	static uint8_t pad[ID3_LEN + 9000]; /* zeros, or a tag and then zeros */
+	static const uint8_t zeros[9000];
+	/* a QuickTime file with no 'ftyp' */
+	static const uint8_t wide[8] = {0, 0, 0, 8, 'w', 'i', 'd', 'e'};
+	make_id3(id3);
+	memcpy(pad, id3, ID3_LEN);
+	const struct {
+		const char *src;
+		const void *pre;
+		size_t npre;
+		media_kind_t kind;
+	} c[] = {
+		{FIX "s16_48k.flac", "", 0, MEDIA_FLAC},
+		{FIX "s16_48k.flac", id3, ID3_LEN, MEDIA_FLAC},
+		{FIX "tagged.flac", id3, 2 * ID3_LEN, MEDIA_FLAC},
+		{FIX "tone.mp3", "", 0, MEDIA_MP3},
+		{FIX "tone_noxing.mp3", "", 0, MEDIA_MP3},
+		{FIX "tone_long_vbr.mp3", "", 0, MEDIA_MP3},
+		{FIX "tagged_v23.mp3", "", 0, MEDIA_MP3},
+		{FIX "tagged_v24.mp3", "", 0, MEDIA_MP3},
+		{FIX "v1only.mp3", "", 0, MEDIA_MP3},
+		{FIX "radio.mp3", "", 0, MEDIA_MP3},
+		{FIX "v1only.mp3", zeros, sizeof zeros, MEDIA_MP3},
+		{FIX "tone_noxing.mp3", pad, sizeof pad, MEDIA_MP3},
+		{FIX "aac_44k.m4a", "", 0, MEDIA_MP4},
+		{FIX "alac_s16_44k.m4a", "", 0, MEDIA_MP4},
+		{FIX "vorbis_44k.ogg", "", 0, MEDIA_VORBIS},
+		{FIX "opus_48k.opus", "", 0, MEDIA_OPUS},
+		{FIX "s16_44k_4s.wav", "", 0, MEDIA_WAV},
+		{FIX "s24_96k.wav", "", 0, MEDIA_WAV},
+		{FIX "s16_44k.aiff", "", 0, MEDIA_AIFF},
+		{FIX "s16_sowt.aifc", "", 0, MEDIA_AIFF},
+		{FIX "dsd64_1k.dsf", "", 0, MEDIA_DSF},
+		{FIX "dsd64_1k.dff", "", 0, MEDIA_DFF},
+	};
+	char dir[] = "/tmp/r1sniffpXXXXXX", path[128];
+	CHECK(mkdtemp(dir) != NULL);
+	snprintf(path, sizeof path, "%s/noext", dir);
+	for (size_t k = 0; k < sizeof c / sizeof *c; k++) {
+		write_prefixed(path, c[k].pre, c[k].npre, c[k].src, SIZE_MAX);
+		media_kind_t got = media_kind_of(path);
+		char err[128] = "";
+		audio_format_t fmt = {0};
+		static int32_t pcm[1000 * 8];
+		decoder_t *d = decoder_open(path, &fmt, err, sizeof err);
+		long n = d ? decoder_read(d, pcm, 1000) : -1;
+		decoder_close(d);
+		media_tags_t t;
+		bool tags = tags_read(path, &t, err, sizeof err);
+		bool ok = got == c[k].kind && n == 1000 && tags && t.duration_ms > 0;
+		if (!ok)
+			fprintf(stderr, "%s after %zu bytes: kind %d, read %ld, tags %d: %s\n", c[k].src, c[k].npre, (int)got, n, tags, err);
+		CHECK(ok);
+	}
+	/* An ID3v2 tag before a FLAC moves nothing: a seek lands on the same
+	 * sound. */
+	const char *flacs[] = {FIX "s16_48k.flac", path};
+	static int32_t at[2][500 * 8];
+	write_prefixed(path, id3, 2 * ID3_LEN, flacs[0], SIZE_MAX);
+	for (int k = 0; k < 2; k++) {
+		decoder_t *d = decoder_open(flacs[k], NULL, NULL, 0);
+		CHECK(d && decoder_seek(d, 20000) && decoder_read(d, at[k], 500) == 500);
+		decoder_close(d);
+	}
+	CHECK(memcmp(at[0], at[1], sizeof at[0]) == 0);
+	/* An MP4 whose 'ftyp' is another box: by its 'moov', wherever it is. */
+	write_prefixed(path, "", 0, FIX "aac_44k.m4a", SIZE_MAX);
+	FILE *f = fopen(path, "r+b");
+	uint8_t h[4] = {0};
+	CHECK(f && fread(h, 1, 4, f) == 4 && fseek(f, 4, SEEK_SET) == 0 && fwrite("free", 1, 4, f) == 4);
+	if (f) fclose(f);
+	CHECK(media_kind_of(path) == MEDIA_MP4);
+	decoder_t *d = decoder_open(path, NULL, NULL, 0);
+	CHECK(d != NULL);
+	decoder_close(d);
+	/* boxes that lead to no moov */
+	write_file(dir, "noext", wide, sizeof wide, path, sizeof path);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	unlink(path);
+	rmdir(dir);
+}
+
+/* What only looks like music is not taken for it. */
+static void test_sniff_refuses_other_data(void) {
+	char dir[] = "/tmp/r1sniffnXXXXXX", path[128];
+	CHECK(mkdtemp(dir) != NULL);
+	uint8_t id3[2 * ID3_LEN];
+	make_id3(id3);
+	static uint8_t b[40000];
+
+	/* UTF-16 text: its byte order mark and first letter make a frame header. */
+	b[0] = 0xff, b[1] = 0xfe;
+	for (size_t k = 2; k < sizeof b; k += 2)
+		b[k] = (uint8_t)"Hello, world"[k / 2 % 12], b[k + 1] = 0;
+	write_file(dir, "noext", b, sizeof b, path, sizeof path);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	/* one byte over and over */
+	static const uint8_t fill[] = {0, 0xff, 0xfb, 'I'};
+	for (size_t k = 0; k < sizeof fill; k++) {
+		memset(b, fill[k], sizeof b);
+		write_file(dir, "noext", b, sizeof b, path, sizeof path);
+		CHECK(media_kind_of(path) == MEDIA_NONE);
+	}
+	/* noise, alone, after a frame header and after a tag */
+	uint32_t r = 12345;
+	for (int k = 0; k < 150; k++) {
+		for (size_t i = 0; i < sizeof b; i++)
+			b[i] = (uint8_t)((r = r * 1664525u + 1013904223u) >> 24);
+		if (k % 3 == 1)
+			memcpy(b, "\xff\xfb\x90\x64", 4);
+		else if (k % 3 == 2)
+			memcpy(b, id3, ID3_LEN);
+		write_file(dir, "noext", b, sizeof b, path, sizeof path);
+		CHECK(media_kind_of(path) == MEDIA_NONE);
+	}
+	/* an MP3 stored in a zip; raw AAC, which koto plays only as a stream,
+	 * alone and after a tag; and a tag longer than the file */
+	write_prefixed(path, "PK\3\4\24\0\0\0\0\0song.mp3", 18, FIX "v1only.mp3", SIZE_MAX);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	write_prefixed(path, "", 0, FIX "radio.aac", SIZE_MAX);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	write_prefixed(path, id3, ID3_LEN, FIX "radio.aac", SIZE_MAX);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	write_prefixed(path, "ID3\4\0\0\177\177\177\177", 10, FIX "tone_noxing.mp3", SIZE_MAX);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	/* a phone's photo, in an MP4's boxes */
+	write_file(dir, "noext", "\0\0\0\30ftypheic\0\0\0\0mif1heic", 24, path, sizeof path);
+	CHECK(media_kind_of(path) == MEDIA_NONE);
+	unlink(path);
 	rmdir(dir);
 }
 
@@ -454,7 +613,7 @@ static void test_tags_mp3_duration(void) {
 	CHECK(t.kbps >= 192 * 3 / 4 && t.kbps <= 192 * 5 / 4);
 	CHECK(strcmp(t.title, "tone") == 0);
 
-	/* No Info header: the first frame's bitrate over the bytes, which counts
+	/* No Info header: the bitrate over the bytes, which counts
 	 * the encoder delay and padding (40 frames of 1152: 1045 ms). */
 	CHECK(read_fix(FIX "tone_noxing.mp3", &t));
 	CHECK(t.duration_ms >= 1030 && t.duration_ms <= 1060);
@@ -462,6 +621,12 @@ static void test_tags_mp3_duration(void) {
 	/* A minute of CBR: the Info header again. */
 	CHECK(read_fix(FIX "tone_long.mp3", &t));
 	CHECK(t.duration_ms >= 59940 && t.duration_ms <= 60060);
+
+	/* A minute of VBR without a header: an estimate from places all over it. */
+	CHECK(read_fix(FIX "tone_long_vbr_noxing.mp3", &t));
+	if (t.duration_ms < 57000 || t.duration_ms > 63000)
+		fprintf(stderr, "tone_long_vbr_noxing.mp3: %llu ms\n", (unsigned long long)t.duration_ms);
+	CHECK(t.duration_ms >= 57000 && t.duration_ms <= 63000);
 }
 
 static void test_tags_wav(void) {
@@ -1262,6 +1427,8 @@ void run_tags_tests(void) {
 	RUN(test_tags_rg_parse);
 	RUN(test_tags_read_gain_matches);
 	RUN(test_media_kind_sniff);
+	RUN(test_sniffed_files_play);
+	RUN(test_sniff_refuses_other_data);
 	RUN(test_media_kind_aiff_sniff);
 	RUN(test_decoder_open_sniffs_extensionless);
 	RUN(test_decoder_open_missing_reports_errno);

@@ -632,21 +632,32 @@ static void test_crossfade_clamps_to_half(void) {
 	ctx_free(&c);
 }
 
-/* g.mp3 (no Info header: its decoder gives no length) then b.wav at 1 s: nothing to place a fade by, so the
+/* About 1 s of VBR MP3 with no Xing header, whose length is unknown. */
+#define UNKNOWN_MP3 XF "g/unknown.tmp.mp3"
+static void make_unknown_mp3(void) {
+	static char buf[30000];
+	FILE *in = fopen(FIX "tone_long_vbr_noxing.mp3", "rb"), *out = fopen(UNKNOWN_MP3, "wb");
+	CHECK(in && out && fread(buf, 1, sizeof buf, in) == sizeof buf && fwrite(buf, 1, sizeof buf, out) == sizeof buf);
+	if (in) fclose(in);
+	if (out) fclose(out);
+}
+
+/* That (its decoder gives no length) then b.wav at 1 s: nothing to place a fade by, so the
  * join is the gapless one, sample-exact */
 static void test_crossfade_unknown_length_is_gapless(void) {
 	ctx_t c;
 	ctx_init(&c, NULL);
 	audio_format_t fmt;
 	char err[128];
-	decoder_t *d = decoder_open(XF "g/g.mp3", &fmt, err, sizeof err);
+	make_unknown_mp3();
+	decoder_t *d = decoder_open(UNKNOWN_MP3, &fmt, err, sizeof err);
 	CHECK(d != NULL);
 	if (d) {
 		CHECK(fmt.total_frames == 0);
 		decoder_close(d);
 	}
-	ref_t g = load_ref(XF "g/g.mp3"), b = load_ref(XF "b/b.wav");
-	const char *paths[] = {XF "g/g.mp3", XF "b/b.wav"};
+	ref_t g = load_ref(UNKNOWN_MP3), b = load_ref(XF "b/b.wav");
+	const char *paths[] = {UNKNOWN_MP3, XF "b/b.wav"};
 	CHECK(xf(&c, 1000));
 	CHECK(play(&c, paths, 2, 0));
 	CHECK(wait_for(&c, EV_QUEUE_END, 5000, NULL));
@@ -655,6 +666,7 @@ static void test_crossfade_unknown_length_is_gapless(void) {
 	free(g.pcm);
 	free(b.pcm);
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* a setting past the 12 s cap is the cap (the half-track clamp hides it on the 4 s pair, so the engine's log line) */
@@ -5641,6 +5653,36 @@ static void test_engine_play_while_failing(void) {
 	decoder_add_source(NULL);
 }
 
+/* A queue that began and ended unread before the next one was asked for: its
+ * tracks and its end are told as dead, its states are not, nor anything of
+ * the new queue. */
+static void test_engine_old_queue_events_dead(void) {
+	source_on();
+	ctx_t c;
+	ctx_init(&c, NULL);
+	const char *old[] = {FIX "album_vorbis_1.ogg"}, *new[] = {SRC_4S};
+	CHECK(engine_play(c.e, old, 1, 0));
+	sleep_ms(1500);
+	CHECK(engine_play(c.e, new, 1, 0));
+	int dead[2] = {0}, live[2] = {0}; /* EV_TRACK, EV_QUEUE_END */
+	bool state_dead = false;
+	engine_event_t ev;
+	for (int i = 0; i < 1000 && !live[1]; i++) {
+		while (engine_poll_event(c.e, &ev)) {
+			int *n = engine_event_dead(c.e, &ev) ? dead : live;
+			if (ev.type == EV_TRACK) n[0]++;
+			if (ev.type == EV_QUEUE_END) n[1]++;
+			if (ev.type == EV_STATE && n == dead) state_dead = true;
+		}
+		sleep_ms(5);
+	}
+	CHECK(dead[0] == 1 && dead[1] == 1);
+	CHECK(live[0] == 1 && live[1] == 1);
+	CHECK(!state_dead);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
 /* A pause, or a write that finds the device gone, while the output still
  * holds the previous track's tail reloads that track, and finds its source
  * gone: one EV_STATE PAUSED, then its EV_TRACK and "source gone" only (no
@@ -5863,6 +5905,33 @@ static void test_engine_live_pause_plays_on(void) {
 	CHECK(ev.played_out);
 	CHECK(c.nerrors == 0);
 	CHECK(captured(&c) > 44100 && captured(&c) <= (size_t)ref.frames);
+	free(ref.pcm);
+	ctx_free(&c);
+	decoder_add_source(NULL);
+}
+
+/* The same at a rate the output refuses: with no lead-in to go back for, the
+ * resampler starts from silence, and the track is heard again. */
+static void test_engine_live_pause_plays_on_upsampled(void) {
+	live_on();
+	ctx_t c;
+	ctx_init(&c, NULL);
+	ref_t ref = load_ref(FIX "vorbis_44k.ogg");
+	const char *paths[] = {LIVE_4S};
+	engine_event_t ev;
+	output_capture_reject_rate(c.out, 44100);
+	output_capture_set_gate(c.out, 44100);
+	CHECK(play(&c, paths, 1, 0));
+	CHECK(output_capture_wait_blocked(c.out, 5000));
+	CHECK(cmd(&c, CMD_PAUSE, 0, 0));
+	output_capture_release(c.out);
+	CHECK(wait_for_state(&c, EV_STATE, ENGINE_PAUSED, 5000, &ev));
+	size_t before = captured(&c);
+	CHECK(cmd(&c, CMD_RESUME, 0, 0));
+	CHECK(wait_for(&c, EV_QUEUE_END, 10000, &ev));
+	CHECK(ev.played_out);
+	CHECK(c.nerrors == 0);
+	CHECK(captured(&c) > before + 44100 && captured(&c) <= 2 * (size_t)ref.frames);
 	free(ref.pcm);
 	ctx_free(&c);
 	decoder_add_source(NULL);
@@ -6231,14 +6300,15 @@ static void test_ambient_file_loops_and_blends(void) {
 static void test_ambient_file_unknown_length_joins(void) {
 	audio_format_t f;
 	char err[96];
-	decoder_t *d = decoder_open(FIX "tone_noxing.mp3", &f, err, sizeof err);
+	make_unknown_mp3();
+	decoder_t *d = decoder_open(UNKNOWN_MP3, &f, err, sizeof err);
 	CHECK(d && f.total_frames == 0 && f.rate == 44100);
 	if (d) decoder_close(d);
 	ctx_t c;
 	ctx_init(&c, NULL);
 	const size_t total = 4 * 44100;
 	output_capture_set_gate(c.out, total);
-	CHECK(ambient(&c, AMB_FILE, FIX "tone_noxing.mp3", 0, false));
+	CHECK(ambient(&c, AMB_FILE, UNKNOWN_MP3, 0, false));
 	CHECK(gate_at(&c, total, 5000));
 	drain(&c);
 	CHECK(c.amb_on && c.count[EV_AMBIENT] == 1 && opened(&c, 0, 44100, 24, false));
@@ -6247,6 +6317,7 @@ static void test_ambient_file_unknown_length_joins(void) {
 	output_capture_release(c.out);
 	CHECK(wait_ambient(&c, false, "", 1000));
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* A card file's region and fades (engine_ambient_t's start_ms, length_ms and
@@ -6420,11 +6491,12 @@ static void test_ambient_region_too_short(void) {
  * seek back to 200 ms, and it plays on (4 s, every tenth of a second after the
  * fade in sounding) with no off. */
 static void test_ambient_region_unknown_length(void) {
+	make_unknown_mp3();
 	ctx_t c;
 	ctx_init(&c, NULL);
 	const size_t total = 4 * 44100;
 	output_capture_set_gate(c.out, total);
-	CHECK(ambient_region(&c, FIX "tone_noxing.mp3", 200, 0, 200));
+	CHECK(ambient_region(&c, UNKNOWN_MP3, 200, 0, 200));
 	CHECK(gate_at(&c, total, 5000));
 	drain(&c);
 	CHECK(c.amb_on && c.count[EV_AMBIENT] == 1 && opened(&c, 0, 44100, 24, false));
@@ -6435,6 +6507,7 @@ static void test_ambient_region_unknown_length(void) {
 	output_capture_release(c.out);
 	CHECK(wait_ambient(&c, false, "", 1000));
 	ctx_free(&c);
+	unlink(UNKNOWN_MP3);
 }
 
 /* fade_ms 400: the fade in is done by 500 ms (the window ending there at the
@@ -7691,6 +7764,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_refused_skips);
 	RUN(test_engine_stop_while_failing);
 	RUN(test_engine_play_while_failing);
+	RUN(test_engine_old_queue_events_dead);
 	RUN(test_engine_tail_reload_source_lost);
 	RUN(test_engine_live_restore_opens_at_0);
 	RUN(test_engine_live_restore_lost_resumes_at_0);
@@ -7698,6 +7772,7 @@ void run_engine_tests(void) {
 	RUN(test_engine_live_jump_opens_at_0);
 	RUN(test_engine_live_seek_ignored);
 	RUN(test_engine_live_pause_plays_on);
+	RUN(test_engine_live_pause_plays_on_upsampled);
 	RUN(test_ambient_alone_plays);
 	RUN(test_ambient_record_freed);
 	RUN(test_ambient_under_music);

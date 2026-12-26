@@ -2014,7 +2014,9 @@ static void find_chapters(mp4_t *m, const trak_info_t *audio, const trak_info_t 
 	size_t n_nero = chpl->end ? parse_chpl(m, chpl, &nero) : 0;
 	size_t n_qt = 0;
 	uint8_t id[4];
-	for (uint64_t off = 0; audio->chap.end && !n_qt && body_read(m, &audio->chap, off, id, 4); off += 4) {
+	/* (as many as there are tracks at most: each names one whose tables are read, and the box may hold millions) */
+	for (uint64_t off = 0; audio->chap.end && !n_qt && off < 4 * MP4_MAX_TRAKS && body_read(m, &audio->chap, off, id, 4);
+		 off += 4) {
 		uint32_t want = be32(id);
 		for (int k = 0; want && k < n_traks; k++)
 			if (traks[k].id == want && &traks[k] != audio) {

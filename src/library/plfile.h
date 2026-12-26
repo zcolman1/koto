@@ -15,7 +15,7 @@ typedef enum { PL_OK, PL_BAD_NAME, PL_EXISTS, PL_FULL, PL_IO, PL_UNREADABLE } pl
 
 #define PL_MAX_ENTRIES M3U_MAX_ENTRIES /* 10000 */
 #define PL_NAME_MAX 100 /* bytes, after trimming */
-#define PL_FILE_MAX (8u << 20) /* bytes: a playlist file bigger than this is not read */
+#define PL_FILE_MAX (8u << 20) /* bytes: a playlist file bigger than this, itself or as UTF-8, is not read */
 
 typedef struct {
 	char *path;		 /* the playlist file */
@@ -23,8 +23,10 @@ typedef struct {
 	char **entries;	 /* absolute track paths, in order; NULL when n is 0 */
 	size_t n;
 	bool truncated;	 /* the file has more than were read (PL_MAX_ENTRIES): it is not saved over */
-	bool unreadable; /* a line holds a NUL (UTF-16, a binary file), or no entry came of lines that list some (URLs
-					  * only, all outside the card, or memory ran out): it is not saved over either */
+	bool unreadable; /* a line holds a NUL (a binary file, UTF-16 without its byte order mark), its UTF-16 is broken
+					  * (m3u_to_utf8), or no entry came of lines that list some (URLs only, all outside the card, or
+					  * memory ran out): it is not saved over either */
+	bool mark;		 /* the file starts with a byte order mark, UTF-8's or UTF-16's */
 } plfile_t;
 
 /* A save keeps the old file as "<file>" PL_BACKUP_SUFFIX while the new one is renamed in (an exFAT rename onto a file
@@ -58,7 +60,8 @@ bool plfile_move(plfile_t *p, size_t from, size_t to);
 /* Writes the first line of an entry's #EXTINF ("<seconds>,<text>") into out: false when there is none (then the
  * entry is written "-1,<file name>"). Control characters in what it returns are replaced by spaces. */
 typedef bool (*plfile_extinf_fn)(void *ud, const char *abs, char *out, size_t cap);
-/* Writes the playlist to its file (m3u_write): <file>.tmp written and fsynced; the file renamed to its backup
+/* Writes the playlist to its file (m3u_write), always as UTF-8. One that had a byte order mark gets UTF-8's: without
+ * it, other players may take a .m3u for the computer's own code page. <file>.tmp written and fsynced; the file renamed to its backup
  * (PL_BACKUP_SUFFIX), the .tmp to the file, the backup removed, the folder fsynced between the steps. A power cut at
  * any point leaves the old file or the new one, under its name or as the backup (plfile_recover). On failure the .tmp
  * is gone and the file is as it was: PL_IO; PL_FULL for one truncated at its load (its tail would be lost);

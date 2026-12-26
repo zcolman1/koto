@@ -123,4 +123,4 @@ koto is released under the [MIT License](LICENSE). Third-party libraries and fon
 `third_party/` keep their own licenses.
 
 koto is an independent project and is not affiliated with, endorsed or supported by HiBy, Spotify,
-TIDAL or Last.fm. The Spotify icon is from Phosphor (MIT).
+TIDAL or Last.fm.

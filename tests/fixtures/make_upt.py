@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """A small .upt with the stock layout, for the update check's tests (test_uptcheck.c, check_settings.py).
 
-    make_upt.py <out.upt> [--device R1] [--extra-part uboot] [--gzip] [--compat ID] [--no-config]
+    make_upt.py <out.upt> [--device R1] [--extra-part uboot] [--gzip] [--compat ID] [--no-config] [--long-name]
 
 A made-up kernel (600 KB, two chunks) and a squashfs rootfs (LZO, as the stock one) holding
 usr/resource/config.json with the given device and filler past 512 KiB (two chunks or more), cut into md5-chained
 chunks by tools/packer/upt.py and put in an ISO by mkisofs. --extra-part lists a third part in ota_update.in;
---gzip makes the rootfs with gzip instead of LZO. <out.upt>.map lists where each file of ota_v0/ lies in the image
+--gzip makes the rootfs with gzip instead of LZO; --long-name gives config.json's directory entry a name of 2000
+bytes, past what squashfs allows. <out.upt>.map lists where each file of ota_v0/ lies in the image
 ("<offset> <size> <name>" lines; the tests damage them). Needs mksquashfs and mkisofs.
 """
 
@@ -31,7 +32,7 @@ def stream(seed, n):
     return bytes(out[:n])
 
 
-def make(out, device="R1", extra_part=None, comp="lzo", compat=None):
+def make(out, device="R1", extra_part=None, comp="lzo", compat=None, long_name=False):
     upt.require_tools(["mksquashfs", "mkisofs"])
     with tempfile.TemporaryDirectory(prefix="mkupt-") as tmp:
         tmp = Path(tmp)
@@ -58,7 +59,12 @@ def make(out, device="R1", extra_part=None, comp="lzo", compat=None):
         (root / "usr" / "lib.txt").write_text("compressible text, again and again. " * 4000)
         sqsh = tmp / "rootfs.squashfs"
         upt.run(["mksquashfs", str(root), str(sqsh), "-comp", comp, "-b", "131072", "-noappend", "-no-xattrs",
-                 "-all-root", "-quiet"])
+                 "-all-root", "-quiet", *(["-noI"] if long_name else [])])
+        if long_name:  # -noI: the directory table is stored as it is; an entry's name follows its length - 1
+            data = sqsh.read_bytes()
+            entry = (len("config.json") - 1).to_bytes(2, "little") + b"config.json"
+            assert data.count(entry) == 1
+            sqsh.write_bytes(data.replace(entry, (1999).to_bytes(2, "little") + b"config.json"))
         kernel = tmp / "xImage"
         kernel.write_bytes(stream("kernel", 600_000))
 
@@ -93,9 +99,11 @@ def main(argv=None):
     ap.add_argument("--gzip", action="store_true")
     ap.add_argument("--compat")
     ap.add_argument("--no-config", action="store_true")
+    ap.add_argument("--long-name", action="store_true")
     a = ap.parse_args(argv)
     try:
-        make(a.out, None if a.no_config else a.device, a.extra_part, "gzip" if a.gzip else "lzo", a.compat)
+        make(a.out, None if a.no_config else a.device, a.extra_part, "gzip" if a.gzip else "lzo", a.compat,
+             a.long_name)
     except upt.PackError as e:
         print(f"make_upt: {e}", file=sys.stderr)
         return 2

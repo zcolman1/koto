@@ -1315,6 +1315,27 @@ static void test_shows_upsert_by_feed(void) {
 	ud_env_free(&e);
 }
 
+/* The lookups of downloaded episodes read the index of those alone, not every episode of every feed. */
+static void test_episodes_file_index(void) {
+	ud_env_t e;
+	ud_env_init(&e);
+	userdata_close(ud_open(&e, NULL));
+	static const char *const where[] = {"file = ?1 AND file != ''", "file != ''",
+										"played = 0 AND file != '' ORDER BY published DESC, id DESC LIMIT 1"};
+	sqlite3 *db = NULL;
+	CHECK(sqlite3_open(e.db, &db) == SQLITE_OK);
+	for (size_t i = 0; i < sizeof where / sizeof *where; i++) {
+		char sql[200];
+		snprintf(sql, sizeof sql, "EXPLAIN QUERY PLAN SELECT * FROM episodes WHERE %s", where[i]);
+		sqlite3_stmt *s = NULL;
+		CHECK(sqlite3_prepare_v2(db, sql, -1, &s, NULL) == SQLITE_OK && sqlite3_step(s) == SQLITE_ROW &&
+			  strstr((const char *)sqlite3_column_text(s, 3), "episodes_file"));
+		sqlite3_finalize(s);
+	}
+	sqlite3_close(db);
+	ud_env_free(&e);
+}
+
 static void test_merge_initial_then_new(void) {
 	ud_env_t e;
 	ud_env_init(&e);
@@ -2851,6 +2872,7 @@ void run_userdata_tests(void) {
 	RUN(test_listen_reset_range);
 	RUN(test_listen_reset);
 	RUN(test_shows_upsert_by_feed);
+	RUN(test_episodes_file_index);
 	RUN(test_merge_initial_then_new);
 	RUN(test_merge_keeps_state);
 	RUN(test_merge_drops_gone_unless_kept);

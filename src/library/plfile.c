@@ -18,6 +18,7 @@
 
 #define PL_DIR "Playlists"
 #define EXTINF_CAP 512
+#define UTF8_MARK "\xEF\xBB\xBF" /* the byte order mark */
 
 /* --- names ----------------------------------------------------------------- */
 
@@ -136,10 +137,10 @@ static char *dir_of(const char *path) {
 	return d;
 }
 
-/* Whether text (len bytes) holds a line m3u_parse cannot read as text (a NUL in it: UTF-16, a binary file), or *lists
- * lines that are not blank or comments. */
+/* Whether text (len bytes) holds a line m3u_parse cannot read as text (a NUL in it: a binary file, or UTF-16 without its
+ * byte order mark), or *lists lines that are not blank or comments. */
 static bool nul_line(const char *text, size_t len, size_t *lists) {
-	size_t pos = len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+	size_t pos = len >= 3 && memcmp(text, UTF8_MARK, 3) == 0 ? 3 : 0;
 	bool nul = false;
 	*lists = 0;
 	while (pos < len) {
@@ -172,14 +173,17 @@ static pl_err_t load(const char *abs_path, const char *root, size_t max, size_t 
 	char *text = slurp(abs_path, head, &len);
 	out->path = strdup(abs_path);
 	out->dir = dir_of(abs_path);
-	if (!text || !out->path || !out->dir) {
+	out->mark = text && ((len >= 3 && memcmp(text, UTF8_MARK, 3) == 0) ||
+						 (len >= 2 && (memcmp(text, "\xFF\xFE", 2) == 0 || memcmp(text, "\xFE\xFF", 2) == 0)));
+	bool broken = false;
+	if (!text || !m3u_to_utf8(&text, &len, PL_FILE_MAX, &broken) || !out->path || !out->dir) {
 		free(text);
 		plfile_free(out);
 		return PL_IO;
 	}
 	out->n = m3u_parse_max(text, len, out->dir, root, max, &out->truncated, &out->entries);
 	size_t lists;
-	out->unreadable = nul_line(text, len, &lists) || (out->n == 0 && lists > 0);
+	out->unreadable = nul_line(text, len, &lists) || broken || (out->n == 0 && lists > 0);
 	free(text);
 	return PL_OK;
 }
@@ -655,6 +659,17 @@ pl_err_t plfile_save(const plfile_t *p, const char *root, plfile_extinf_fn fn, v
 	}
 	size_t len = 0;
 	char *text = ok ? m3u_write(e, p->n, p->dir, root, &len) : NULL;
+	if (text && p->mark) {
+		char *t = realloc(text, len + 3);
+		if (t) {
+			memmove(t + 3, t, len);
+			memcpy(t, UTF8_MARK, 3);
+			len += 3;
+		} else {
+			free(text);
+		}
+		text = t;
+	}
 	if (text)
 		rc = write_atomic(p->path, p->dir, text, len);
 	free(text);

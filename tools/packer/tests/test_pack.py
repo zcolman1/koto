@@ -232,3 +232,20 @@ def test_pack_refuses_image_that_loses_stock_entries(stock_upt, tmp_path, monkey
     with pytest.raises(upt.PackError, match="stock entries changed"):
         pack.pack(stock_upt, tmp_path / "x.upt", [overlay], None, tmp_path / "work")
     assert not (tmp_path / "x.upt").exists()
+
+
+def test_an_overlay_that_cannot_be_read_fails_the_pack(tmp_path):
+    # Only the tar lines, without the stock image: sh would hide the first tar's failure in a pipe.
+    overlay, root = tmp_path / "overlay", tmp_path / "root"
+    overlay.mkdir()
+    root.mkdir()
+    (overlay / "good").write_text("x")
+    script = pack._fakeroot_script("s", root, [overlay], "n")
+    tars = "\n".join(line for line in script.splitlines() if line == "set -e" or line.startswith("tar "))
+    assert subprocess.run(["sh", "-c", tars], capture_output=True).returncode == 0
+    assert (root / "good").read_text() == "x"
+    (overlay / "secret").write_text("x")
+    (overlay / "secret").chmod(0)
+    if os.access(overlay / "secret", os.R_OK):
+        pytest.skip("running as root")
+    assert subprocess.run(["sh", "-c", tars], capture_output=True).returncode != 0

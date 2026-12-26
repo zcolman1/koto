@@ -1,6 +1,6 @@
 //! `feed <url>`: an RSS feed's show and its audio episodes.
 use super::{out, Done, Error, Net, MAX_DEPTH};
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{attributes::Attribute, BytesStart, Event};
 use quick_xml::Reader;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -43,7 +43,7 @@ struct EpLine<'a> {
 /// there before it, as usual; else to the channel's end), then for the episodes. A feed found malformed after some
 /// episode lines still ends with the error line: the app takes the episodes only once the done line came.
 pub async fn run(net: &Net, url: &str, w: &mut dyn Write) -> Result<Done, Error> {
-    let xml = net.fetch(url).await?;
+    let xml = utf8(net.fetch(url).await?);
     let show = read(&xml, None)?;
     out::line(w, &ShowLine { show: &show })?;
     let mut count = 0;
@@ -57,6 +57,34 @@ pub async fn run(net: &Net, url: &str, w: &mut dyn Write) -> Result<Done, Error>
     Ok(Done::Count(count))
 }
 
+/// The feed as UTF-8: one that says it is Latin-1 (read as Windows-1252, as browsers do) and is not UTF-8 is converted. UTF-8 under a
+/// wrong label with a few bad bytes is left as it is: most of its characters are good.
+fn utf8(xml: Vec<u8>) -> Vec<u8> {
+    // 0x80 to 0x9F; the five codes it leaves out as they are.
+    const HIGH: [char; 32] = [
+        '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}',
+        '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}',
+        '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}',
+        '\u{17e}', '\u{178}',
+    ];
+    let head = String::from_utf8_lossy(&xml[..xml.len().min(200)]).to_ascii_lowercase();
+    let decl = head.split_once("?>").map_or("", |(d, _)| d);
+    if !["iso-8859-1", "windows-1252"].iter().any(|e| decl.contains(e)) {
+        return xml;
+    }
+    let (mut good, mut bad) = (0, 0);
+    for c in xml.utf8_chunks() {
+        good += c.valid().chars().filter(|c| !c.is_ascii()).count();
+        bad += usize::from(!c.invalid().is_empty());
+    }
+    if bad <= good {
+        return xml;
+    }
+    let mut s = String::with_capacity(xml.len() + xml.len() / 8);
+    s.extend(xml.iter().map(|&b| if (0x80..0xa0).contains(&b) { HIGH[b as usize - 0x80] } else { b as char }));
+    s.into_bytes()
+}
+
 /// Something done with each episode as it is read.
 type OnEpisode<'a> = &'a mut dyn FnMut(&Episode) -> Result<(), Error>;
 
@@ -65,6 +93,7 @@ type OnEpisode<'a> = &'a mut dyn FnMut(&Episode) -> Result<(), Error>;
 fn read(xml: &[u8], mut on_ep: Option<OnEpisode>) -> Result<Show, Error> {
     let bad = |e: &dyn std::fmt::Display| Error::BadFeed(e.to_string());
     let mut r = Reader::from_reader(xml);
+    r.config_mut().allow_dangling_amp = true; // ("Q & A" unescaped)
     let mut show = Show::default();
     let mut image_url = String::new();
     let mut guids = HashSet::new();
@@ -174,14 +203,19 @@ fn with_artwork(mut show: Show, image_url: String) -> Show {
     show
 }
 
-/// An attribute's value, "" when absent; as written when it does not unescape (a bare `&` in an address).
+/// An attribute's value, "" when absent.
 fn attr(e: &BytesStart, name: &[u8]) -> String {
     match e.try_get_attribute(name) {
-        Ok(Some(a)) => match a.unescape_value() {
-            Ok(v) => v.trim().to_string(),
-            Err(_) => String::from_utf8_lossy(&a.value).trim().to_string(),
-        },
+        Ok(Some(a)) => attr_text(&a),
         _ => String::new(),
+    }
+}
+
+/// An attribute's value; as written when it does not unescape (a bare `&` in an address).
+pub(super) fn attr_text(a: &Attribute) -> String {
+    match a.unescape_value() {
+        Ok(v) => v.trim().to_string(),
+        Err(_) => String::from_utf8_lossy(&a.value).trim().to_string(),
     }
 }
 
@@ -421,6 +455,38 @@ mod tests {
         let (_, eps) = parse(xml).unwrap();
         assert_eq!(eps.len(), 1);
         assert_eq!(eps[0].url, "http://x/a.mp3?a=1&b=2");
+    }
+
+    #[test]
+    fn feed_bare_ampersand_in_text_is_kept() {
+        let xml = br#"<rss><channel><title>Q & A</title><item><title>R&B; now & then</title>
+            <enclosure url="http://x/a.mp3" type="audio/mpeg"/></item></channel></rss>"#;
+        let (show, eps) = parse(xml).unwrap();
+        assert_eq!((show.title.as_str(), eps[0].title.as_str()), ("Q & A", "R&B; now & then"));
+    }
+
+    #[tokio::test]
+    async fn feed_in_latin_1_is_read() {
+        for name in ["ISO-8859-1", "windows-1252"] {
+            let mut xml = format!("<?xml version=\"1.0\" encoding=\"{name}\"?><rss><channel><title>Caf").into_bytes();
+            xml.extend(b"\xe9 \x96 \x93x\x94</title></channel></rss>");
+            let base = serve(move |_| {
+                let xml = xml.clone();
+                async move { Response::new(full(xml)) }
+            })
+            .await;
+            let mut out = Vec::new();
+            run(&Net::new(), &base, &mut out).await.unwrap();
+            let out = String::from_utf8(out).unwrap();
+            assert!(out.contains("\"Caf\u{e9} \u{2013} \u{201c}x\u{201d}\""), "{out}");
+        }
+        // UTF-8 under a wrong label stays as it is.
+        let xml = "<?xml version='1.0' encoding='iso-8859-1'?><rss>\u{e9}</rss>".as_bytes();
+        assert_eq!(utf8(xml.to_vec()), xml);
+        // So it does with a bad byte in it.
+        let mut xml = "<?xml version='1.0' encoding='iso-8859-1'?><rss>\u{e9}\u{e8}".as_bytes().to_vec();
+        xml.extend(b"\xe9 </rss>");
+        assert_eq!(utf8(xml.clone()), xml);
     }
 
     #[tokio::test]

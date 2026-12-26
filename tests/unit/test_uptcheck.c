@@ -1,4 +1,5 @@
 #include "src/core/md5.h"
+#include "src/core/sha256.h"
 #include "src/core/unlzo.h"
 #include "src/core/uptcheck.h"
 #include "test.h"
@@ -92,6 +93,27 @@ static void test_md5_vectors(void) {
 		md5_update(&m, v[i].in, strlen(v[i].in));
 		md5_final(&m, sum);
 		md5_hex(sum, hex);
+		CHECK(strcmp(hex, v[i].out) == 0);
+	}
+}
+
+static void test_sha256_vectors(void) {
+	static const struct {
+		const char *in, *out;
+	} v[] = {{"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+		{"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+		{"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+			"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"}};
+	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) {
+		sha256_t m;
+		char hex[65];
+		sha256_init(&m);
+		for (const char *p = v[i].in; *p; p++) sha256_update(&m, p, 1);
+		sha256_final_hex(&m, hex);
+		CHECK(strcmp(hex, v[i].out) == 0);
+		sha256_init(&m);
+		sha256_update(&m, v[i].in, strlen(v[i].in));
+		sha256_final_hex(&m, hex);
 		CHECK(strcmp(hex, v[i].out) == 0);
 	}
 }
@@ -217,6 +239,14 @@ static void test_compatibility(void) {
 	CHECK(check("custom.upt", d, sizeof d, seen, sizeof seen) == UPT_FOREIGN);
 }
 
+/* A directory entry in the rootfs whose name is longer than any name may be. */
+static void test_long_name(void) {
+	char d[200], seen[32];
+	CHECK(make("long.upt", "--long-name"));
+	CHECK(check("long.upt", d, sizeof d, seen, sizeof seen) == UPT_FOREIGN);
+	CHECK(seen[0] == '\0');
+}
+
 static void test_not_an_r1_image(void) {
 	/* a part this check does not know (a boot loader) */
 	CHECK(check_simple("extra.upt") == UPT_NOT_FIRMWARE);
@@ -245,6 +275,21 @@ static void test_not_an_r1_image(void) {
 	CHECK(check_simple("missing.upt") == UPT_UNREADABLE);
 }
 
+/* An image that passes upt_check is still not the signed one unless every byte is. */
+static void test_signed(void) {
+	char p[128], cmd[200], sum[65] = "", d[200];
+	path_of("good.upt", p, sizeof p);
+	snprintf(cmd, sizeof cmd, "sha256sum '%s'", p);
+	FILE *f = popen(cmd, "r");
+	CHECK(f && fscanf(f, "%64s", sum) == 1);
+	if (f) pclose(f);
+	CHECK(upt_signed(p, sum, NULL, d, sizeof d) == UPT_OK);
+	path_of("r3.upt", p, sizeof p);
+	CHECK(upt_signed(p, sum, NULL, d, sizeof d) == UPT_DAMAGED);
+	path_of("missing.upt", p, sizeof p);
+	CHECK(upt_signed(p, sum, NULL, d, sizeof d) == UPT_UNREADABLE);
+}
+
 static void test_cancel(void) {
 	upt_watch_t w;
 	atomic_init(&w.permille, 0);
@@ -256,6 +301,7 @@ static void test_cancel(void) {
 
 void run_uptcheck_tests(void) {
 	RUN(test_md5_vectors);
+	RUN(test_sha256_vectors);
 	RUN(test_unlzo_stream);
 	RUN(test_unlzo_never_overruns);
 	snprintf(dir, sizeof dir, "/tmp/r1uptXXXXXX");
@@ -269,7 +315,9 @@ void run_uptcheck_tests(void) {
 		RUN(test_flipped_byte);
 		RUN(test_other_player);
 		RUN(test_compatibility);
+		RUN(test_long_name);
 		RUN(test_not_an_r1_image);
+		RUN(test_signed);
 		RUN(test_cancel);
 	}
 	char cmd[128];

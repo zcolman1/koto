@@ -10,6 +10,7 @@
  * discovery) goes to the app thread as a request on a queue in the loop. */
 #include "src/core/fsutil.h"
 #include "src/core/msgq.h"
+#include "src/core/utf8.h"
 #include "src/device/aap.h"
 #include "src/device/btdbus.h"
 #include "src/device/btstack_impl.h"
@@ -318,6 +319,7 @@ const char *bts_at_answer(const char *cmd, int *battery) {
 #define ALIAS "HiBy R1"
 
 #define MAX_DEVICES 48
+#define TEXT_MAX 128 /* the longest text kept: a name, a title */
 #define JOB_CAPACITY 32
 #define REQ_CAPACITY 8
 
@@ -853,9 +855,16 @@ typedef struct {
 	int vol_raw;	 /* a PCM1.Volume in this update; -1 none */
 } upd_t;
 
+/* src, cut to dst on a character's boundary, a cut one it came with dropped: libdbus aborts the process when a text
+ * given to it is not valid UTF-8 (the player's Metadata). */
 static void set_str(char *dst, size_t cap, const char *src, bool *changed) {
-	if (strncmp(dst, src, cap - 1) == 0) return;
-	snprintf(dst, cap, "%s", src);
+	char cut[TEXT_MAX], text[TEXT_MAX];
+	if (cap > sizeof cut) cap = sizeof cut;
+	snprintf(cut, cap, "%s", src);
+	size_t n = utf8_cut_end(cut);
+	utf8_sanitize(cut, n, text, cap);
+	if (strcmp(dst, text) == 0) return;
+	memcpy(dst, text, strlen(text) + 1);
 	*changed = true;
 }
 
@@ -2026,6 +2035,10 @@ static void append_player_dict(DBusMessageIter *it, const char *const *names, si
 	dbus_message_iter_close_container(it, &dict);
 }
 
+void bts_player_append(DBusMessageIter *it) {
+	append_player_dict(it, player_props, sizeof player_props / sizeof player_props[0]);
+}
+
 static DBusHandlerResult player_call(DBusConnection *c, DBusMessage *m) {
 	static const char *const cmds[] = {"PlayPause", "Play", "Pause", "Stop", "Next", "Previous"};
 	static const char *const ignored[] = {"Seek", "SetPosition", "OpenUri"};
@@ -2050,7 +2063,7 @@ static DBusHandlerResult player_call(DBusConnection *c, DBusMessage *m) {
 			r = dbus_message_new_method_return(m);
 			if (r) {
 				dbus_message_iter_init_append(r, &it);
-				append_player_dict(&it, player_props, sizeof player_props / sizeof player_props[0]);
+				bts_player_append(&it);
 			}
 		} else if (strcmp(name, "Get") == 0 && dbus_message_get_args(m, NULL, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING,
 																	   &prop, DBUS_TYPE_INVALID)) {
@@ -2319,7 +2332,7 @@ static void register_player(unsigned seq) {
 	DBusMessageIter it;
 	dbus_message_iter_init_append(m, &it);
 	dbus_message_iter_append_basic(&it, DBUS_TYPE_OBJECT_PATH, &path);
-	append_player_dict(&it, player_props, sizeof player_props / sizeof player_props[0]);
+	bts_player_append(&it);
 	send_async_cb(m, on_player, (void *)(uintptr_t)seq);
 }
 

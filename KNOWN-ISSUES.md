@@ -5,21 +5,25 @@ install and recovery.
 
 ## Playback
 
-- **Some MP3s show no length.** An MP3 without a length header (a Xing, Info or VBRI header)
-  shows no total time on Now Playing, and the length in lists is an estimate that may be off. It
-  still plays to the end. Workaround: re-encode the file, or repair its header with an MP3 tool.
+- **Some variable-bitrate MP3s show no length.** A variable-bitrate MP3 without a length header (a
+  Xing, Info or VBRI header) shows no total time on Now Playing, and the length in lists is an
+  estimate that may be off. The same goes for a constant-bitrate one that is damaged or very short,
+  or has other data after the music. It still plays to the end. Workaround: re-encode the file, or repair its header with an MP3 tool.
 - **Only mono and stereo.** Files with more than two channels (for example 5.1) don't play.
 - **Digital filter names may not match.** The Digital filter choices (Settings > Sound) may not
   do exactly what their names say: how they map to the DAC's filters hasn't been confirmed.
 
 ## Library
 
-- **Files with no extension may be missing.** koto finds music by its file extension (`.flac`,
-  `.mp3`, …). It tries to recognise a file without one by its contents, but this doesn't always
-  work. Workaround: give the file its proper extension, then Settings > Library > Rescan library.
-- **UTF-16 playlists can't be edited.** koto reads `.m3u` playlists saved as UTF-8 or plain
-  text. A playlist saved as UTF-16 (some Windows tools do this) isn't changed by Add to playlist,
-  Remove or Edit, so it isn't overwritten; save it as UTF-8 to edit it on the R1.
+- **A few files with no extension are still missed.** koto recognises a file without an extension
+  by its contents, in every format it plays. It leaves out an MP3 that starts partway through a
+  frame (a cut or recorded stream) with no ID3 tag in front, because it can't be told safely from
+  other data. Workaround: give the file its proper extension, then Settings > Library > Rescan
+  library.
+- **Editing a UTF-16 playlist saves it as UTF-8.** koto reads and edits `.m3u` playlists saved as
+  UTF-16 (some Windows tools do this), and the first edit turns the file into UTF-8. One that is
+  damaged, or has no byte order mark at its start, isn't changed, so nothing in it is lost; save it
+  as UTF-8 on a computer to edit it on the R1.
 - **Some moved files lose their history.** When you rename or move files on a computer, koto finds
   them at its next scan and keeps their favourites, play counts and book places. It can't when a
   file has no title tag and you rename it (moving it to another folder with the same name still

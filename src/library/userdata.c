@@ -54,6 +54,10 @@
 	" DEFAULT 0, paused_at INTEGER NOT NULL DEFAULT 0, partial TEXT NOT NULL DEFAULT '', UNIQUE(show, guid));" \
 	"CREATE INDEX IF NOT EXISTS episodes_show ON episodes(show, published);"
 
+/* The episodes with a file, few of all those the feeds list: what the Home card, the Podcasts page and a queued file's
+ * lookup ask for, each otherwise a walk of every episode. A query uses it only when it says file != '' itself. */
+#define INDEX_EPISODES_FILE "CREATE INDEX IF NOT EXISTS episodes_file ON episodes(file) WHERE file != ''"
+
 /* A book's bookmarks, and an episode's under "pod:<id>" (file ''). The trigger needs the episodes table, so this comes
  * after TABLES_PODCASTS; it is the one place that clears an episode's bookmarks, and a new episode never inherits an
  * old one's, even when an id is used again in a file made before they were AUTOINCREMENT. */
@@ -368,6 +372,9 @@ static ud_state_t ensure_additions(sqlite3 *db) {
 			return state_of(rc);
 		}
 	}
+	/* Only for speed: a card too full to take it still opens. */
+	if (sqlite3_exec(db, INDEX_EPISODES_FILE, NULL, NULL, NULL) != SQLITE_OK)
+		log_db(db, "index the episodes' files");
 	return UD_OK;
 }
 
@@ -2027,7 +2034,7 @@ bool userdata_episode_get(userdata_t *ud, int64_t id, ud_episode_t *out) {
 bool userdata_episode_by_file(userdata_t *ud, const char *rel, ud_episode_t *out) {
 	if (!rel || !*rel)
 		return false;
-	sqlite3_stmt *s = prep(ud, "SELECT " EPISODE_COLS " FROM episodes WHERE file = ?1");
+	sqlite3_stmt *s = prep(ud, "SELECT " EPISODE_COLS " FROM episodes WHERE file = ?1 AND file != ''");
 	if (!s)
 		return false;
 	sqlite3_bind_text(s, 1, rel, -1, SQLITE_STATIC);

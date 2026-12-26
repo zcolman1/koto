@@ -3090,6 +3090,28 @@ static void test_library_migrate_11_to_12(void) {
 
 /* Authors: one per author key (case and accents folded), named by the most common spelling (the least by bytes on a
  * tie), A-Z by key; a book with no author is in none, and music is in none. */
+/* A key longer than its field and cut just after a space (byte 63 here): the key a list gives still finds the books. */
+static void test_library_book_key_cut_at_space(void) {
+	env_t e;
+	library_writer_t *w;
+	library_t *l = series_env(&e, &w);
+	if (!l)
+		return;
+	char name[80];
+	memset(name, 'x', sizeof name);
+	name[sizeof(((lib_book_t *)0)->series_key) - 2] = ' ';
+	name[sizeof name - 1] = '\0';
+	series_book(w, "Long", name, "", name, "1");
+	lib_book_series_t s;
+	lib_book_author_t a;
+	lib_book_t b;
+	CHECK(library_book_series(l, 0, 1, &s) == 1 && library_series_book_count(l, s.key) == 1);
+	CHECK(library_book_authors(l, 0, 1, &a) == 1 && library_author_book_count(l, a.key) == 1);
+	CHECK(library_books(l, 0, 1, &b) == 1 && library_series_books(l, b.series_key, 0, 1, &b) == 1 &&
+		  library_author_books(l, b.author_key, 0, 1, &b) == 1);
+	series_env_free(&e, l, w);
+}
+
 static void test_library_book_authors(void) {
 	env_t e;
 	library_writer_t *w;
@@ -4700,6 +4722,39 @@ static void test_playlist_covers(void) {
 	env_free(&e);
 }
 
+/* A playlist whose name is not NFC UTF-8 (an accent of its own code point, a stray Latin-1 byte): the pass opens the
+ * file by the name it has. */
+static void test_playlist_covers_odd_names(void) {
+	env_t e;
+	env_init(&e);
+	static const char *const names[2] = {"Cafe\xcc\x81.m3u8", "Caf\xe9.m3u8"};
+	char file[200];
+	CHECK(fs_make_dirs(e.root));
+	for (int i = 0; i < 2; i++) {
+		snprintf(file, sizeof file, "%s/%s", e.root, names[i]);
+		write_file(file, "#EXTM3U\nC/1.flac\n");
+	}
+	library_t *l = env_open(&e);
+	library_writer_t *w = l ? library_writer_open(l) : NULL;
+	CHECK(w != NULL);
+	if (w) {
+		uint32_t scan = library_writer_new_scan_id(w);
+		CHECK(library_writer_begin(w));
+		media_tags_t t = tags("Air", "Bach", "", "Suites");
+		put(w, "C/1.flac", &t, scan);
+		for (int i = 0; i < 2; i++)
+			CHECK(library_writer_put_playlist(w, names[i], 1, 10, scan));
+		CHECK(library_writer_commit(w));
+		atomic_bool cancel = false;
+		library_writer_playlist_covers(w, &cancel);
+		lib_playlist_t p[2];
+		CHECK(library_playlists(l, 0, 2, p) == 2 && p[0].n_covers == 1 && p[1].n_covers == 1);
+	}
+	library_writer_close(w);
+	library_close(l);
+	env_free(&e);
+}
+
 /* The UI saves, renames and removes playlists while the library is open and a scan may be running. */
 static void test_playlist_saved_survives_scan(void) {
 	env_t e;
@@ -4897,6 +4952,7 @@ static void test_library_extinf(void) {
 
 void run_library_tests(void) {
 	RUN(test_playlist_covers);
+	RUN(test_playlist_covers_odd_names);
 	RUN(test_album_by_identity);
 	RUN(test_playlist_find);
 	RUN(test_playlist_saved_survives_scan);
@@ -4970,6 +5026,7 @@ void run_library_tests(void) {
 	RUN(test_shelves);
 	RUN(test_library_series_columns);
 	RUN(test_library_migrate_11_to_12);
+	RUN(test_library_book_key_cut_at_space);
 	RUN(test_library_book_authors);
 	RUN(test_library_book_series_order);
 	RUN(test_library_author_books_order);

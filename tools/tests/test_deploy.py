@@ -3,6 +3,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 DEPLOY = REPO / "tools" / "deploy.sh"
 LIB = REPO / "tools" / "deploy_lib.sh"
@@ -28,7 +30,10 @@ def deploy(tmp_path, args, env_extra=None):
     log = tmp_path / "adb.log"
     env = {k: v for k, v in os.environ.items() if not k.startswith("R1_")}
     env.update(PATH=f"{bindir}:{env['PATH']}", ADB_LOG=str(log), **(env_extra or {}))
-    r = subprocess.run([str(DEPLOY), *args], capture_output=True, text=True, env=env)
+    binary = tmp_path / "build/target/koto"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.touch()
+    r = subprocess.run([str(DEPLOY), *args], capture_output=True, text=True, env=env, cwd=tmp_path)
     return r, adb_calls(log) if log.exists() else []
 
 
@@ -168,3 +173,11 @@ def test_detach_moves_the_old_folder_before_making_the_new(tmp_path):
     assert out.returncode == 0, out.stderr
     assert (new / "settings.ini").read_text() == "kept\n"
     assert old.is_symlink() and os.readlink(old) == "koto"
+
+
+@pytest.mark.parametrize("args", [["build/target/kotoo"], ["--detach", "build/target/kotoo"]])
+def test_a_missing_binary_stops_nothing_on_the_device(tmp_path, args):
+    r, calls = deploy(tmp_path, args)
+    assert r.returncode == 2
+    assert "no such file: build/target/kotoo" in r.stderr
+    assert calls == []

@@ -84,6 +84,7 @@ void ls_folder_label(const char *rel, char *out, size_t cap) {
 		p += n;
 	}
 	if (!len) snprintf(out, cap, "%s", tr("SD card"));
+	utf8_cut_end(out);
 }
 
 void ls_size_text(uint64_t bytes, char *out, size_t cap) {
@@ -106,7 +107,10 @@ static size_t top_folder(const char *name) {
 
 /* A name as the sheet shows it: valid UTF-8, cut to NAME_SHOWN bytes with an ellipsis. */
 static void shown_name(const char *name, size_t len, char *out, size_t cap) {
-	size_t n = utf8_sanitize(name, len < NAME_SHOWN ? len : NAME_SHOWN, out, cap);
+	size_t cut = len < NAME_SHOWN ? len : NAME_SHOWN;
+	if (len > NAME_SHOWN) /* not inside a character (at most 3 bytes back) */
+		while (cut > NAME_SHOWN - 3 && ((unsigned char)name[cut] & 0xC0) == 0x80) cut--;
+	size_t n = utf8_sanitize(name, cut, out, cap);
 	if (len > NAME_SHOWN && n + sizeof ELLIPSIS <= cap) memcpy(out + n, ELLIPSIS, sizeof ELLIPSIS);
 }
 

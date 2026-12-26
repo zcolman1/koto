@@ -145,6 +145,32 @@ def check_cross(rig):
     return "one touch goes from side to side and does what it ends on"
 
 
+def check_hold(rig):
+    """A hold opens the track's sheet; the same finger moving on closes it and queues nothing."""
+    for to in (440, 60):
+        step = 30 if to > 250 else -30
+        drag = [line for x in range(250, to, step) for line in (f"finger {x} 400", "wait 20")]
+        out = rig.run(FULL.format(rig.lib), *PAGES["Tracks"], "depth", "finger 250 400", "wait 900", "dump", *drag,
+                      "wait 150", "finger up", "wait 500", "queue", "dump", "depth")
+        held, moved = out.split("dump: end")[:2]
+        assert "Add to queue" in held and "Add to queue" not in moved, out[-3000:]
+        assert queue(out) == [39, 38] and len(set(depths(out))) == 1, f"{to}: {queue(out)} {depths(out)}"
+    return "a finger that held a track and moves on closes its sheet and queues nothing"
+
+
+def check_lock_mini(rig):
+    """The power key locks while a finger has the mini player past its commit: no track is skipped."""
+    drag = [line for x in range(300, 40, -30) for line in (f"finger {x} 755", "wait 20")]
+    current = []
+    for end in (["key power down", "wait 100", "finger up", "key power up"], ["finger up"]):
+        rig.prefs("lock.on=1")
+        out = rig.run(FULL.format(rig.lib), "wait 300", "queue", *drag, "wait 100", *end, "wait 600", "queue")
+        current.append(re.findall(r"^queue: .*current.*$", out, re.M))
+    assert current[0][0] == current[0][-1], current
+    assert current[1][0] != current[1][-1], current  # let go of, the same drag skips
+    return "a lock raised over a swipe on the mini player skips no track"
+
+
 def check_search_rebind(rig):
     """Search updates the first result from Song 01 to Song 12 while a finger is on it."""
     for end, dragging in ((400, False), (20, False), (400, True)):
@@ -303,7 +329,7 @@ def check_undo_touch(rig):
 def main():
     checks = [(lambda rig, w=w: check_page(w, rig)) for w in PAGES] + [
         (lambda rig, w=w: check_shuffle_tap(w, rig)) for w in PAGES] + [
-        check_queue_fifo, check_shuffle_lined, check_undo, check_undo_touch, check_cross, check_off, check_now_playing, check_search_rebind]
+        check_queue_fifo, check_shuffle_lined, check_undo, check_undo_touch, check_cross, check_hold, check_lock_mini, check_off, check_now_playing, check_search_rebind]
 
     def one(check):
         with tempfile.TemporaryDirectory(prefix="r1trackswipe-") as tmp:

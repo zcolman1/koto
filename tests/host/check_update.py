@@ -192,6 +192,21 @@ def check_not_installed(rig):
     return "the image and the person's r1.upt both back, twice"
 
 
+def check_changed_on_the_card(rig):
+    """The downloaded image is another by the time it is installed, one uptcheck alone passes: refused, and gone."""
+    from_packer(rig)
+    rig.run(*CHECK, *FETCH, "updatewait ready 20000")
+    image = rig.koto / "update-0.10.0.upt"
+    data = bytearray(image.read_bytes())
+    data[100] ^= 1  # before the ISO's first descriptor: no part of either image
+    image.write_bytes(data)
+    out = rig.run(*CHECK, "wait 500", "tapon Install", "wait 3000", "dump", "updatestate")
+    assert "refused: its sha256 is " in out and "Nothing was installed." in out, out
+    assert states(out)[-1][0] == "found", out
+    assert rig.booted() == [] and rig.files() == [], (rig.booted(), rig.files())
+    return "refused, nothing installed"
+
+
 def check_refused_image(rig):
     """Signed and whole, but no R1 firmware: a sheet says so, nothing is moved, recovery is not set."""
     rig.srv.release(rig.base)

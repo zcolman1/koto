@@ -19,11 +19,28 @@
   forward** below them and the Next button on the side, or on headphones, skips that far too,
   instead of to the next chapter or episode. Music still skips tracks.
 
-### Library
+### Library and files
 - Rename or move music on a computer and it keeps its favourites, play counts, book places and
   bookmarks. koto recognises the files at its next scan and updates your playlists to match,
   changing only the lines of the files that moved. Files without a title tag still follow when
   moved to another folder with the same file name.
+- Playlists saved as UTF-16 (some Windows tools do this) open and can be edited. The first edit
+  saves them as UTF-8.
+- MP3s with a constant bitrate and no length header show their total time, and the length in
+  lists is closer for those with a variable one.
+- Files with no extension are recognised much more reliably, and FLAC files with an ID3 tag in
+  front now play.
+- Playlists with accents in their file name get their covers, and series and author pages with
+  very long names are no longer empty.
+
+### Fixes
+- Playing a track with a very long title over Bluetooth could crash koto.
+- A radio station could stay silent after a pause, or stop just after it was started.
+- Holding a song and then sliding no longer queues it under its menu.
+- Podcast feeds with a bare "&" or older text encodings can be added, and a podcast download that
+  resumes no longer joins two different versions of a file.
+- A downloaded update is checked again just before it is installed, and a damaged `r1.upt` can no
+  longer crash the check.
 
 ## 0.9.2 (beta)
 

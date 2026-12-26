@@ -69,6 +69,25 @@ static void test_prefs_set_then_reload(void) {
 	remove_dir(dir);
 }
 
+/* It holds Last.fm's session key: only its owner reads it, also where an older koto wrote it for everyone. */
+static void test_prefs_file_is_private(void) {
+	char dir[64], path[600];
+	make_dir(dir);
+	write_ini(dir, "a=1\n");
+	snprintf(path, sizeof path, "%s/settings.ini", dir);
+	CHECK(chmod(path, 0644) == 0);
+	snprintf(path, sizeof path, "%s/settings.ini.tmp", dir);
+	FILE *f = fopen(path, "w"); /* left by a write that was cut off */
+	if (f) fclose(f);
+	CHECK(chmod(path, 0644) == 0);
+	CHECK(prefs_load(dir));
+	CHECK(prefs_set("a", "2"));
+	struct stat st;
+	snprintf(path, sizeof path, "%s/settings.ini", dir);
+	CHECK(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600);
+	remove_dir(dir);
+}
+
 static void test_prefs_keeps_unknown_lines(void) {
 	char dir[64];
 	make_dir(dir);
@@ -305,6 +324,7 @@ static void test_prefs_flush_races_sets(void) {
 }
 
 void run_prefs_tests(void) {
+	RUN(test_prefs_file_is_private);
 	RUN(test_prefs_crlf_lines);
 	RUN(test_prefs_no_trailing_newline);
 	RUN(test_prefs_memory_kept_when_write_fails);

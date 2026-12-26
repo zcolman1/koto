@@ -11,6 +11,9 @@ typedef struct {
 } bts_track_t;
 bool bts_track_update(bts_track_t *track, DBusMessageIter *props);
 
+/* Appends our AVRCP player's properties (an a{sv}, as bts_real.player_update last left them). */
+void bts_player_append(DBusMessageIter *it);
+
 /* Inside btstack: the real stack and the fake behind btstack.h's calls. */
 typedef struct {
 	bool (*start)(loop_t *loop);

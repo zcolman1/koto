@@ -774,6 +774,17 @@ static void col_text(sqlite3_stmt *s, int i, char *out, size_t cap) {
 	utf8_sanitize(t ? t : "", t ? (size_t)sqlite3_column_bytes(s, i) : 0, out, cap);
 }
 
+/* A key byte for byte, as it is looked up again: col_text would trim the space a cut one can end in. One that does not
+ * fit is "" (cannot be: they are made to the size they are kept in). */
+static void col_key(sqlite3_stmt *s, int i, char *out, size_t cap) {
+	const char *t = (const char *)sqlite3_column_text(s, i);
+	size_t n = t ? (size_t)sqlite3_column_bytes(s, i) : 0;
+	if (n >= cap)
+		n = 0;
+	memcpy(out, t ? t : "", n);
+	out[n] = '\0';
+}
+
 /* root + "/" + rel, malloc'd. */
 static char *join_path(const char *root, const char *rel) {
 	size_t rl = strlen(root), n = strlen(rel);
@@ -2628,8 +2639,8 @@ static void read_book(sqlite3_stmt *s, lib_book_t *b) {
 	b->duration_ms = (uint64_t)sqlite3_column_int64(s, 6);
 	col_text(s, 7, b->series, sizeof b->series);
 	col_text(s, 8, b->series_part, sizeof b->series_part);
-	col_text(s, 9, b->series_key, sizeof b->series_key);
-	col_text(s, 10, b->author_key, sizeof b->author_key);
+	col_key(s, 9, b->series_key, sizeof b->series_key);
+	col_key(s, 10, b->author_key, sizeof b->author_key);
 }
 
 size_t library_book_count(library_t *l) {
@@ -2708,7 +2719,7 @@ size_t library_book_authors(library_t *l, size_t offset, size_t limit, lib_book_
 	size_t n = 0;
 	while (n < limit && sqlite3_step(s) == SQLITE_ROW) {
 		lib_book_author_t *a = &out[n++];
-		col_text(s, 0, a->key, sizeof a->key);
+		col_key(s, 0, a->key, sizeof a->key);
 		col_text(s, 1, a->name, sizeof a->name);
 		a->books = (size_t)sqlite3_column_int64(s, 2);
 	}
@@ -2731,7 +2742,7 @@ size_t library_book_series(library_t *l, size_t offset, size_t limit, lib_book_s
 	size_t n = 0;
 	while (n < limit && sqlite3_step(s) == SQLITE_ROW) {
 		lib_book_series_t *r = &out[n++];
-		col_text(s, 0, r->key, sizeof r->key);
+		col_key(s, 0, r->key, sizeof r->key);
 		col_text(s, 1, r->name, sizeof r->name);
 		col_text(s, 2, r->author, sizeof r->author);
 		col_text(s, 3, r->cover, sizeof r->cover);
@@ -3721,23 +3732,23 @@ static uint64_t sig_more(uint64_t h, const void *p, size_t n) { /* FNV-1a */
 }
 
 /* r1_file_sig(named, FOLLOW_SIG's columns): a number two rows share when they are one file wherever it is: by its size,
- * length and codec, its artist and album, and its title or, named (the title is the file's name: folder moves follow,
+ * codec, its artist and album, and its title or, named (the title is the file's name: folder moves follow,
  * renames do not), its file name and mtime. NULL when that cannot be told. */
 static void r1_file_sig(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
 	(void)argc;
 	bool named = sqlite3_value_int(argv[0]) != 0;
-	int64_t n[3] = {sqlite3_value_int64(argv[2]), sqlite3_value_int64(argv[3]), 0};
+	int64_t n[2] = {sqlite3_value_int64(argv[2]), 0};
 	const char *t[5]; /* path, codec, title, artist, album */
-	static const int at[5] = {1, 4, 5, 6, 7};
+	static const int at[5] = {1, 3, 4, 5, 6};
 	for (int i = 0; i < 5; i++)
 		if (!(t[i] = (const char *)sqlite3_value_text(argv[at[i]])))
 			return;
-	if (n[0] <= 0 || n[1] <= 0)
+	if (n[0] <= 0)
 		return;
 	if (named) {
 		char name[256];
 		tags_title_from_name(t[0], name, sizeof name);
-		if (strcmp(t[2], name) != 0 || (n[2] = sqlite3_value_int64(argv[8])) <= 0)
+		if (strcmp(t[2], name) != 0 || (n[1] = sqlite3_value_int64(argv[7])) <= 0)
 			return;
 		const char *slash = strrchr(t[0], '/');
 		t[2] = slash ? slash + 1 : t[0];
@@ -3804,7 +3815,7 @@ static library_writer_t *writer_open(library_t *l, int busy_ms, bool old) {
 		w->max_added = sqlite3_column_int64(m, 0);
 	sqlite3_finalize(m);
 	if (old && follows(w) == 1 &&
-		(sqlite3_create_function_v2(w->db, "r1_file_sig", 9, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, r1_file_sig, NULL,
+		(sqlite3_create_function_v2(w->db, "r1_file_sig", 8, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, r1_file_sig, NULL,
 									NULL, NULL) != SQLITE_OK ||
 		 sqlite3_prepare_v3(w->db, FOLLOW_NOTE, -1, SQLITE_PREPARE_PERSISTENT, &w->note, NULL) != SQLITE_OK))
 		log_db(w->db, "moved files are not followed");
@@ -4543,7 +4554,7 @@ bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, ui
 #define FOLLOW_PAIRS_MAX 100000 /* more is a card of copies, not of files moved: nothing is followed */
 #define FOLLOW_PAIRS_TEXT "100000"
 #define FOLLOW_SIG(named, t)                                                                                     \
-	"r1_file_sig(" named ", " t ".path, " t ".size, " t ".duration_ms, " t ".codec, " t ".title, " t ".artist, " \
+	"r1_file_sig(" named ", " t ".path, " t ".size, " t ".codec, " t ".title, " t ".artist, " \
 	t ".album, " t ".mtime)"
 #define FOLLOW_DROP                                                                                              \
 	"DROP TABLE IF EXISTS temp.unseen; DROP TABLE IF EXISTS temp.gone; DROP TABLE IF EXISTS temp.pairs;"           \
@@ -5496,11 +5507,12 @@ void library_writer_playlist_covers(library_writer_t *w, const atomic_bool *canc
 		}
 		after = sqlite3_column_int64(s, 0);
 		char rel[1024], old[LIB_PLAYLIST_COVERS * 28];
-		col_text(s, 1, rel, sizeof rel);
+		col_key(s, 1, rel, sizeof rel); /* a file's path: not made NFC or valid UTF-8 */
 		col_text(s, 2, old, sizeof old);
 		bool had = sqlite3_column_type(s, 2) != SQLITE_NULL;
 		done(s);
-		update_playlist_covers(w, after, rel, had ? old : NULL);
+		if (rel[0])
+			update_playlist_covers(w, after, rel, had ? old : NULL);
 	}
 }
 

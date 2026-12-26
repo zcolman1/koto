@@ -63,11 +63,11 @@ bool system_set_adb(bool on);
  * runs R1_BOOTMODE (/usr/bin/bootmode.sh) Recovery and reboots. If bootmode.sh fails, the
  * reason goes to <state>/update-error, the run re-executes, and the next start toasts it once. */
 void system_update_from_sd(void);
-/* The same for koto's own update (update.c), the image at path: its battery, its check and what follows, with the toast
+/* The same for koto's own update (update.c), the image at path, which must have the signed sha256: its battery, its check and what follows, with the toast
  * and the sheet in the update's words. Checked, place puts it where recovery looks (the card's r1.upt); false: it could
  * not, a toast says so and nothing is installed. The image refused: refused, before the sheet. Nothing while another
  * check runs. */
-void system_install(const char *path, bool (*place)(void), void (*refused)(void));
+void system_install(const char *path, const char *sha256, bool (*place)(void), void (*refused)(void));
 /* About's version ("0.9.0-34-gabc1234"); R1_FAKE_VERSION on the host. */
 const char *system_version(void);
 /* Writes <state>/boot-stock, then asks the shutdown for a reboot (duties_quit 2, "stock player"). */

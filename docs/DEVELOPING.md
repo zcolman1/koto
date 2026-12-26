@@ -24,12 +24,14 @@ the state file headers) still use the old name. Measured device facts are in
 ## Prerequisites (Arch Linux)
 
 ```bash
-sudo pacman -S --needed squashfs-tools cdrtools p7zip fakeroot qemu-user python-pytest
+sudo pacman -S --needed squashfs-tools cdrtools p7zip fakeroot qemu-user python-pytest \
+    python-cryptography
 ```
 
 The host build and the tests also use SDL2, alsa-lib, fdk-aac, opusfile and dbus (through
 `pkg-config`), Docker (for the cross toolchain), rustup, and for `make fixtures` ffmpeg (with
-libmp3lame, libvorbis and libopus) and flac.
+libmp3lame, libvorbis and libopus), flac, libjpeg-turbo's `jpegtran` and ImageMagick. `make sysroot`
+needs autoconf, automake and libtool, `make pot` needs gettext, and `make release` needs openssl.
 
 Submodules (LVGL and dr_libs):
 
@@ -112,10 +114,10 @@ make image       # build/koto.upt (needs make sysroot and the stock r1.upt)
 `build/check/<name>.log`, and it ends with a pass/fail table and the wall time.
 `build/test/unit_tests <suite>...` runs only the named unit suites.
 
-The packer has its own tests:
+The packer and the other tools have their own tests:
 
 ```bash
-python -m pytest tools/packer -q
+python -m pytest tools/packer tools/tests -q
 ```
 
 ## The firmware image

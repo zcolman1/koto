@@ -228,6 +228,62 @@ async fn an_old_token_is_replaced_once() {
     assert_eq!(tokens.load(Ordering::Relaxed), 2);
 }
 
+// The pages asked for together all find the old token refused: one of them fetches the new one.
+#[tokio::test]
+async fn pages_refused_together_fetch_one_token() {
+    let (tokens, refused) = (Arc::new(AtomicUsize::new(0)), Arc::new(tokio::sync::Barrier::new(4)));
+    let n = tokens.clone();
+    let base = serve(move |r| {
+        let (n, refused) = (n.clone(), refused.clone());
+        async move {
+            if r.uri().path() == "/token" {
+                let k = n.fetch_add(1, Ordering::Relaxed);
+                return answer(200, json!({"access_token": format!("a{k}"), "expires_in": 3600}));
+            }
+            let at = offset(&r);
+            if at > 0 && r.headers()["authorization"] == "Bearer a0" {
+                refused.wait().await;
+                return answer(401, json!({"subStatus": 11003}));
+            }
+            answer(200, json!({"totalNumberOfItems": 500, "items": (at..at + 100).map(song).collect::<Vec<_>>()}))
+        }
+    })
+    .await;
+    let (t, s, _) = signed_in("together", &base);
+    assert_eq!(library::list(&t, &s, "likes").await.unwrap().len(), 500);
+    assert_eq!(tokens.load(Ordering::Relaxed), 2);
+}
+
+// The address renewed gives another file (the account's quality fell): its bytes never go on from the first's.
+#[tokio::test]
+async fn another_file_at_the_renewed_address_is_not_spliced_in() {
+    let resolves = Arc::new(AtomicUsize::new(0));
+    let base = serve(move |r| {
+        let n = resolves.clone();
+        async move {
+            let host = format!("http://{}", r.headers()["host"].to_str().unwrap());
+            let size = match r.uri().path() {
+                "/token" => return token(),
+                "/tracks/1/playbackinfopostpaywall" => {
+                    let k = n.fetch_add(1, Ordering::Relaxed);
+                    let m = json!({"mimeType": "audio/flac", "encryptionType": "NONE", "urls": [format!("{host}/file{k}")]});
+                    return answer(200, playback(m, "application/vnd.tidal.bts"));
+                }
+                "/file0" if r.headers()["range"] != "bytes=0-" => return answer(403, json!({})),
+                "/file0" => 300_000,
+                _ => 200_000,
+            };
+            let from: usize = r.headers()["range"].to_str().unwrap()[6..].trim_end_matches('-').parse().unwrap();
+            let range = format!("bytes {from}-{}/{size}", size - 1);
+            Response::builder().status(206).header("content-range", range).body(full(vec![1; size - from])).unwrap()
+        }
+    })
+    .await;
+    let (t, s, _) = signed_in("another", &base);
+    let (r, _, _) = stream::open(&t, &s, "1", 1411).await.unwrap();
+    assert_eq!(r.block(2).await, Err(ErrCode::Offline));
+}
+
 fn playback(manifest: Value, kind: &str) -> Value {
     json!({"assetPresentation": "FULL", "audioQuality": "LOSSLESS", "manifestMimeType": kind, "trackReplayGain": -7.5,
         "trackPeakAmplitude": 0.9, "manifest": STANDARD.encode(manifest.to_string())})

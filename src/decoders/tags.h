@@ -15,11 +15,12 @@ typedef enum { MEDIA_NONE, MEDIA_WAV, MEDIA_FLAC, MEDIA_MP3, MEDIA_MP4, MEDIA_AI
 /* The kind of a file: by its extension (.wav .aif .aiff .aifc .flac .mp3 .m4a
  * .m4b .dsf .dff .opus, any case), without opening it. A file with no
  * extension, or one not in the skip list (images, text, playlists, cue sheets,
- * our own database files...), is sniffed from its first 32 bytes: 'ftyp' at
- * offset 4 (MP4), 'fLaC', 'ID3' or an MPEG audio frame header (MP3),
+ * our own database files...), is sniffed from its contents, in a few reads
+ * near its start: 'ftyp' at offset 4 (not a picture's) or a 'moov' (MP4),
  * RIFF...WAVE, FORM...AIFF or FORM...AIFC, 'DSD ' with 'fmt ' at offset 28
- * (DSF), 'FRM8' with 'DSD ' at offset 12 (DFF), 'OggS'. An Ogg (.ogg and .oga
- * too) is told from its first packet: Vorbis, Opus, or NONE for anything
+ * (DSF), 'FRM8' with 'DSD ' at offset 12 (DFF), 'OggS'; and, past any ID3v2
+ * tags, 'fLaC' or several MPEG audio frames in a row (MP3). An Ogg (.ogg and
+ * .oga too) is told from its first packet: Vorbis, Opus, or NONE for anything
  * else. MEDIA_NONE for a skipped extension, unknown content, or a file that
  * cannot be read. */
 media_kind_t media_kind_of(const char *path);

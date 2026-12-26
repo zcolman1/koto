@@ -606,11 +606,12 @@ static void play_chunk(engine_t *e) {
 		track_ended(e, false);
 		return;
 	}
-	if (!speed && e->factor > 1 && !e->rs_live && lead == 0 && e->pos > 0) {
+	if (!speed && !e->live && e->factor > 1 && !e->rs_live && lead == 0 && e->pos > 0) {
 		/* The factor was only found by this open (the output was closed with
 		 * another format, or never opened, as after a restore), so no lead-in
 		 * was read: read again from before pos (the next pass seeks back), so
-		 * the resampler restarts as if never interrupted. */
+		 * the resampler restarts as if never interrupted. Not a live track,
+		 * which cannot go back for one: it starts from silence. */
 		return;
 	}
 	int32_t *p = e->buf;
@@ -1410,6 +1411,11 @@ static bool post_req(engine_t *e, play_req_t *r) {
 
 bool engine_event_stale(engine_t *e, const engine_event_t *ev) {
 	return ev->gen != atomic_load(&e->posted);
+}
+
+bool engine_event_dead(engine_t *e, const engine_event_t *ev) {
+	bool of_queue = ev->type == EV_TRACK || ev->type == EV_POSITION || ev->type == EV_ERROR || ev->type == EV_QUEUE_END;
+	return of_queue && engine_event_stale(e, ev);
 }
 
 bool engine_open_moot(engine_t *e) {

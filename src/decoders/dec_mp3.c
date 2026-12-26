@@ -26,6 +26,7 @@ typedef struct {
 	 * bitrate and rate bits h2. */
 	cbr_t cbr;
 	uint64_t cbr_start, cbr_num, cbr_den;
+	uint64_t cbr_end; /* just past the audio: the file's size less any tags at its end */
 	uint32_t cbr_spf;
 	uint8_t cbr_h1, cbr_h2;
 	drmp3_seek_point cbr_point; /* bound only while landing on it */
@@ -50,6 +51,8 @@ static drmp3_bool32 mp3_tell_cb(void *ud, drmp3_int64 *cursor) {
 	*cursor = p;
 	return DRMP3_TRUE;
 }
+
+static uint64_t mp3_measure(mp3_t *m);
 
 static void *mp3_open(FILE *f, audio_format_t *fmt, bool live, char *err, size_t errlen) {
 	mp3_t *m = calloc(1, sizeof *m);
@@ -83,11 +86,15 @@ static void *mp3_open(FILE *f, audio_format_t *fmt, bool live, char *err, size_t
 	fmt->rate = mp3->sampleRate;
 	fmt->channels = (uint8_t)mp3->channels;
 	fmt->bits = 16;
-	/* Known only when the LAME/Xing header gives a length: counting frames
-	 * otherwise means scanning the whole file, too slow for opening a track.
-	 * (The seek table scan below also counts them, but it runs on the first
-	 * seek, after the format has been reported.) */
-	fmt->total_frames = mp3->totalPCMFrameCount != DRMP3_UINT64_MAX ? drmp3_get_pcm_frame_count(mp3) : 0;
+	/* Known when the LAME/Xing header gives a length, and else when a few
+	 * short reads can tell (mp3_measure): counting frames otherwise means
+	 * scanning the whole file, too slow for opening a track. (The seek table
+	 * scan below also counts them, but it runs on the first seek, after the
+	 * format has been reported.) */
+	if (mp3->totalPCMFrameCount != DRMP3_UINT64_MAX)
+		fmt->total_frames = drmp3_get_pcm_frame_count(mp3);
+	else
+		fmt->total_frames = live ? 0 : mp3_measure(m);
 	return m;
 }
 
@@ -301,11 +308,13 @@ static bool mp3_wants_table(const mp3_t *m, uint64_t frame) {
  * dr_mp3 marks a file with a LAME Info header CBR and one with a Xing header
  * VBR, but many podcast hosts write neither. So a file without a Xing header
  * is taken as CBR when frames with the first frame's bitrate sit on that grid
- * at a quarter, half and three quarters of the way in. A landing that then
+ * at CBR_PROBES places. A landing that then
  * finds no frame where the grid puts one (bitrate changes later on) gives up
  * on CBR and builds the table after all. */
 
-#define CBR_SLACK 4 /* bytes either side of the grid a frame may start */
+#define CBR_SLACK 1 /* bytes either side of the grid a frame may start: a loud passage in a VBR file can shift all that
+					   * follows by almost a whole number of frames */
+#define CBR_PROBES 15 /* places looked at, evenly spread */
 #define CBR_CHAIN 4 /* frames in a row that make the first frame */
 #define CBR_SCAN_BYTES 16384 /* searched for the first frame */
 #define CBR_MAX_FRAME 1730 /* bytes in the largest MPEG audio frame (layer II, 384k at 32 kHz) */
@@ -358,6 +367,20 @@ static int mp3_cbr_find(mp3_t *m, uint64_t j, uint64_t *off) {
 		return 0;
 	*off = from + best;
 	return 1;
+}
+
+/* Where an APE tag at the end of the file (size bytes), or right before an ID3v1 tag there, starts; without one, size. */
+static uint64_t mp3_ape_start(mp3_t *m, uint64_t size) {
+	uint8_t b[32];
+	uint64_t end = size;
+	if (end >= 128 && mp3_read_at(m, end - 128, b, 3) == 3 && memcmp(b, "TAG", 3) == 0)
+		end -= 128;
+	if (end < 32 || mp3_read_at(m, end - 32, b, 32) != 32 || memcmp(b, "APETAGEX", 8) != 0)
+		return size;
+	/* the items and the footer; a header, when there is one, is not counted */
+	uint64_t tag = (uint64_t)b[12] | (uint64_t)b[13] << 8 | (uint64_t)b[14] << 16 | (uint64_t)b[15] << 24;
+	tag += b[23] & 0x80 ? 32 : 0;
+	return tag >= 32 && tag < end ? end - tag : size;
 }
 
 /* Whether the file is CBR (see above), setting the grid: 1 yes, 0 no, -1 the
@@ -413,18 +436,68 @@ static int mp3_cbr_detect(mp3_t *m) {
 		end = st.st_size;
 	else if (fseeko(m->file, 0, SEEK_END) == 0)
 		end = ftello(m->file);
-	if (end < 0 || (uint64_t)end <= m->cbr_start)
+	if (end < 0)
 		return 0;
-	uint64_t frames = ((uint64_t)end - m->cbr_start) * m->cbr_den / m->cbr_num;
+	/* dr_mp3 found any ID3v1 tag at the end, and stops before it; of an APE tag it knows only the footer's place, as it
+	 * reads the size from the wrong bytes. */
+	uint64_t audio = mp3_ape_start(m, (uint64_t)end);
+	if (audio < mp3->streamLength && mp3->streamCursor <= audio)
+		mp3->streamLength = audio; /* and it stops there, or the tag costs it the last frame */
+	m->cbr_end = audio < mp3->streamLength ? audio : mp3->streamLength;
+	if (m->cbr_end <= m->cbr_start)
+		return 0;
+	uint64_t frames = (m->cbr_end - m->cbr_start) * m->cbr_den / m->cbr_num;
 	if (frames < 16)
 		return 0;
-	for (int q = 1; q <= 3; q++) {
+	for (int q = 1; q <= CBR_PROBES; q++) {
 		uint64_t off;
-		int r = mp3_cbr_find(m, frames * (uint64_t)q / 4, &off);
+		int r = mp3_cbr_find(m, frames * (uint64_t)q / (CBR_PROBES + 1), &off);
 		if (r <= 0)
 			return r;
 	}
 	return 1;
+}
+
+/* The MP3 frames of a CBR file: a frame on the grid close to the end shows
+ * that everything before it kept the bitrate, so its number is known, and the
+ * few left are counted by their headers. 0 when there is none there (the
+ * bitrate changed, or the end is not audio). */
+static uint64_t mp3_cbr_count(mp3_t *m) {
+	uint64_t j = (m->cbr_end - m->cbr_start) * m->cbr_den / m->cbr_num - 3, off; /* mp3_cbr_detect: 16 or more */
+	if (mp3_cbr_find(m, j, &off) <= 0)
+		return 0;
+	uint8_t h[4];
+	mpeg_frame_t fr;
+	while (off + 4 <= m->cbr_end && mp3_read_at(m, off, h, 4) == 4 && mpeg_frame_parse(h, &fr) && h[1] == m->cbr_h1 &&
+	       (h[2] & 0x0c) == (m->cbr_h2 & 0x0c) && off + (uint64_t)fr.bytes <= m->cbr_end) {
+		off += (uint64_t)fr.bytes;
+		j++;
+	}
+	return j;
+}
+
+/* The length in PCM frames of a file without a Xing or Info header's count, 0
+ * when only a scan of the whole file could tell (VBR): exact for CBR, else
+ * from a VBRI header (Fraunhofer's encoder), which dr_mp3 does not read. About
+ * 25 KB of reads in all, that leave stdio's position alone; so only for a file
+ * (a stream's reads may wait for the network, and its length may be known
+ * otherwise). */
+static uint64_t mp3_measure(mp3_t *m) {
+	struct stat st;
+	int fd = fileno(m->file);
+	if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+		return 0;
+	uint64_t frames = 0;
+	if (!m->mp3.isVBR) {
+		m->cbr = mp3_cbr_detect(m) > 0 ? CBR_YES : CBR_NO; /* a seek uses it too */
+		if (m->cbr == CBR_YES)
+			frames = mp3_cbr_count(m);
+	}
+	uint8_t b[36 + 18];
+	if (!frames && m->cbr_spf && mp3_read_at(m, m->cbr_start, b, sizeof b) == sizeof b && memcmp(b + 36, "VBRI", 4) == 0)
+		frames = (uint64_t)b[50] << 24 | (uint64_t)b[51] << 16 | (uint64_t)b[52] << 8 | b[53];
+	uint64_t pcm = frames * m->cbr_spf, delay = m->mp3.delayInPCMFrames;
+	return pcm > delay ? pcm - delay : 0;
 }
 
 /* Lands on `target` (raw stream frames) through a seek point made for it:

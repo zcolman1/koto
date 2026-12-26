@@ -34,11 +34,27 @@ static const char *extension(const char *path) {
 	return dot && dot != name ? dot + 1 : NULL;
 }
 
+static uint32_t be32(const uint8_t *p) {
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* A 28-bit ID3 "syncsafe" integer: 7 bits in each of 4 bytes. */
+static uint32_t syncsafe(const uint8_t *p) {
+	return (uint32_t)(p[0] & 0x7f) << 21 | (uint32_t)(p[1] & 0x7f) << 14 | (uint32_t)(p[2] & 0x7f) << 7 | (p[3] & 0x7f);
+}
+
+/* n bytes at file offset off; the number read. */
+static size_t read_at(FILE *f, uint64_t off, void *buf, size_t n) {
+	if (fseeko(f, (off_t)off, SEEK_SET) != 0)
+		return 0;
+	return fread(buf, 1, n, f);
+}
+
 /* The codec of an Ogg file, from its first packet: the page header (27 bytes
  * and the segment table) and then "\x01vorbis" or "OpusHead". */
 static media_kind_t ogg_kind(FILE *f) {
 	uint8_t b[27 + 255 + 8];
-	size_t n = fread(b, 1, sizeof b, f);
+	size_t n = read_at(f, 0, b, sizeof b);
 	if (n < 27 || memcmp(b, "OggS", 4) != 0 || b[4] != 0)
 		return MEDIA_NONE;
 	size_t at = 27 + (size_t)b[26];
@@ -49,26 +65,114 @@ static media_kind_t ogg_kind(FILE *f) {
 	return MEDIA_NONE;
 }
 
-static media_kind_t sniff(const char *path) {
-	uint8_t h[32] = {0};
-	FILE *f = fopen(path, "rb");
-	if (!f)
-		return MEDIA_NONE;
-	size_t n = fread(h, 1, sizeof h, f);
-	mpeg_frame_t fr;
-	if (n >= 4 && memcmp(h, "OggS", 4) == 0) {
-		rewind(f);
-		media_kind_t k = ogg_kind(f);
-		fclose(f);
-		return k;
+/* The most ID3v2 tags skipped at the start of a file (rarely more than one). */
+#define ID3_LEADING_MAX 4
+
+/* Where the ID3v2 tags at the start of f end: 0 with none, past the end of
+ * the file when one claims to. */
+static uint64_t id3v2_skip(FILE *f) {
+	uint64_t pos = 0;
+	uint8_t h[10];
+	for (int k = 0; k < ID3_LEADING_MAX && read_at(f, pos, h, 10) == 10 && memcmp(h, "ID3", 3) == 0; k++)
+		pos += 10 + (uint64_t)syncsafe(h + 6) + (h[5] & 0x10 ? 10 : 0);
+	return pos;
+}
+
+/* A sniffed file's stdio buffer: glibc's is a whole cluster of the card, which
+ * is filled at every seek out of it. */
+#define SNIFF_IOBUF 4096
+/* MPEG audio: how many frames in a row prove it, how far past the tags the
+ * first may start, and how many places are tried for it. */
+#define SNIFF_FRAMES 3
+#define SNIFF_MPEG_MAX (32 * 1024)
+#define SNIFF_TRIES 32
+
+/* SNIFF_FRAMES frames of one stream follow each other from at, or at least two
+ * that end where the file (or its ID3v1 tag) does. One header alone proves
+ * nothing: UTF-16 text starts with the bytes of one. */
+static bool mpeg_run(FILE *f, uint64_t at, uint64_t size) {
+	mpeg_frame_t first = {0}, fr;
+	for (int k = 0; k < SNIFF_FRAMES; k++) {
+		uint8_t h[4];
+		if (at == size)
+			return k >= 2;
+		if (read_at(f, at, h, 4) != 4)
+			return false;
+		if (memcmp(h, "TAG", 3) == 0 && size - at == 128)
+			return k >= 2;
+		if (!mpeg_frame_parse(h, &fr))
+			return false;
+		if (k == 0)
+			first = fr;
+		else if (fr.layer != first.layer || fr.mpeg1 != first.mpeg1 || fr.rate != first.rate)
+			return false;
+		at += (uint64_t)fr.bytes;
 	}
-	fclose(f);
-	if (n >= 8 && memcmp(h + 4, "ftyp", 4) == 0)
-		return MEDIA_MP4;
-	if (n >= 4 && memcmp(h, "fLaC", 4) == 0)
-		return MEDIA_FLAC;
-	if ((n >= 3 && memcmp(h, "ID3", 3) == 0) || (n >= 4 && mpeg_frame_parse(h, &fr)))
-		return MEDIA_MP3;
+	return true;
+}
+
+/* MPEG audio starts at pos or, past some padding, soon after. The padding is
+ * zeros, or anything when an ID3v2 tag came before it (tagged): without one, an
+ * MP3 further in is part of something else (a zip that holds it, a video). */
+static bool mpeg_sniff(FILE *f, uint64_t pos, uint64_t size, bool tagged) {
+	uint8_t b[SNIFF_IOBUF];
+	int tries = 0;
+	for (uint64_t o = pos; o + 4 <= size && o - pos < SNIFF_MPEG_MAX;) {
+		size_t n = read_at(f, o, b, sizeof b);
+		if (n < 4)
+			return false;
+		for (size_t i = 0; i + 4 <= n; i++) {
+			mpeg_frame_t fr;
+			if (b[i] == 0xff && mpeg_frame_parse(b + i, &fr)) {
+				if (mpeg_run(f, o + i, size))
+					return true;
+				if (++tries == SNIFF_TRIES)
+					return false;
+			}
+			if (b[i] && !tagged)
+				return false;
+		}
+		o += n - 3; /* a header may straddle the windows */
+	}
+	return false;
+}
+
+/* An MP4: it starts with 'ftyp', of a brand that is not a still picture's, or
+ * (older QuickTime writers) with the 'moov', which boxes of sound or padding
+ * may come before. */
+static bool mp4_sniff(FILE *f, uint64_t size) {
+	static const char *const pictures[] = {"heic", "heix", "heim", "heis", "mif1", "msf1", "avif", "avis", "crx "};
+	uint64_t pos = 0;
+	for (int k = 0; k < 4; k++) {
+		uint8_t h[16] = {0};
+		if (read_at(f, pos, h, sizeof h) < 12)
+			return false;
+		uint64_t n = be32(h);
+		if (memcmp(h + 4, "ftyp", 4) == 0) {
+			for (size_t p = 0; p < sizeof pictures / sizeof *pictures; p++)
+				if (memcmp(h + 8, pictures[p], 4) == 0)
+					return false;
+			return n >= 16;
+		}
+		if (n == 1)
+			n = (uint64_t)be32(h + 8) << 32 | be32(h + 12);
+		if (n < 8 || n > size - pos)
+			return false;
+		if (memcmp(h + 4, "moov", 4) == 0)
+			return true;
+		if (memcmp(h + 4, "mdat", 4) != 0 && memcmp(h + 4, "wide", 4) != 0 && memcmp(h + 4, "free", 4) != 0 &&
+			memcmp(h + 4, "skip", 4) != 0)
+			return false;
+		pos += n;
+	}
+	return false;
+}
+
+static media_kind_t sniff_file(FILE *f, uint64_t size) {
+	uint8_t h[32] = {0};
+	size_t n = read_at(f, 0, h, sizeof h);
+	if (n >= 4 && memcmp(h, "OggS", 4) == 0)
+		return ogg_kind(f);
 	if (n >= 12 && memcmp(h, "RIFF", 4) == 0 && memcmp(h + 8, "WAVE", 4) == 0)
 		return MEDIA_WAV;
 	if (n >= 12 && memcmp(h, "FORM", 4) == 0 && (memcmp(h + 8, "AIFF", 4) == 0 || memcmp(h + 8, "AIFC", 4) == 0))
@@ -77,7 +181,25 @@ static media_kind_t sniff(const char *path) {
 		return MEDIA_DSF;
 	if (n >= 16 && memcmp(h, "FRM8", 4) == 0 && memcmp(h + 12, "DSD ", 4) == 0)
 		return MEDIA_DFF;
-	return MEDIA_NONE;
+	if (mp4_sniff(f, size))
+		return MEDIA_MP4;
+	/* FLAC and MP3 may both have an ID3v2 tag first: what follows it tells. */
+	uint64_t pos = id3v2_skip(f);
+	if (read_at(f, pos, h, 4) == 4 && memcmp(h, "fLaC", 4) == 0)
+		return MEDIA_FLAC;
+	return mpeg_sniff(f, pos, size, pos > 0) ? MEDIA_MP3 : MEDIA_NONE;
+}
+
+static media_kind_t sniff(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return MEDIA_NONE;
+	char iobuf[SNIFF_IOBUF];
+	setvbuf(f, iobuf, _IOFBF, sizeof iobuf);
+	struct stat st;
+	media_kind_t k = fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) ? sniff_file(f, (uint64_t)st.st_size) : MEDIA_NONE;
+	fclose(f);
+	return k;
 }
 
 media_kind_t media_kind_of(const char *path) {
@@ -132,22 +254,6 @@ void tags_title_from_name(const char *path, char *out, size_t cap) {
 /* Text values are read up to this many bytes: none of the fields holds a
  * quarter of it, so the cut never shows. */
 #define TEXT_MAX 1024
-
-static uint32_t be32(const uint8_t *p) {
-	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-}
-
-/* A 28-bit ID3 "syncsafe" integer: 7 bits in each of 4 bytes. */
-static uint32_t syncsafe(const uint8_t *p) {
-	return (uint32_t)(p[0] & 0x7f) << 21 | (uint32_t)(p[1] & 0x7f) << 14 | (uint32_t)(p[2] & 0x7f) << 7 | (p[3] & 0x7f);
-}
-
-/* n bytes at file offset off; the number read. */
-static size_t read_at(FILE *f, uint64_t off, void *buf, size_t n) {
-	if (fseeko(f, (off_t)off, SEEK_SET) != 0)
-		return 0;
-	return fread(buf, 1, n, f);
-}
 
 /* The number that starts s ("3", "3/12"), or 0. */
 static int leading_int(const char *s) {
@@ -379,6 +485,7 @@ typedef struct {
 	FILE *f;
 	media_tags_t *t;
 	bool front; /* the cover is a type 3 (front cover) picture */
+	off_t base; /* where the stream starts, as in dec_flac.c */
 } flac_ctx_t;
 
 static size_t flac_read_cb(void *ud, void *buf, size_t n) {
@@ -386,15 +493,17 @@ static size_t flac_read_cb(void *ud, void *buf, size_t n) {
 }
 
 static drflac_bool32 flac_seek_cb(void *ud, int offset, drflac_seek_origin origin) {
+	const flac_ctx_t *c = ud;
 	int whence = origin == DRFLAC_SEEK_SET ? SEEK_SET : origin == DRFLAC_SEEK_CUR ? SEEK_CUR : SEEK_END;
-	return fseeko(((flac_ctx_t *)ud)->f, offset, whence) == 0;
+	return fseeko(c->f, origin == DRFLAC_SEEK_SET ? c->base + offset : offset, whence) == 0;
 }
 
 static drflac_bool32 flac_tell_cb(void *ud, drflac_int64 *cursor) {
-	off_t p = ftello(((flac_ctx_t *)ud)->f);
-	if (p < 0)
+	const flac_ctx_t *c = ud;
+	off_t p = ftello(c->f);
+	if (p < c->base)
 		return DRFLAC_FALSE;
-	*cursor = p;
+	*cursor = p - c->base;
 	return DRFLAC_TRUE;
 }
 
@@ -565,18 +674,14 @@ static void flac_picture(FILE *f, uint64_t pos, uint64_t end, media_tags_t *t, b
 	*front = is_front;
 }
 
-/* Where a native FLAC stream ("fLaC") starts: at 0, or after an ID3v2 tag;
- * UINT64_MAX when it does not (FLAC in Ogg, or not FLAC). f is left at 0. */
-static uint64_t flac_start(FILE *f, uint64_t size) {
-	uint8_t h[10];
-	uint64_t pos = 0;
-	if (read_at(f, 0, h, 10) == 10 && memcmp(h, "ID3", 3) == 0)
-		pos = 10 + (uint64_t)syncsafe(h + 6) + (h[5] & 0x10 ? 10 : 0);
-	bool native = pos <= size && size - pos >= 4 && read_at(f, pos, h, 4) == 4 && memcmp(h, "fLaC", 4) == 0;
+uint64_t tags_flac_start(FILE *f) {
+	uint8_t h[4];
+	uint64_t pos = id3v2_skip(f);
+	bool native = read_at(f, pos, h, 4) == 4 && memcmp(h, "fLaC", 4) == 0;
 	return fseeko(f, 0, SEEK_SET) == 0 && native ? pos : UINT64_MAX;
 }
 
-/* The metadata blocks of the native stream at pos (flac_start): Vorbis
+/* The metadata blocks of the native stream at pos (tags_flac_start): Vorbis
  * comments of up to FLAC_COMMENT_MAX bytes each (lyrics of LRC_MAX_BYTES and
  * their key), and unless gain_only (comments that can be a gain only, and no
  * pictures) the cover. False when a block runs past the end, or its comments
@@ -612,10 +717,12 @@ static bool flac_walk(FILE *f, uint64_t pos, uint64_t size, media_tags_t *t, boo
  * block whole, up to 16 MB); dr_flac's own walk (flac_meta) is for the rest
  * (FLAC in Ogg), within dec_flac_alloc's limit. */
 static bool flac_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, size_t errlen) {
-	flac_ctx_t ctx = {f, t, false};
-	uint64_t start = flac_start(f, size);
-	drflac *fl = drflac_open_with_metadata(flac_read_cb, flac_seek_cb, flac_tell_cb, start == UINT64_MAX ? flac_meta : NULL,
-										   &ctx, dec_flac_alloc());
+	uint64_t start = tags_flac_start(f);
+	flac_ctx_t ctx = {f, t, false, start == UINT64_MAX ? 0 : (off_t)start};
+	drflac *fl = NULL;
+	if (!ctx.base || fseeko(f, ctx.base, SEEK_SET) == 0)
+		fl = drflac_open_with_metadata(flac_read_cb, flac_seek_cb, flac_tell_cb, start == UINT64_MAX ? flac_meta : NULL,
+									   &ctx, dec_flac_alloc());
 	if (!fl || (start != UINT64_MAX && !flac_walk(f, start, size, t, false))) {
 		if (fl)
 			drflac_close(fl);
@@ -1184,10 +1291,60 @@ static bool mpeg_find(FILE *f, uint64_t start, uint64_t end, uint64_t *at, mpeg_
 	return false;
 }
 
+/* Places looked at in a file without a frame count, and the bytes read at each (two of the largest frames fit). */
+#define MPEG_SAMPLES 16
+#define MPEG_FIRST 4 /* looked at first: with one bitrate at all of these, the rest are not */
+#define MPEG_SAMPLE_BYTES 4096
+
+/* The length of the audio in [start, end), of frames like fr, by the bitrate
+ * found at MPEG_SAMPLES places spread evenly over it, each standing for its
+ * share of the bytes: right for a constant bitrate, an estimate for a varying
+ * one, whose first frame alone (often silence) may be far off. */
+static uint64_t mpeg_sampled_ms(FILE *f, uint64_t start, uint64_t end, const mpeg_frame_t *fr) {
+	uint8_t buf[MPEG_SAMPLE_BYTES];
+	double per_kbps = 0; /* the sum of 1 / kbps */
+	int places = 0;
+	uint32_t kbps0 = 0, n0 = 0;
+	bool varies = false;
+	for (int i = 0; i < MPEG_SAMPLES + MPEG_FIRST; i++) {
+		int step = MPEG_SAMPLES / MPEG_FIRST, k = i < MPEG_FIRST ? i * step : i - MPEG_FIRST;
+		if (i >= MPEG_FIRST && places == MPEG_FIRST && !varies)
+			break;
+		if (i >= MPEG_FIRST && k % step == 0)
+			continue; /* seen */
+		uint64_t o = start + (end - start) * (uint64_t)k / MPEG_SAMPLES;
+		size_t got = read_at(f, o, buf, end - o < sizeof buf ? (size_t)(end - o) : sizeof buf);
+		uint32_t kbps = 0, n = 0;
+		for (size_t i = 0; i + 4 <= got && n < 2; i++) {
+			/* the frames in a row from here: one alone may be chance */
+			mpeg_frame_t nf;
+			kbps = n = 0;
+			for (size_t p = i; p + 4 <= got && mpeg_frame_parse(buf + p, &nf) && nf.layer == fr->layer &&
+							   nf.mpeg1 == fr->mpeg1 && nf.rate == fr->rate;
+				 p += (size_t)nf.bytes) {
+				kbps += nf.kbps;
+				n++;
+			}
+		}
+		if (n >= 2) {
+			if (!n0) {
+				kbps0 = kbps;
+				n0 = n;
+			}
+			varies = varies || (uint64_t)kbps * n0 != (uint64_t)kbps0 * n;
+			per_kbps += (double)n / kbps;
+			places++;
+		}
+	}
+	if (!places)
+		return (end - start) * 8 / fr->kbps;
+	return (uint64_t)((double)(end - start) * 8 * per_kbps / places + 0.5);
+}
+
 /* The length of the audio from its first frame (at, fr) to end: from a
  * Xing/Info header's frame count less the LAME header's encoder delay and
  * padding (as dr_mp3 trims them), from a VBRI header's frame count, or from
- * the first frame's bitrate over the bytes. */
+ * the bitrate at places in the file over the bytes. */
 static uint64_t mpeg_duration_ms(FILE *f, uint64_t at, uint64_t end, const mpeg_frame_t *fr) {
 	uint8_t b[512];
 	size_t n = read_at(f, at, b, (size_t)fr->bytes < sizeof b ? (size_t)fr->bytes : sizeof b);
@@ -1217,15 +1374,15 @@ static uint64_t mpeg_duration_ms(FILE *f, uint64_t at, uint64_t end, const mpeg_
 		pcm = pcm > trim ? pcm - trim : 0;
 		return pcm * 1000 / fr->rate;
 	}
-	uint64_t bytes = end - at - (header ? (uint64_t)fr->bytes : 0);
-	return bytes * 8 / fr->kbps;
+	uint64_t start = at + (header ? (uint64_t)fr->bytes : 0);
+	return start < end ? mpeg_sampled_ms(f, start, end, fr) : 0;
 }
 
 /* Read the ID3v2 tags at the start of the file (rarely more than one) into t.
  * Returns where they end, which is past size if the last one claims to. */
 static uint64_t id3v2_read_leading(FILE *f, uint64_t size, media_tags_t *t) {
 	uint64_t start = 0;
-	for (int k = 0; k < 4; k++) {
+	for (int k = 0; k < ID3_LEADING_MAX; k++) {
 		uint8_t h[10];
 		uint64_t end;
 		if (read_at(f, start, h, sizeof h) != sizeof h || !id3v2_read(f, start, size, h, t, &end))
@@ -1529,7 +1686,7 @@ bool tags_read_lyrics(const char *path, char **text) {
 }
 
 static bool flac_read_gain(FILE *f, uint64_t size, media_tags_t *t) {
-	uint64_t start = flac_start(f, size);
+	uint64_t start = tags_flac_start(f);
 	return start != UINT64_MAX && flac_walk(f, start, size, t, true);
 }
 
@@ -1631,7 +1788,7 @@ size_t tags_id3_chapters(FILE *f, uint32_t rate, uint64_t *start_frames, char (*
 		return 0;
 	struct id3_chaps c = {0};
 	uint64_t start = 0;
-	for (int k = 0; k < 4; k++) {
+	for (int k = 0; k < ID3_LEADING_MAX; k++) {
 		uint8_t h[10];
 		uint64_t end;
 		if (read_at(f, start, h, sizeof h) != sizeof h ||

@@ -24,6 +24,10 @@ typedef struct {
 } error_mgr_t;
 
 #define WINDOW (32 << 10) /* a file is read this much at a time */
+/* The most scans of a progressive image: encoders write about 10. Each is a
+ * pass over the whole image however few its bytes, so a damaged or hostile
+ * file of thousands would decode for hours. */
+#define SCANS_MAX 100
 
 /* libjpeg's source manager over a thumb_src_t. */
 typedef struct {
@@ -114,7 +118,7 @@ static void source_skip(j_decompress_ptr cinfo, long n) {
 
 /* libjpeg calls it before every row of blocks it reads of a progressive
  * image, and before every scanline it gives: where a decode stops for a
- * cancel and waits for the UI. */
+ * cancel or too many scans, and waits for the UI. */
 static void progress(j_common_ptr cinfo) {
 	if (((j_decompress_ptr)cinfo)->output_scanline % 8 != 0) /* (0 while a progressive one is read) */
 		return;
@@ -123,6 +127,8 @@ static void progress(j_common_ptr cinfo) {
 		d->cancelled = true;
 		longjmp(d->err.jump, 1);
 	}
+	if (d->cinfo.input_scan_number > SCANS_MAX)
+		ERREXIT(cinfo, JERR_BAD_PROGRESSION);
 	uigate_wait(THUMB_GATE_MS);
 }
 

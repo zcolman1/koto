@@ -404,6 +404,13 @@ bool minibar_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 	}
 }
 
+void minibar_cancel_touch(void) {
+	if (mb.skipping) skipfx_release(&mb.fx, false, mb.skip.direction);
+	mb.skipping = mb.down = false;
+	swipe_reset(&mb.skip, KIT_MINI_Y, KIT_MINI_Y + KIT_MINI_H, KIT_MINI_W);
+	mb.skip.allow_forward = true;
+}
+
 void minibar_set_page_behind(const uint16_t *frame) {
 	uint16_t sq[2][CORNER * CORNER];
 	if (frame)

@@ -9,6 +9,7 @@
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
 #include "src/ui/rowact.h"
+#include "src/ui/sheet.h"
 #include "src/ui/touch.h"
 #include "src/ui/ui.h"
 #include "src/ui/vlist.h"
@@ -210,7 +211,8 @@ void trackswipe_press(void) {
 bool trackswipe_touch(bool pressed, int32_t x, int32_t y, uint32_t now) {
 	if (t.state == ARMED) {
 		lv_indev_t *pointer = lv_indev_active();
-		if (!pressed || (pointer && lv_indev_get_scroll_obj(pointer))) { /* a tap, or the list scrolls */
+		/* a tap, the list scrolls, or the hold's sheet is up: the page's swipe closes that */
+		if (!pressed || (pointer && lv_indev_get_scroll_obj(pointer)) || sheet_is_open()) {
 			t.state = IDLE;
 			return false;
 		}
