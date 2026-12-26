@@ -87,6 +87,55 @@ static bool next_event(loop_t *l, bt_event_t *ev, int ms) {
 	}
 }
 
+/* The AVRCP player's title and album, from its Metadata as bluez reads them. */
+static void player_texts(char title[256], char album[256]) {
+	DBusMessage *m = dbus_message_new_signal("/org/r1player/test", "org.r1player.Test", "Player");
+	DBusMessageIter it, dict;
+	dbus_message_iter_init_append(m, &it);
+	bts_player_append(&it);
+	title[0] = album[0] = '\0';
+	CHECK(dbus_message_iter_init(m, &it));
+	dbus_message_iter_recurse(&it, &dict);
+	for (; dbus_message_iter_get_arg_type(&dict) == DBUS_TYPE_DICT_ENTRY; dbus_message_iter_next(&dict)) {
+		DBusMessageIter e, v, meta;
+		const char *key, *text;
+		dbus_message_iter_recurse(&dict, &e);
+		dbus_message_iter_get_basic(&e, &key);
+		if (strcmp(key, "Metadata") != 0) continue;
+		dbus_message_iter_next(&e);
+		dbus_message_iter_recurse(&e, &v);
+		for (dbus_message_iter_recurse(&v, &meta); dbus_message_iter_get_arg_type(&meta) == DBUS_TYPE_DICT_ENTRY;
+			 dbus_message_iter_next(&meta)) {
+			dbus_message_iter_recurse(&meta, &e);
+			dbus_message_iter_get_basic(&e, &key);
+			dbus_message_iter_next(&e);
+			dbus_message_iter_recurse(&e, &v);
+			char *to = strcmp(key, "xesam:title") == 0 ? title : strcmp(key, "xesam:album") == 0 ? album : NULL;
+			if (!to) continue;
+			dbus_message_iter_get_basic(&v, &text);
+			snprintf(to, 256, "%s", text);
+		}
+	}
+	dbus_message_unref(m);
+}
+
+/* libdbus aborts the process on a text that is not UTF-8: a long title cut inside a character, a file's name. */
+static void test_btstack_player_text(void) {
+	char longest[151] = "", cut[128], title[256], album[256];
+	for (int i = 0; i < 50; i++) strcat(longest, "\xe3\x81\x82"); /* 3 bytes each: 127 is inside the 43rd */
+	bts_real.player_update(longest, "a", "bad\xff.mp3", 1000, true);
+	player_texts(title, album);
+	CHECK(strlen(title) == 126 && strncmp(title, longest, 126) == 0);
+	CHECK(strcmp(album, "bad\xef\xbf\xbd.mp3") == 0);
+	/* As bt.c gives it: cut to the same size already. */
+	snprintf(cut, sizeof cut, "x%.126s", longest);
+	cut[126] = '\0';
+	bts_real.player_update(cut, "a", "b", 1000, true);
+	player_texts(title, album);
+	CHECK(strlen(title) == 124 && strncmp(title, cut, 124) == 0);
+	bts_real.player_update("", "", "", 0, false);
+}
+
 static void test_btstack_volume_map(void) {
 	CHECK(btstack_volume_raw(0) == 0 && btstack_volume_raw(100) == 127 && btstack_volume_raw(50) == 64);
 	CHECK(btstack_volume_raw(-5) == 0 && btstack_volume_raw(200) == 127);
@@ -422,6 +471,7 @@ void run_btstack_tests(void) {
 	RUN(test_bts_source_argv);
 	RUN(test_bts_track_duration_update_keeps_title);
 	RUN(test_bts_track_updates_present_fields);
+	RUN(test_btstack_player_text);
 	RUN(test_btstack_volume_map);
 	RUN(test_btstack_seen);
 	RUN(test_bts_cmdline_receiver);
