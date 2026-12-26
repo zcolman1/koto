@@ -100,12 +100,22 @@ wall=$((SECONDS - t0))
 
 echo
 printf '%-28s %-6s %7s\n' NAME RESULT SECONDS
-cat "$out"/*.res | sort -k3,3nr | while read -r name rc secs; do
+{ cat "$out"/*.res 2>/dev/null || true; } | sort -k3,3nr | while read -r name rc secs; do
 	if [ "$rc" = 0 ]; then res=PASS; else res=FAIL; fi
 	printf '%-28s %-6s %7s\n' "$name" "$res" "$secs"
 done
 fail=0
+# A job with no result (its shell was killed, the disk is full) has not passed.
+for item in "${names[@]}"; do
+	name=$(basename "$item")
+	if [ ! -s "$out/$name.res" ]; then
+		fail=$((fail + 1))
+		echo
+		echo "=== $name FAILED: it left no result ==="
+	fi
+done
 for r in "$out"/*.res; do
+	[ -s "$r" ] || continue
 	read -r name rc secs <"$r"
 	if [ "$rc" != 0 ]; then
 		fail=$((fail + 1))
