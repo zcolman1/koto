@@ -73,29 +73,36 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 						  const char *const *new_ids, size_t n_ids);
 
 /* What one scan found moved, all at once (library.h's lib_batch_t): the files, each olds[i] now at news[i] (exact paths,
- * not folders); the album identities; the books' keys. */
+ * not folders), and the album identities. A new one "" is no more, another having taken its place. */
 typedef struct {
 	int64_t batch; /* its number, not 0 */
-	const char *const *olds, *const *news, *const *old_ids, *const *new_ids, *const *old_keys, *const *new_keys;
-	size_t n, n_ids, n_keys;
+	const char *const *olds, *const *news, *const *old_ids, *const *new_ids;
+	size_t n, n_ids;
 } ud_moves_t;
+/* The key of the book the file is in now (library_book_of); false when it is in none. */
+typedef bool (*ud_book_of_fn)(void *ctx, const char *file, char *key, size_t cap);
 /* Favourites, plays, books, bookmarks and play_log follow the n batches at m, in order, and the album identities as in
  * userdata_paths_moved. Unlike there, what the new path already has is kept: its plays are added to, its own favourite
- * stands, and of two book places the one listened to last does. The last batch's number is remembered: those up to it
- * are passed over the next time, *before (may be NULL) being how many. One transaction, on the card when this returns;
- * false on error (logged), user.db as it was. */
-bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, size_t *before);
+ * stands, and of two book places the one listened to last does. What is no more loses its rows. A book's place goes with
+ * its file, to the book that is in now. The last batch's number is remembered: those up to it are passed over the next
+ * time, *before (may be NULL) being how many. One transaction, on the card when this returns; false on error (logged),
+ * user.db as it was. */
+bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,
+						  size_t *before);
 
-/* The same for the playlists, whose files filemove_follow_scan writes: the last batch every one of them has followed (0:
- * none, -1: an error), and, until that is set, how far one has: done, the last batch it followed (0: none); plan,
- * the batch its file is about to be written for, with sum of what will be in it, so that after a power cut the file
- * itself tells whether it was; tries, how often it failed. Setting is on the card when it returns. */
+/* The same for the playlists, whose files filemove_follow_scan writes: the last batch they have followed (0: none, -1: an
+ * error), all but *left of them, which could not be written. Each of those has a row: done, the last batch it followed
+ * (0: none; -1: it has no row); tries, how often it failed. And one about to be written has: plan, the batch that is
+ * for, with sum of what will be in the file, which so tells after a power cut whether it was.
+ * userdata_playlists_followed_set sets the batch and, in place of every row, those of the n playlists whose left has
+ * tries. Setting is on the card when it returns. */
 typedef struct {
 	int64_t done, plan, sum;
 	int tries;
 } ud_follow_pl_t;
-int64_t userdata_playlists_followed(userdata_t *ud);
-bool userdata_playlists_followed_set(userdata_t *ud, int64_t batch);
+int64_t userdata_playlists_followed(userdata_t *ud, size_t *left);
+bool userdata_playlists_followed_set(userdata_t *ud, int64_t batch, char *const *paths, const ud_follow_pl_t *left,
+									 size_t n);
 bool userdata_follow_pl(userdata_t *ud, const char *path, ud_follow_pl_t *out);
 bool userdata_follow_pl_set(userdata_t *ud, const char *path, const ud_follow_pl_t *p);
 

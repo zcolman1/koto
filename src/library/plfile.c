@@ -451,22 +451,35 @@ pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn f
 		return PL_IO;
 	plfile_recover(abs_path);
 	size_t len = 0, n = 0, listed, o = 0, cap = 0, kept = 0; /* kept: text before it is in out */
+	size_t info = SIZE_MAX;									  /* where the next entry's #EXTINF line starts */
 	char *text = slurp(abs_path, 0, &len), *dir = dir_of(abs_path), *out = NULL;
 	pl_err_t rc = !text || !dir ? PL_IO : nul_line(text, len, &listed) ? PL_UNREADABLE : PL_OK;
 	size_t pos = rc == PL_OK && len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
 	while (rc == PL_OK && pos < len) {
-		size_t s = pos;
+		size_t s = pos, start = pos;
 		while (pos < len && text[pos] != '\r' && text[pos] != '\n')
 			pos++;
 		size_t e = pos++;
+		if (pos < len && text[e] == '\r' && text[pos] == '\n')
+			pos++;
 		while (s < e && (text[s] == ' ' || text[s] == '\t'))
 			s++;
 		while (e > s && (text[e - 1] == ' ' || text[e - 1] == '\t'))
 			e--;
 		char *old = e > s && text[s] != '#' ? line_path(text + s, e - s, dir, root) : NULL;
 		char *new = old ? fn(ud, old) : NULL;
-		char *line = new ? line_moved(text + s, e - s, old, new, dir, root) : NULL;
-		if (line) {
+		bool gone = new && !*new;
+		char *line = gone ? strdup("") : new ? line_moved(text + s, e - s, old, new, dir, root) : NULL;
+		if (e - s >= 8 && strncmp(text + s, "#EXTINF:", 8) == 0)
+			info = start;
+		size_t from = info; /* the entry's, with what belongs to it */
+		if (e > s && text[s] != '#')
+			info = SIZE_MAX;
+		if (gone) {
+			s = from != SIZE_MAX ? from : start;
+			e = pos < len ? pos : len;
+		}
+		if (line && rc == PL_OK) {
 			size_t ll = strlen(line), need = o + (s - kept) + ll + (len - e) + 1;
 			if (need > cap) {
 				char *grown = realloc(out, need + need / 4);
@@ -483,6 +496,9 @@ pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn f
 				o += s - kept + ll;
 				kept = e;
 				n++;
+				/* slurp takes files up to a read short of its cap: one it could not read again is not written. */
+				if (o + 4096 + 1 > PL_FILE_MAX)
+					rc = PL_FULL;
 			}
 		}
 		free(line);
@@ -492,7 +508,6 @@ pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn f
 	if (rc == PL_OK && n) {
 		memcpy(out + o, text + kept, len - kept); /* (room was kept for it) */
 		o += len - kept;
-		/* slurp takes files up to a read short of its cap: one it could not read again is not written. */
 		rc = o + 4096 + 1 > PL_FILE_MAX ? PL_FULL : before && !before(ud, out, o) ? PL_IO : write_atomic(abs_path, dir, out, o);
 	}
 	if (rc == PL_OK && changed)

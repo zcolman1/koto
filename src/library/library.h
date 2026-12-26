@@ -510,17 +510,19 @@ bool library_scan_start(library_t *l);
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);
 
+/* The last scan got as far as removing what is gone: the library is as the card was then. False from its start until
+ * that, and after one that failed before it or could not read every folder. */
+bool library_scan_whole(library_t *l);
+
 /* What scans found moved, in the order they did: a batch is one scan's, and all of it happened at once (one file's new
- * path may be another's old one). Paths are relative to the root. FILE: the file that was at olds[k][i] is at
- * news[k][i]; over[i]: another file is at the old path now. ALBUM: the identities that changed with them. BOOK: a book's
- * first file, which is its key in user.db, then and now, when any of its files moved (it may be the same path). They
- * are kept in library.db until library_moves_taken, so a power cut loses none. All three are the UI thread's. */
-enum { LIB_MOVED_FILE, LIB_MOVED_ALBUM, LIB_MOVED_BOOK, LIB_MOVED_KINDS };
+ * path may be another's old one). FILE: the file that was at olds[k][i] is at news[k][i], paths relative to the root;
+ * ALBUM: the identities that changed with them. A new one "" is no more: another file or album has taken its place.
+ * They are kept in library.db until library_moves_taken, so a power cut loses none. All three are the UI thread's. */
+enum { LIB_MOVED_FILE, LIB_MOVED_ALBUM, LIB_MOVED_KINDS };
 typedef struct {
 	int64_t batch; /* its number, not 0 */
 	char **olds[LIB_MOVED_KINDS], **news[LIB_MOVED_KINDS];
 	size_t n[LIB_MOVED_KINDS];
-	bool *over;
 } lib_batch_t;
 typedef struct {
 	lib_batch_t *v;
@@ -532,6 +534,10 @@ bool library_moves(library_t *l, lib_moves_t *out);
 void library_moves_free(lib_moves_t *m);
 /* Forgets those moves. False when a scan holds the database (waits up to 100 ms): they come again. */
 bool library_moves_taken(library_t *l, const lib_moves_t *m);
+/* The key of the book the file at rel (relative to the root) is in: its first file. False when it is in none. */
+bool library_book_of(library_t *l, const char *rel, char *key, size_t cap);
+/* The absolute paths of every playlist, for library_free_paths (also when false: an error, logged). */
+bool library_playlist_paths(library_t *l, char ***out, size_t *n);
 
 /* A snapshot for the setup screen, independent of database commits and the
  * event queue. The file count stays put while the cover pass updates the

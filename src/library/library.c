@@ -3643,21 +3643,21 @@ static const char *const writer_sql[W_COUNT] = {
 #define PLAYLIST_COVER_SCAN 64 /* entries looked at for a playlist's covers (the Playlist page's COVER_SCAN) */
 
 /* library_writer_put notes in changes, in the transaction that writes the track, each path the walk finds new (size NULL)
- * or holding another file than it did (what the row said before). Kept until a scan has used it, so a scan cut short
- * loses none. moves is what the scans found moved, for library_moves: a batch is one scan's, its number random (user.db
- * remembers it, and may outlive this file). kind is a LIB_MOVED_*; over: another file has the old path now. */
+ * or holding another file than it did (what the row said before). Kept until a scan has used it, so after scans cut
+ * short it still says what was there when user.db last followed. An untagged file is known by its mtime. moves is what
+ * the scans found moved, for library_moves: a batch is one scan's, its number random (user.db remembers it, and may
+ * outlive this file); kind is a LIB_MOVED_*; new is '' for what is gone, another having taken its place. */
 #define FOLLOW_TABLES                                                                                            \
 	"CREATE TABLE IF NOT EXISTS changes(path TEXT PRIMARY KEY, size INTEGER, duration_ms INTEGER, codec TEXT,"   \
-	" title TEXT, artist TEXT, album TEXT, album_artist TEXT, mtime INTEGER, album_id INTEGER, disc INTEGER,"    \
-	" number INTEGER, is_book INTEGER) WITHOUT ROWID;"                                                           \
-	"CREATE INDEX IF NOT EXISTS changes_album ON changes(album_id) WHERE size IS NOT NULL;"                      \
+	" title TEXT, artist TEXT, album TEXT, album_artist TEXT, mtime INTEGER, album_id INTEGER) WITHOUT ROWID;"   \
 	"CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY AUTOINCREMENT, batch INTEGER NOT NULL,"             \
-	" kind INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL, over INTEGER NOT NULL);"
+	" kind INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL);"
 #define FOLLOW_NOTE                                                                                              \
 	"INSERT OR IGNORE INTO changes SELECT ?1, t.size, t.duration_ms, t.codec, t.title, t.artist, t.album,"       \
-	" t.album_artist, t.mtime, t.album_id, t.disc, t.number, t.is_book"                                          \
+	" t.album_artist, t.mtime, t.album_id"                                                                       \
 	" FROM (SELECT 1) LEFT JOIN tracks t ON t.path = ?1 WHERE t.id IS NULL OR t.size <> ?2 OR t.duration_ms <> ?3" \
-	" OR t.codec <> ?4 OR t.title <> ?5 OR t.artist <> ?6 OR t.album <> ?7"
+	" OR t.codec <> ?4 OR t.title <> ?5 OR t.artist <> ?6 OR t.album <> ?7"                                      \
+	" OR (t.artist = '' AND t.album = '' AND t.mtime > 0 AND t.mtime <> ?8)"
 
 struct library_writer {
 	sqlite3 *db;
@@ -3718,6 +3718,40 @@ void library_writer_drop_old(library_writer_t *w) {
 	w->old_path = NULL;
 }
 
+static uint64_t sig_more(uint64_t h, const void *p, size_t n) { /* FNV-1a */
+	for (size_t i = 0; i < n; i++)
+		h = (h ^ ((const unsigned char *)p)[i]) * 1099511628211u;
+	return h;
+}
+
+/* r1_file_sig(FOLLOW_SIG's columns): a number two rows share when they are one file wherever it is, by its size, length
+ * and codec, and its title, artist and album tags or, untagged (the title is then the file's name), its mtime. NULL
+ * when that cannot be told. */
+static void r1_file_sig(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
+	(void)argc;
+	int64_t n[3] = {sqlite3_value_int64(argv[1]), sqlite3_value_int64(argv[2]), 0};
+	const char *t[6]; /* path, codec, title, artist, album, album_artist */
+	static const int at[6] = {0, 3, 4, 5, 6, 7};
+	for (int i = 0; i < 6; i++)
+		if (!(t[i] = (const char *)sqlite3_value_text(argv[at[i]])))
+			return;
+	if (n[0] <= 0 || n[1] <= 0)
+		return;
+	bool tagged = t[3][0] || t[4][0] || t[5][0];
+	if (!tagged) {
+		char name[256];
+		tags_title_from_name(t[0], name, sizeof name);
+		tagged = strcmp(t[2], name) != 0;
+	}
+	if (!tagged && (n[2] = sqlite3_value_int64(argv[8])) <= 0)
+		return;
+	uint64_t h = sig_more(14695981039346656037u, n, sizeof n);
+	h = sig_more(h, t[1], strlen(t[1]) + 1);
+	for (int i = 2; tagged && i < 5; i++)
+		h = sig_more(h, t[i], strlen(t[i]) + 1);
+	sqlite3_result_int64(ctx, (sqlite3_int64)h);
+}
+
 /* library_writer_open, waiting up to busy_ms for a busy database (from the open on); with old, the database a
  * rebuild set aside attached (the scan's writer). */
 static library_writer_t *writer_open(library_t *l, int busy_ms, bool old) {
@@ -3766,6 +3800,8 @@ static library_writer_t *writer_open(library_t *l, int busy_ms, bool old) {
 	int64_t any = 0;
 	if (old && int_query(w->db, "SELECT EXISTS(SELECT 1 FROM tracks)", &any) == SQLITE_OK && any &&
 		(sqlite3_exec(w->db, FOLLOW_TABLES, NULL, NULL, NULL) != SQLITE_OK ||
+		 sqlite3_create_function_v2(w->db, "r1_file_sig", 9, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, r1_file_sig, NULL,
+									NULL, NULL) != SQLITE_OK ||
 		 sqlite3_prepare_v3(w->db, FOLLOW_NOTE, -1, SQLITE_PREPARE_PERSISTENT, &w->note, NULL) != SQLITE_OK))
 		log_db(w->db, "moved files are not followed");
 	return w;
@@ -4135,6 +4171,7 @@ static bool put_rows(library_writer_t *w, const char *rel_path, const char *fold
 		bind_text(s, 5, t->title);
 		bind_text(s, 6, t->artist);
 		bind_text(s, 7, t->album);
+		sqlite3_bind_int64(s, 8, mtime);
 		if (!run(w, s))
 			return false;
 	}
@@ -4502,26 +4539,45 @@ bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, ui
 /* --- files moved while koto was not looking (on a computer) ------------------- */
 
 /* Run by remove_unseen while the rows of the files gone are still there: which file that is gone, or that another took
- * the path of, is still on the card under another path. A pair is one of each with the same size, length and codec, and
- * the same title, artist and album tags or, both untagged (the title is then the file's name), the same mtime. A file
- * new to its path is looked for first; only failing any, for a file that is gone, a copy that was there all along.
- * Only a pair that nothing else matches counts, or failing that the only one of the same file name; anything less
- * certain is left alone. */
+ * the path of, is still on the card under another path (r1_file_sig tells). What was there before is what changes says,
+ * else the row: not what a scan cut short put in it. A file new to its path is looked for first; only failing any, for
+ * a file that is gone, a copy that was there all along. Only a pair that nothing else matches counts, or failing that
+ * the only one of the same file name; anything less certain is left alone. */
 #define FOLLOW_PAIRS_MAX 100000 /* more is a card of copies, not of files moved: nothing is followed */
 #define FOLLOW_PAIRS_TEXT "100000"
 #define FOLLOW_NAME(t) "substr(CAST(" t ".path AS BLOB), length(CAST(" t ".folder AS BLOB)) + (" t ".folder <> '') + 1)"
-#define FOLLOW_UNTAGGED(t) t ".artist = '' AND " t ".album = '' AND " t ".album_artist = ''"
-/* n is on the card; g is gone, t its row, and o (t, or changes) what it was. */
-#define FOLLOW_PAIR(join, over, o)                                                                               \
+#define FOLLOW_SIG(t)                                                                                            \
+	"r1_file_sig(" t ".path, " t ".size, " t ".duration_ms, " t ".codec, " t ".title, " t ".artist, " t ".album, " \
+	t ".album_artist, " t ".mtime)"
+/* What is not where it was: over 0 where nothing is now, 1 where another file is; sig and album_id NULL for a path that
+ * only a scan cut short saw. Then each file it may be: g is gone, n is on the card. */
+#define FOLLOW_GONE                                                                                              \
+	"INSERT INTO temp.gone SELECT t.id, CASE WHEN c.path IS NULL THEN " FOLLOW_SIG("t")                          \
+	" WHEN c.size IS NOT NULL THEN " FOLLOW_SIG("c") " END,"                                                     \
+	" CASE WHEN c.path IS NULL THEN t.album_id ELSE c.album_id END, 0 FROM tracks t"                             \
+	" LEFT JOIN changes c ON c.path = t.path WHERE"
+#define FOLLOW_OVER                                                                                              \
+	"INSERT OR IGNORE INTO temp.gone SELECT t.id, " FOLLOW_SIG("c") ", c.album_id, 1 FROM changes c"             \
+	" CROSS JOIN tracks t ON t.path = c.path WHERE c.size IS NOT NULL AND " FOLLOW_SIG("c") " IS NOT " FOLLOW_SIG("t") ";" \
+	/* back as it was: no change */                                                                              \
+	"DELETE FROM changes WHERE size IS NOT NULL AND path NOT IN"                                                 \
+	" (SELECT t.path FROM temp.gone g CROSS JOIN tracks t ON t.id = g.id);"
+#define FOLLOW_PAIRS                                                                                             \
 	"INSERT INTO temp.pairs SELECT g.id, n.id, " FOLLOW_NAME("t") " = " FOLLOW_NAME("n") ", c.path IS NOT NULL"  \
-	" FROM tracks n CROSS JOIN temp.gone g ON g.size = n.size AND g.duration_ms = n.duration_ms"                 \
-	" AND g.size > 0 AND g.duration_ms > 0 AND g.over = " over " CROSS JOIN tracks t ON t.id = g.id" join        \
+	" FROM tracks n CROSS JOIN temp.gone g ON g.sig = " FOLLOW_SIG("n") " CROSS JOIN tracks t ON t.id = g.id"    \
 	" LEFT JOIN changes c ON c.path = n.path"                                                                    \
 	" WHERE n.id <> g.id AND n.id NOT IN (SELECT id FROM temp.gone WHERE over = 0)"                              \
-	" AND (" over " = 0 OR c.path IS NOT NULL) AND n.codec = " o ".codec"                                        \
-	" AND ((n.title = " o ".title AND n.artist = " o ".artist AND n.album = " o ".album)"                        \
-	" OR (" FOLLOW_UNTAGGED("n") " AND " FOLLOW_UNTAGGED(o) " AND n.mtime = " o ".mtime AND n.mtime > 0))"       \
-	" LIMIT " FOLLOW_PAIRS_TEXT
+	" AND (g.over = 0 OR c.path IS NOT NULL) LIMIT " FOLLOW_PAIRS_TEXT ";"
+/* A file whose path has one of the same length now was more likely tagged anew where it is than moved (and copied
+ * elsewhere first), unless what is there now came from elsewhere itself, or its tags are another song's and the file
+ * elsewhere is as old as the one that was here. */
+#define FOLLOW_RETAGGED                                                                                          \
+	"DELETE FROM temp.pairs WHERE rowid IN (SELECT p.rowid FROM temp.pairs p JOIN temp.gone g ON g.id = p.old"   \
+	" JOIN tracks t ON t.id = p.old JOIN changes c ON c.path = t.path JOIN tracks n ON n.id = p.new"             \
+	" WHERE g.over AND t.duration_ms = c.duration_ms AND t.codec = c.codec"                                      \
+	" AND NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.new = p.old)"                                           \
+	" AND NOT (n.mtime = c.mtime AND t.title <> c.title AND (t.artist <> c.artist OR t.album <> c.album)"        \
+	" AND t.artist || t.album <> '' AND c.artist || c.album <> ''));"
 #define FOLLOW_ALONE(same) /* pair p is the only one (alike) for both its files */                               \
 	" NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.old = p.old AND q.new <> p.new" same ")"                    \
 	" AND NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.new = p.new AND q.old <> p.old" same ")"
@@ -4534,19 +4590,19 @@ bool library_writer_mark_seen_under(library_writer_t *w, const char *rel_dir, ui
 /* Album a has a track that was in it before and did not move away. */
 #define FOLLOW_STAYED(a)                                                                                         \
 	"EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = " a " AND t.id NOT IN (SELECT id FROM temp.gone WHERE over = 0)" \
-	" AND t.id NOT IN (SELECT old FROM temp.follow)"                                                             \
+	" AND t.id NOT IN (SELECT old FROM temp.follow) AND t.id NOT IN (SELECT new FROM temp.follow)"               \
 	" AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.path = t.path AND c.size IS NULL))"
-/* The first of a book's files, its key (see BOOK_FROM): among those album a had, and those b has. */
-#define FOLLOW_FIRST_WAS(a)                                                                                      \
-	"(SELECT path FROM (SELECT t.path, t.disc, t.number FROM tracks t WHERE t.album_id = " a " AND t.is_book = 1" \
-	" AND NOT EXISTS (SELECT 1 FROM changes c WHERE c.path = t.path) UNION ALL SELECT c.path, c.disc, c.number"  \
-	" FROM changes c WHERE c.album_id = " a " AND c.size IS NOT NULL AND c.is_book = 1)"                         \
-	" ORDER BY disc, number, path LIMIT 1)"
-#define FOLLOW_FIRST_NOW(b)                                                                                      \
-	"(SELECT path FROM tracks t WHERE t.album_id = " b " AND t.is_book = 1"                                      \
-	" AND t.id NOT IN (SELECT id FROM temp.gone WHERE over = 0) ORDER BY disc, number, path LIMIT 1)"
-#define FOLLOW_PAIR_GONE FOLLOW_PAIR("", "0", "t")
-#define FOLLOW_PAIR_OVER FOLLOW_PAIR(" CROSS JOIN changes o ON o.path = t.path", "1", "o")
+/* The identity of an album that moved whole: what was followed of it is all in one other album, nothing stayed behind,
+ * and that album is made of it alone. */
+#define FOLLOW_WHOLE                                                                                             \
+	"CREATE TEMP TABLE went(was INTEGER, now INTEGER);"                                                          \
+	"INSERT INTO temp.went SELECT g.album_id, n.album_id FROM temp.follow f JOIN temp.gone g ON g.id = f.old"    \
+	" JOIN tracks n ON n.id = f.new;"                                                                            \
+	"CREATE INDEX temp.gone_album ON gone(album_id); CREATE INDEX temp.went_now ON went(now, was);"                \
+	"CREATE TEMP TABLE whole AS SELECT m.was, m.now FROM (SELECT was, min(now) now FROM temp.went"               \
+	" GROUP BY was HAVING count(DISTINCT now) = 1) m WHERE m.was <> m.now"                                       \
+	" AND (SELECT count(DISTINCT was) FROM temp.went WHERE now = m.now) = 1"                                     \
+	" AND NOT " FOLLOW_STAYED("m.was") " AND NOT " FOLLOW_STAYED("m.now") ";"
 
 /* A count, or -1 (logged). */
 static int64_t follow_count(library_writer_t *w, const char *sql) {
@@ -4558,27 +4614,22 @@ static int64_t follow_count(library_writer_t *w, const char *sql) {
 }
 
 static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
-	char sql[640];
-	snprintf(sql, sizeof sql,
-			 "INSERT INTO temp.gone SELECT id, size, duration_ms, 0 FROM tracks WHERE"
-			 " seen <> %u AND id NOT IN (SELECT id FROM temp.checked WHERE scan = %u);"
-			 "INSERT OR IGNORE INTO temp.gone SELECT t.id, c.size, c.duration_ms, 1 FROM changes c CROSS JOIN tracks t"
-			 " ON t.path = c.path WHERE c.size IS NOT NULL",
+	char unseen[160];
+	snprintf(unseen, sizeof unseen, " t.seen <> %u AND t.id NOT IN (SELECT id FROM temp.checked WHERE scan = %u);",
 			 (unsigned)scan_id, (unsigned)scan_id);
-	if (!exec(w, FOLLOW_DROP "CREATE TEMP TABLE gone(id INTEGER PRIMARY KEY, size INTEGER, duration_ms INTEGER,"
-							 " over INTEGER)") ||
-		!exec(w, sql))
+	char *gone = sqlite3_mprintf("%s%s%s", FOLLOW_GONE, unseen, FOLLOW_OVER);
+	bool ok = gone && exec(w, FOLLOW_DROP "CREATE TEMP TABLE gone(id INTEGER PRIMARY KEY, sig INTEGER,"
+										  " album_id INTEGER, over INTEGER)") && exec(w, gone);
+	sqlite3_free(gone);
+	if (!ok)
 		return false;
-	int64_t n = follow_count(w, "SELECT count(*) FROM temp.gone"), over = 0;
+	int64_t n = follow_count(w, "SELECT count(*) FROM temp.gone WHERE sig IS NOT NULL");
 	if (n <= 0)
 		return n == 0;
-	/* One pass over the tracks for each kind, each looked up among the gone. */
-	if (!exec(w, "CREATE INDEX temp.gone_as ON gone(size, duration_ms) WHERE size > 0 AND duration_ms > 0;"
+	/* One pass over the tracks, each looked up among the gone. */
+	if (!exec(w, "CREATE INDEX temp.gone_sig ON gone(sig) WHERE sig IS NOT NULL;"
 				 "CREATE TEMP TABLE pairs(old INTEGER, new INTEGER, named INTEGER, fresh INTEGER);"
-				 "CREATE TEMP TABLE follow(old INTEGER PRIMARY KEY, new INTEGER UNIQUE)") ||
-		!exec(w, FOLLOW_PAIR_GONE) ||
-		(over = follow_count(w, "SELECT count(*) FROM temp.gone WHERE over = 1")) < 0 ||
-		(over && !exec(w, FOLLOW_PAIR_OVER)) ||
+				 "CREATE TEMP TABLE follow(old INTEGER PRIMARY KEY, new INTEGER UNIQUE);" FOLLOW_PAIRS) ||
 		(n = follow_count(w, "SELECT count(*) FROM temp.pairs")) < 0)
 		return false;
 	if (n == 0)
@@ -4587,13 +4638,9 @@ static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
 		fprintf(stderr, "library: too many copies to tell which files moved\n");
 		return true;
 	}
-	/* A file whose path has one of the same length now was more likely tagged anew where it is than moved (and copied
-	 * elsewhere first), unless what is there now came from elsewhere itself. */
 	if (!exec(w, "CREATE INDEX temp.pairs_old ON pairs(old, new); CREATE INDEX temp.pairs_new ON pairs(new, old);"
-				 "DELETE FROM temp.pairs WHERE old IN (SELECT g.id FROM temp.gone g JOIN tracks t ON t.id = g.id"
-				 " JOIN changes c ON c.path = t.path WHERE g.over AND t.duration_ms = c.duration_ms AND t.codec = c.codec"
-				 " AND NOT EXISTS (SELECT 1 FROM temp.pairs q WHERE q.new = g.id AND q.old <> g.id))") ||
-		!exec(w, FOLLOW_ACCEPT(" p.fresh AND", " AND q.fresh")
+				 FOLLOW_RETAGGED
+				 FOLLOW_ACCEPT(" p.fresh AND", " AND q.fresh")
 				 FOLLOW_ACCEPT(" p.fresh AND p.named AND", " AND q.fresh AND q.named")
 				 "DELETE FROM temp.pairs WHERE NOT fresh AND old IN (SELECT old FROM temp.pairs WHERE fresh);"
 				 FOLLOW_ACCEPT(" NOT p.fresh AND", " AND NOT q.fresh")
@@ -4602,36 +4649,26 @@ static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
 		return false;
 	if (n == 0)
 		return true;
-	/* The files' paths. The identity of an album that moved whole: what was followed of it is all in one other album,
-	 * nothing stayed behind, and that album is made of it alone. And the key of a book that did, or whose files were
-	 * renamed within it. */
 	int64_t batch;
 	sqlite3_randomness(sizeof batch, &batch);
 	batch = (batch & INT64_MAX) | 1; /* never 0: none */
-	char moves[2600];
-	int len = snprintf(moves, sizeof moves,
-			 "INSERT INTO moves(batch, kind, old, new, over) SELECT %lld, 0, o.path, n.path, g.over FROM temp.follow f"
-			 " JOIN temp.gone g ON g.id = f.old JOIN tracks o ON o.id = f.old JOIN tracks n ON n.id = f.new;"
-			 "INSERT INTO moves(batch, kind, old, new, over) SELECT %lld, 1, a.identity, b.identity, 0 FROM temp.whole m"
-			 " JOIN albums a ON a.id = m.was JOIN albums b ON b.id = m.now WHERE a.id <> b.id;"
-			 "INSERT INTO moves(batch, kind, old, new, over) SELECT %lld, 2, was, now, 0 FROM"
-			 " (SELECT " FOLLOW_FIRST_WAS("m.was") " was, " FOLLOW_FIRST_NOW("m.now") " now FROM temp.whole m)"
-			 " WHERE was IS NOT NULL AND now IS NOT NULL",
-			 (long long)batch, (long long)batch, (long long)batch);
-	if (len < 0 || (size_t)len >= sizeof moves ||
-		!exec(w, "CREATE TEMP TABLE went(was INTEGER, now INTEGER);"
-				 "INSERT INTO temp.went SELECT CASE WHEN g.over THEN c.album_id ELSE o.album_id END, n.album_id"
-				 " FROM temp.follow f JOIN temp.gone g ON g.id = f.old JOIN tracks o ON o.id = f.old"
-				 " JOIN tracks n ON n.id = f.new LEFT JOIN changes c ON c.path = o.path;"
-				 "CREATE INDEX temp.went_now ON went(now, was);"
-				 "CREATE TEMP TABLE whole AS SELECT m.was, m.now FROM (SELECT was, min(now) now FROM temp.went"
-				 " GROUP BY was HAVING count(DISTINCT now) = 1) m WHERE m.was = m.now OR"
-				 " ((SELECT count(DISTINCT was) FROM temp.went WHERE now = m.now) = 1"
-				 " AND NOT " FOLLOW_STAYED("m.was") " AND NOT " FOLLOW_STAYED("m.now") ")") ||
-		!exec(w, moves))
-		return false;
-	printf("library: %lld files moved on the card\n", (long long)n);
-	return true;
+	/* The files, and those whose place one of them took, that are nowhere themselves; the albums likewise. */
+	char *moves = sqlite3_mprintf(
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 0, o.path, n.path FROM temp.follow f"
+		" JOIN tracks o ON o.id = f.old JOIN tracks n ON n.id = f.new;"
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 0, t.path, '' FROM temp.follow f"
+		" JOIN temp.gone g ON g.id = f.new JOIN tracks t ON t.id = f.new WHERE f.new NOT IN (SELECT old FROM temp.follow);"
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 1, a.identity, b.identity FROM temp.whole m"
+		" JOIN albums a ON a.id = m.was JOIN albums b ON b.id = m.now;"
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 1, b.identity, '' FROM temp.whole m"
+		" JOIN albums b ON b.id = m.now WHERE m.now NOT IN (SELECT was FROM temp.went)"
+		" AND EXISTS (SELECT 1 FROM temp.gone g WHERE g.album_id = m.now)",
+		(long long)batch, (long long)batch, (long long)batch, (long long)batch);
+	ok = moves && exec(w, FOLLOW_WHOLE) && exec(w, moves);
+	sqlite3_free(moves);
+	if (ok)
+		printf("library: %lld files moved on the card\n", (long long)n);
+	return ok;
 }
 
 /* follow_rows in a savepoint of its own: when it fails the scan goes on without it. */
@@ -4935,7 +4972,6 @@ void library_moves_free(lib_moves_t *m) {
 			library_free_paths(m->v[i].olds[k], m->v[i].n[k]);
 			library_free_paths(m->v[i].news[k], m->v[i].n[k]);
 		}
-		free(m->v[i].over);
 	}
 	free(m->v);
 	memset(m, 0, sizeof *m);
@@ -4954,21 +4990,13 @@ static char *col_dup(sqlite3_stmt *s, int i) {
 	return p;
 }
 
-/* A row of moves (kind, old, new, over) added to b; cap: its arrays' room. */
+/* A row of moves (kind, old, new) added to b; cap: its arrays' room. */
 static bool add_move(lib_batch_t *b, size_t *cap, sqlite3_stmt *s) {
 	int k = sqlite3_column_int(s, 1);
 	if (k < 0 || k >= LIB_MOVED_KINDS)
 		return true;
-	if (k == LIB_MOVED_FILE && b->n[k] == cap[k]) { /* grown in step with add_pair's */
-		bool *over = realloc(b->over, (cap[k] ? cap[k] * 2 : 8) * sizeof *over);
-		if (!over)
-			return false;
-		b->over = over;
-	}
 	char *old = col_dup(s, 2), *new = col_dup(s, 3);
 	bool ok = old && new && add_pair(&b->olds[k], &b->news[k], &b->n[k], &cap[k], old, strlen(old), new);
-	if (ok && k == LIB_MOVED_FILE)
-		b->over[b->n[k] - 1] = sqlite3_column_int(s, 4) != 0;
 	free(old);
 	free(new);
 	return ok;
@@ -4981,7 +5009,7 @@ bool library_moves(library_t *l, lib_moves_t *out) {
 		!there)
 		return false;
 	sqlite3_stmt *s = NULL;
-	bool ok = sqlite3_prepare_v2(l->db, "SELECT batch, kind, old, new, over, id FROM main.moves ORDER BY id", -1, &s,
+	bool ok = sqlite3_prepare_v2(l->db, "SELECT batch, kind, old, new, id FROM main.moves ORDER BY id", -1, &s,
 								 NULL) == SQLITE_OK;
 	int rc = SQLITE_DONE;
 	size_t cap[LIB_MOVED_KINDS] = {0};
@@ -4996,7 +5024,7 @@ bool library_moves(library_t *l, lib_moves_t *out) {
 			memset(cap, 0, sizeof cap);
 		}
 		ok = add_move(&out->v[out->n - 1], cap, s);
-		out->last = sqlite3_column_int64(s, 5);
+		out->last = sqlite3_column_int64(s, 4);
 	}
 	ok = ok && rc == SQLITE_DONE;
 	if (!ok)
@@ -5019,6 +5047,52 @@ bool library_moves_taken(library_t *l, const lib_moves_t *m) {
 	if (!ok)
 		log_db(db, "moved files taken");
 	sqlite3_close(db);
+	return ok;
+}
+
+bool library_book_of(library_t *l, const char *rel, char *key, size_t cap) {
+	sqlite3_stmt *s = NULL;
+	if (!l || !rel || sqlite3_prepare_v2(l->db, "SELECT path FROM main.tracks WHERE album_id = (SELECT album_id FROM"
+		" main.tracks WHERE path = ?1 AND is_book = 1) AND is_book = 1 ORDER BY disc, number, path LIMIT 1", -1, &s,
+		NULL) != SQLITE_OK)
+		return false;
+	sqlite3_bind_text(s, 1, rel, -1, SQLITE_STATIC);
+	bool ok = sqlite3_step(s) == SQLITE_ROW && (size_t)sqlite3_column_bytes(s, 0) < cap;
+	if (ok)
+		snprintf(key, cap, "%s", (const char *)sqlite3_column_text(s, 0));
+	sqlite3_finalize(s);
+	return ok;
+}
+
+bool library_playlist_paths(library_t *l, char ***out, size_t *n) {
+	*out = NULL;
+	*n = 0;
+	sqlite3_stmt *s = NULL;
+	if (!l || sqlite3_prepare_v2(l->db, "SELECT path FROM main.playlists ORDER BY path", -1, &s, NULL) != SQLITE_OK) {
+		if (l)
+			log_db(l->db, "playlists");
+		return false;
+	}
+	size_t cap = 0;
+	bool ok = true;
+	int rc;
+	while (ok && (rc = sqlite3_step(s)) == SQLITE_ROW) {
+		if (*n == cap) {
+			char **v = realloc(*out, (cap = cap ? cap * 2 : 16) * sizeof *v);
+			if (!(ok = v != NULL))
+				break;
+			*out = v;
+		}
+		char *rel = col_dup(s, 0);
+		ok = rel && ((*out)[*n] = join_path(l->root, rel)) != NULL;
+		*n += ok;
+		free(rel);
+	}
+	if (ok && rc != SQLITE_DONE) {
+		log_db(l->db, "playlists");
+		ok = false;
+	}
+	sqlite3_finalize(s);
 	return ok;
 }
 

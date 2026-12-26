@@ -64,10 +64,10 @@ typedef bool (*plfile_extinf_fn)(void *ud, const char *abs, char *out, size_t ca
  * is gone and the file is as it was: PL_IO; PL_FULL for one truncated at its load (its tail would be lost);
  * PL_UNREADABLE for one with lines it could not read. fn may be NULL. */
 pl_err_t plfile_save(const plfile_t *p, const char *root, plfile_extinf_fn fn, void *ud);
-/* Where the file at abs (under the root) is now, malloc'd; NULL when it has not moved. */
+/* Where the file at abs (under the root) is now, malloc'd; NULL when it has not moved, "" when it is no more. */
 typedef char *(*plfile_moved_fn)(void *ud, const char *abs);
 /* Points the playlist's entries that fn says have moved at their new places, in the file itself and written as a save
- * is. Only those lines change, each kept in its own form (relative, from the card's root or a drive, '\\' or '/'):
+ * is; an entry that is no more goes, with its #EXTINF. Only those lines change, each kept in its own form (relative, from the card's root or a drive, '\\' or '/'):
  * comments, URLs, #EXTINF, line ends and every other entry stay byte for byte, unlike a load and a save. *changed (may
  * be NULL) is how many; with none the file is not written. before (may be NULL) is given the new text just before the
  * file is written, which it is not when that returns false (PL_IO). PL_IO; PL_UNREADABLE as for a save; PL_FULL when the

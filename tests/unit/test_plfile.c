@@ -366,9 +366,10 @@ static void test_plfile_unreadable_not_saved(void) {
 	env_free(&e);
 }
 
-/* "<root>/Old/..." is now "<root>/#New/..."; "Music/a.mp3" is "Rock/\xc3\xa9.mp3". */
+/* "<root>/Old/..." is now "<root>/#New/..."; "Music/a.mp3" is "Rock/\xc3\xa9.mp3"; "Music/no.mp3" is no more. */
 static char *moved_for_test(void *ud, const char *abs) {
 	const char *root = ud, *rel = abs + strlen(root) + 1, *to = NULL;
+	if (strcmp(rel, "Music/no.mp3") == 0) return strdup("");
 	if (strcmp(rel, "Old/x.mp3") == 0) to = "#New/x.mp3";
 	if (strcmp(rel, "Music/a.mp3") == 0) to = "Rock/\xc3\xa9.mp3";
 	char *out = to ? malloc(strlen(root) + strlen(to) + 2) : NULL;
@@ -422,6 +423,12 @@ static void test_plfile_follow(void) {
 				6);
 	/* A folder whose name would make the line a comment. A line that is not UTF-8 stays as it is. */
 	follow_case(&e, "root.m3u", "Old/x.mp3\nMusic/\xe9.mp3", "./#New/x.mp3\nMusic/\xe9.mp3", 1);
+	/* One that is no more goes, with its own comments but no other's. */
+	follow_case(&e, "no.m3u", "#EXTM3U\r\n#EXTINF:1,no\r\n#EXTVLCOPT:x\r\nMusic/no.mp3\r\n#EXTINF:1,b\r\nMusic/b.mp3\r\n",
+				"#EXTM3U\r\n#EXTINF:1,b\r\nMusic/b.mp3\r\n", 1);
+	follow_case(&e, "no2.m3u", "# mine\nMusic/no.mp3\n#EXTINF:1,a\nMusic/a.mp3\n#EXTINF:1,no\nMusic/no.mp3",
+				"# mine\n#EXTINF:1,a\nRock/\xc3\xa9.mp3\n", 3);
+	follow_case(&e, "no3.m3u", "#EXTINF:1,b\nMusic/b.mp3\nMusic/no.mp3\nMusic/no.mp3\n", "#EXTINF:1,b\nMusic/b.mp3\n", 2);
 	follow_case(&e, "none.m3u", "Music/b.mp3\n", "Music/b.mp3\n", 0);
 	follow_case(&e, "empty.m3u", "", "", 0);
 

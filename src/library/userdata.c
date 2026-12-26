@@ -332,8 +332,8 @@ static const struct {
 #define TABLE_PLAYLIST_PLAYS                                                                                \
 	"CREATE TABLE IF NOT EXISTS playlist_plays(path TEXT PRIMARY KEY, last INTEGER NOT NULL);"
 
-/* How far the moves scans found (library_moves) have been followed: the last batch by this file ('files') and by every
- * playlist ('playlists'); and while the playlists are at it, each one's progress (ud_follow_pl_t). */
+/* How far the moves scans found (library_moves) have been followed: the last batch by this file ('files') and by the
+ * playlists ('playlists'), but for those that could not be written, each with how far it is (ud_follow_pl_t). */
 #define TABLES_FOLLOW                                                                                       \
 	"CREATE TABLE IF NOT EXISTS followed(name TEXT PRIMARY KEY, batch INTEGER NOT NULL);"                    \
 	"CREATE TABLE IF NOT EXISTS followed_playlists(path TEXT PRIMARY KEY, done INTEGER NOT NULL,"            \
@@ -1047,43 +1047,75 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 /* --- following files a scan found moved ---------------------------------------- */
 
 /* A batch's moves happened at once: one file's new path may be another's old one. So where a path is a key, the rows to
- * move are taken out together, then put in (a plain UPDATE FROM changes each row once). By temp.moved_ids (old -> new,
- * the files) and temp.moved_keys (the same, with the books' keys in their place). */
+ * move are taken out together, then put in (a plain UPDATE FROM changes each row once). By temp.moved_ids (old -> new;
+ * new '' for what is no more, whose rows go). */
 #define UD_OUT(cols, table, key) /* the rows of table to move, out of it and into temp.moving */             \
 	"CREATE TEMP TABLE moving AS SELECT m.new, " cols " FROM temp.moved_ids m JOIN " table " t ON t." key " = m.old;" \
 	"DELETE FROM " table " WHERE " key " IN (SELECT old FROM temp.moved_ids);"
-#define UD_FOLLOW(table, col, ids) \
-	"UPDATE " table " SET " col " = m.new FROM temp." ids " m WHERE " table "." col " = m.old"
+/* What the log says was played stays, under a name no file or album has. */
+#define UD_NO_MORE "UPDATE temp.moved_ids SET new = old || '/' WHERE new = ''"
 static const char ud_follow_sql[] =
 	UD_OUT("t.added", "favourites", "path")
-	"INSERT OR IGNORE INTO favourites(path, added) SELECT new, added FROM temp.moving;"
+	"INSERT OR IGNORE INTO favourites(path, added) SELECT new, added FROM temp.moving WHERE new <> '';"
 	"DROP TABLE temp.moving;"
 	UD_OUT("t.count, t.last", "plays", "path")
-	"INSERT INTO plays(path, count, last) SELECT new, sum(count), max(last) FROM temp.moving WHERE true GROUP BY new"
+	"INSERT INTO plays(path, count, last) SELECT new, sum(count), max(last) FROM temp.moving WHERE new <> '' GROUP BY new"
 	" ON CONFLICT(path) DO UPDATE SET count = count + excluded.count, last = max(last, excluded.last);"
 	"DROP TABLE temp.moving;"
+	"UPDATE temp.placed SET k = coalesce((SELECT new FROM temp.moved_ids WHERE old = k), k),"
+	" f = coalesce((SELECT new FROM temp.moved_ids WHERE old = f), f);"
+	UD_NO_MORE ";"
+	"UPDATE play_log SET path = m.new FROM temp.moved_ids m WHERE play_log.path = m.old";
+/* The albums, with their identities in temp.moved_ids; ud_move_sql's statements after its first go with it. */
+static const char ud_follow_albums_sql[] =
+	UD_OUT("t.added", "favourite_albums", "identity")
+	"INSERT OR IGNORE INTO favourite_albums(identity, added) SELECT new, added FROM temp.moving WHERE new <> '';"
+	"DROP TABLE temp.moving;"
+	UD_NO_MORE;
+
+/* The places: each key and file the books and bookmarks have, and k and f, what they are now. A place goes with its
+ * file, under the key of the book that is in now. One whose file is no more goes back to the start of its book (lost: its
+ * bookmarks go); its book gone too (f ''), it goes. */
+#define UD_PLACES                                                                                            \
+	"DROP TABLE IF EXISTS temp.placed;"                                                                      \
+	"CREATE TEMP TABLE placed AS SELECT key, file, key k, file f, 0 lost FROM books UNION"                   \
+	" SELECT key, file, key, file, 0 FROM bookmarks WHERE substr(key, 1, 4) <> 'pod:'" /* an episode's: not a path */
+static const char ud_places_sql[] =
+	"UPDATE temp.placed SET lost = 1, f = k WHERE f = '' AND file <> '';"
+	"UPDATE temp.placed SET k = coalesce(r1_book_of(f), nullif(k, ''), f) WHERE f <> '';"
+	"DELETE FROM temp.placed WHERE k = key AND f = file AND NOT lost;"
+	"CREATE TEMP TABLE moving AS SELECT b.*, p.k, p.f, p.lost FROM books b JOIN temp.placed p"
+	" ON p.key = b.key AND p.file = b.file;"
+	"DELETE FROM books WHERE key IN (SELECT key FROM temp.moving);"
 	/* Two places of one book: the one listened to last, and the time of both. */
-	"CREATE TEMP TABLE moving AS SELECT coalesce(k.new, b.key) new, coalesce(m.new, b.file) file, b.pos_ms, b.paused_at,"
-	" b.finished, b.played_at, b.listened_ms, b.key old FROM books b LEFT JOIN temp.moved_keys k ON k.old = b.key"
-	" LEFT JOIN temp.moved_ids m ON m.old = b.file WHERE k.new IS NOT NULL OR m.new IS NOT NULL;"
-	"DELETE FROM books WHERE key IN (SELECT old FROM temp.moving);"
 	"INSERT INTO books(key, file, pos_ms, paused_at, finished, played_at, listened_ms)"
-	" SELECT new, file, pos_ms, paused_at, finished, played_at, listened_ms FROM temp.moving WHERE true"
-	" ON CONFLICT(key) DO UPDATE SET listened_ms = listened_ms + excluded.listened_ms,"
+	" SELECT k, f, CASE WHEN lost THEN 0 ELSE pos_ms END, paused_at, finished, played_at, listened_ms FROM temp.moving"
+	" WHERE k <> '' AND (f <> '' OR file = '') ON CONFLICT(key) DO UPDATE SET listened_ms = listened_ms + excluded.listened_ms,"
 	" file = CASE WHEN excluded.played_at > played_at THEN excluded.file ELSE file END,"
 	" pos_ms = CASE WHEN excluded.played_at > played_at THEN excluded.pos_ms ELSE pos_ms END,"
 	" paused_at = CASE WHEN excluded.played_at > played_at THEN excluded.paused_at ELSE paused_at END,"
 	" finished = CASE WHEN excluded.played_at > played_at THEN excluded.finished ELSE finished END,"
 	" played_at = max(played_at, excluded.played_at);"
 	"DROP TABLE temp.moving;"
-	UD_FOLLOW("bookmarks", "key", "moved_keys") " AND substr(key, 1, 4) <> 'pod:';" /* an episode's: not a path */
-	UD_FOLLOW("bookmarks", "file", "moved_ids") ";"
-	UD_FOLLOW("play_log", "path", "moved_ids");
-/* The albums, with their identities in temp.moved_ids; ud_move_sql's statements after its first go with it. */
-static const char ud_follow_albums_sql[] =
-	UD_OUT("t.added", "favourite_albums", "identity")
-	"INSERT OR IGNORE INTO favourite_albums(identity, added) SELECT new, added FROM temp.moving;"
-	"DROP TABLE temp.moving";
+	"DELETE FROM bookmarks WHERE EXISTS (SELECT 1 FROM temp.placed p WHERE p.key = bookmarks.key"
+	" AND p.file = bookmarks.file AND (p.lost OR (p.f = '' AND p.file <> '')));"
+	"UPDATE bookmarks SET key = p.k, file = p.f FROM temp.placed p WHERE p.key = bookmarks.key AND p.file = bookmarks.file;"
+	"DROP TABLE temp.placed; DELETE FROM temp.moved_ids";
+
+typedef struct {
+	ud_book_of_fn fn;
+	void *ctx;
+} book_of_t;
+
+/* r1_book_of(file): its book's key, NULL when it is in none. */
+static void r1_book_of(sqlite3_context *c, int argc, sqlite3_value **argv) {
+	(void)argc;
+	const book_of_t *b = sqlite3_user_data(c);
+	const char *file = (const char *)sqlite3_value_text(argv[0]);
+	char key[1024];
+	if (b->fn && file && b->fn(b->ctx, file, key, sizeof key))
+		sqlite3_result_text(c, key, -1, SQLITE_TRANSIENT);
+}
 
 static int64_t followed(userdata_t *ud, const char *name) {
 	int64_t batch = 0;
@@ -1101,11 +1133,7 @@ static bool sql_ok(userdata_t *ud, const char *sql) {
 }
 
 static bool follow_batch(userdata_t *ud, const ud_moves_t *m) {
-	bool ok = fill_pairs(ud, m->old_keys, m->new_keys, m->n_keys) &&
-			  sql_ok(ud, "DELETE FROM temp.moved_keys; INSERT INTO temp.moved_keys SELECT old, new FROM temp.moved_ids") &&
-			  fill_pairs(ud, m->olds, m->news, m->n) &&
-			  sql_ok(ud, "INSERT OR IGNORE INTO temp.moved_keys SELECT old, new FROM temp.moved_ids") &&
-			  sql_ok(ud, ud_follow_sql);
+	bool ok = fill_pairs(ud, m->olds, m->news, m->n) && sql_ok(ud, ud_follow_sql);
 	if (ok && m->n_ids) {
 		ok = fill_pairs(ud, m->old_ids, m->new_ids, m->n_ids) && sql_ok(ud, ud_follow_albums_sql);
 		for (size_t i = UD_MOVE_PATHS + 1; ok && i < UD_MOVE_COUNT; i++)
@@ -1134,7 +1162,8 @@ static bool durable_end(userdata_t *ud, bool ok, int64_t sync, const char *what)
 	return ok;
 }
 
-bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, size_t *before) {
+bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,
+						  size_t *before) {
 	if (before)
 		*before = n;
 	if (!ud || !m || !n)
@@ -1149,35 +1178,33 @@ bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, size_t 
 		*before = from;
 	if (from == n)
 		return true;
-	bool ok = sql_ok(ud, UD_MOVED_IDS ";CREATE TEMP TABLE IF NOT EXISTS moved_keys(old TEXT PRIMARY KEY, new TEXT NOT NULL)");
+	book_of_t b = {book_of, ctx};
+	bool ok = sql_ok(ud, UD_MOVED_IDS) && sqlite3_create_function_v2(ud->db, "r1_book_of", 1, SQLITE_UTF8, &b, r1_book_of,
+																	 NULL, NULL, NULL) == SQLITE_OK;
 	if (!durable_begin(ud, &sync))
 		ok = false;
+	ok = ok && sql_ok(ud, UD_PLACES);
 	for (size_t i = from; ok && i < n; i++)
 		ok = follow_batch(ud, &m[i]);
 	char sql[120];
 	snprintf(sql, sizeof sql, "INSERT OR REPLACE INTO followed(name, batch) VALUES('files', %lld)",
 			 (long long)m[n - 1].batch);
-	return durable_end(ud, ok && sql_ok(ud, sql) && sql_ok(ud, "DELETE FROM temp.moved_ids; DELETE FROM temp.moved_keys"),
-					   sync, "files moved");
+	ok = durable_end(ud, ok && sql_ok(ud, ud_places_sql) && sql_ok(ud, sql), sync, "files moved");
+	sqlite3_create_function_v2(ud->db, "r1_book_of", 1, SQLITE_UTF8, NULL, NULL, NULL, NULL, NULL);
+	return ok;
 }
 
-int64_t userdata_playlists_followed(userdata_t *ud) {
-	return ud ? followed(ud, "playlists") : -1;
-}
-
-bool userdata_playlists_followed_set(userdata_t *ud, int64_t batch) {
-	int64_t sync;
-	char sql[120];
-	if (!ud)
-		return false;
-	snprintf(sql, sizeof sql, "INSERT OR REPLACE INTO followed(name, batch) VALUES('playlists', %lld);"
-			 "DELETE FROM followed_playlists", (long long)batch);
-	bool ok = durable_begin(ud, &sync);
-	return durable_end(ud, ok && sql_ok(ud, sql), sync, "playlists followed");
+int64_t userdata_playlists_followed(userdata_t *ud, size_t *left) {
+	int64_t n = 0;
+	*left = 0;
+	if (!ud || int_query(ud->db, "SELECT count(*) FROM followed_playlists", &n) != SQLITE_OK)
+		return -1;
+	*left = (size_t)n;
+	return followed(ud, "playlists");
 }
 
 bool userdata_follow_pl(userdata_t *ud, const char *path, ud_follow_pl_t *out) {
-	memset(out, 0, sizeof *out);
+	*out = (ud_follow_pl_t){.done = -1};
 	sqlite3_stmt *s = NULL;
 	int rc = !ud || !path ? SQLITE_MISUSE
 						  : sqlite3_prepare_v2(ud->db, "SELECT done, plan, sum, tries FROM followed_playlists WHERE path = ?1",
@@ -1185,20 +1212,16 @@ bool userdata_follow_pl(userdata_t *ud, const char *path, ud_follow_pl_t *out) {
 	if (rc == SQLITE_OK) {
 		sqlite3_bind_text(s, 1, path, -1, SQLITE_STATIC);
 		if ((rc = sqlite3_step(s)) == SQLITE_ROW)
-			*out = (ud_follow_pl_t){sqlite3_column_int64(s, 0), sqlite3_column_int64(s, 1), sqlite3_column_int64(s, 2),
-									sqlite3_column_int(s, 3)};
+			*out = (ud_follow_pl_t){.done = sqlite3_column_int64(s, 0), .plan = sqlite3_column_int64(s, 1),
+									.sum = sqlite3_column_int64(s, 2), .tries = sqlite3_column_int(s, 3)};
 	}
 	sqlite3_finalize(s);
 	return rc == SQLITE_ROW || rc == SQLITE_DONE;
 }
 
-bool userdata_follow_pl_set(userdata_t *ud, const char *path, const ud_follow_pl_t *p) {
+static bool put_follow_pl(userdata_t *ud, const char *path, const ud_follow_pl_t *p) {
 	sqlite3_stmt *s = NULL;
-	int64_t sync;
-	if (!ud || !path || !p)
-		return false;
-	bool ok = durable_begin(ud, &sync) &&
-			  sqlite3_prepare_v2(ud->db, "INSERT OR REPLACE INTO followed_playlists(path, done, plan, sum, tries)"
+	bool ok = sqlite3_prepare_v2(ud->db, "INSERT OR REPLACE INTO followed_playlists(path, done, plan, sum, tries)"
 										 " VALUES(?1, ?2, ?3, ?4, ?5)", -1, &s, NULL) == SQLITE_OK;
 	if (ok) {
 		sqlite3_bind_text(s, 1, path, -1, SQLITE_STATIC);
@@ -1209,7 +1232,30 @@ bool userdata_follow_pl_set(userdata_t *ud, const char *path, const ud_follow_pl
 		ok = sqlite3_step(s) == SQLITE_DONE;
 	}
 	sqlite3_finalize(s);
-	return durable_end(ud, ok, sync, "playlist followed");
+	return ok;
+}
+
+bool userdata_follow_pl_set(userdata_t *ud, const char *path, const ud_follow_pl_t *p) {
+	int64_t sync;
+	if (!ud || !path || !p)
+		return false;
+	bool ok = durable_begin(ud, &sync);
+	return durable_end(ud, ok && put_follow_pl(ud, path, p), sync, "playlist followed");
+}
+
+bool userdata_playlists_followed_set(userdata_t *ud, int64_t batch, char *const *paths, const ud_follow_pl_t *left,
+									 size_t n) {
+	int64_t sync;
+	char sql[120];
+	if (!ud)
+		return false;
+	snprintf(sql, sizeof sql, "INSERT OR REPLACE INTO followed(name, batch) VALUES('playlists', %lld);"
+			 "DELETE FROM followed_playlists", (long long)batch);
+	bool ok = durable_begin(ud, &sync) && sql_ok(ud, sql);
+	for (size_t i = 0; ok && i < n; i++)
+		if (left[i].tries)
+			ok = put_follow_pl(ud, paths[i], &left[i]);
+	return durable_end(ud, ok, sync, "playlists followed");
 }
 
 /* --- plays ----------------------------------------------------------------- */
