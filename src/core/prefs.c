@@ -3,6 +3,7 @@
 #include "src/core/fsutil.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,8 +127,13 @@ static char *text_of(size_t *len) {
 
 static bool put_file(const char *dir, const char *path, const char *tmp, const char *text, size_t len) {
 	if (!fs_make_dirs(dir)) return false;
-	FILE *f = fopen(tmp, "we"); /* e: a helper started meanwhile does not keep it open */
-	if (!f) return false;
+	unlink(tmp); /* one left behind keeps its mode */
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); /* Last.fm's session key is in it */
+	FILE *f = fd < 0 ? NULL : fdopen(fd, "w");
+	if (!f) {
+		if (fd >= 0) close(fd);
+		return false;
+	}
 	bool ok = fwrite(text, 1, len, f) == len && fflush(f) == 0 && fsync(fileno(f)) == 0;
 	ok = (fclose(f) == 0) && ok;
 	ok = ok && rename(tmp, path) == 0;
