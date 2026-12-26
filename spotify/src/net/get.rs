@@ -4,11 +4,13 @@
 //! time without data (`stalled`). Over the size or the time the part is removed; a stalled one stays, to be resumed.
 use super::{content_length, out, Done, Error, Net};
 use crate::card::Flusher;
+use bytes::Bytes;
 use hyper::body::Incoming;
 use hyper::Response;
 use serde::Serialize;
 use std::ffi::OsString;
 use std::io::Write;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,10 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 
 /// The bytes gathered before each write.
 const BUF: usize = 64 << 10;
+
+/// The end of a part (half of one shorter than twice this) asked for again when it is resumed, and compared: a podcast's
+/// server can give another file each time (its ads), whose rest must not go on from this one's start.
+const OVERLAP: u64 = 4096;
 
 /// The part, its dirty pages bounded.
 struct Part {
@@ -80,19 +86,24 @@ impl Limits {
 }
 
 pub async fn run(net: &Net, url: &str, path: &Path, lim: Limits, w: &mut dyn Write) -> Result<Done, Error> {
-    run_checked(net, url, path, lim, &|_| Ok(()), w).await
+    fetch(net, url, path, lim, OVERLAP, &|_| Ok(()), w).await
 }
 
 /// What the whole part must pass before it gets its name.
 type Check<'a> = &'a dyn Fn(&Path) -> Result<(), Error>;
 
 /// As `run`, with `check` asked about the whole part before it gets its name: its error ends the job, the part removed.
+/// A part is resumed as it is: `check` tells one of another file.
 pub async fn run_checked(net: &Net, url: &str, path: &Path, lim: Limits, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
+    fetch(net, url, path, lim, 0, check, w).await
+}
+
+async fn fetch(net: &Net, url: &str, path: &Path, lim: Limits, overlap: u64, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
     super::check_url(url)?;
     let mut part = OsString::from(path);
     part.push(".part");
     let part = PathBuf::from(part);
-    let job = download(net, url, path, &part, lim.max, check, w);
+    let job = download(net, url, path, &part, lim.max, overlap, check, w);
     let r = match lim.deadline {
         Some(d) => tokio::time::timeout(d, job).await.unwrap_or(Err(Error::Deadline(d.as_secs()))),
         None => job.await,
@@ -104,19 +115,29 @@ pub async fn run_checked(net: &Net, url: &str, path: &Path, lim: Limits, check: 
     r
 }
 
-async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
+#[allow(clippy::too_many_arguments)]
+async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, overlap: u64, check: Check<'_>, w: &mut dyn Write) -> Result<Done, Error> {
     let over = |n: u64| max > 0 && n > max;
     let have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     if over(have) {
         return Err(Error::TooBig(max));
     }
 
-    // A part is resumed only when the server sends the rest from its end; otherwise it is written again.
+    // A part is resumed only when the server sends the rest from its end (or from `back` before it, the same bytes);
+    // otherwise it is written again.
+    let back = overlap.min(have / 2);
+    let mut first = None;
     let (mut resp, mut have, total) = match have {
         0 => whole(net.get(url, None).await?)?,
-        _ => match net.get(url, Some(have)).await {
-            Ok(r) if r.status() == 206 => match content_range(&r) {
-                Some((from, total)) if from == have => (r, have, total),
+        _ => match net.get(url, Some(have - back)).await {
+            Ok(mut r) if r.status() == 206 => match content_range(&r) {
+                Some((from, total)) if from == have - back => {
+                    first = goes_on(net, &mut r, part, from, back as usize).await?;
+                    match first {
+                        Some(_) => (r, have, total),
+                        None => whole(net.get(url, None).await?)?,
+                    }
+                }
                 _ => whole(net.get(url, None).await?)?,
             },
             Ok(r) => whole(r)?,
@@ -143,7 +164,13 @@ async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, chec
                 out::line(w, &Progress { progress: Have { have, total } })?;
                 shown = Some(Instant::now());
             }
-            let Some(data) = net.data(resp.body_mut()).await? else { break };
+            let data = match first.take() {
+                Some(data) => data,
+                None => match net.data(resp.body_mut()).await? {
+                    Some(data) => data,
+                    None => break,
+                },
+            };
             // Never more than the limit on the card: a body without a length can be endless.
             if over(have + data.len() as u64) {
                 return Err(Error::TooBig(max));
@@ -176,6 +203,28 @@ async fn download(net: &Net, url: &str, path: &Path, part: &Path, max: u64, chec
     }
     std::fs::rename(part, path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))?;
     Ok(Done::Size(have))
+}
+
+/// Reads a resumed answer's first `back` bytes and compares them with the part's from `from` to its end: what came past
+/// them (maybe nothing), or None when they differ.
+async fn goes_on(net: &Net, r: &mut Response<Incoming>, part: &Path, from: u64, back: usize) -> Result<Option<Bytes>, Error> {
+    let mut end = vec![0; back];
+    std::fs::File::open(part)?.read_exact_at(&mut end, from)?;
+    let mut at = 0;
+    while at < back {
+        let Some(mut data) = net.data(r.body_mut()).await? else {
+            return Err(Error::Network("the answer ended early".into()));
+        };
+        let n = data.len().min(back - at);
+        if data[..n] != end[at..at + n] {
+            return Ok(None);
+        }
+        at += n;
+        if at == back {
+            return Ok(Some(data.split_off(n)));
+        }
+    }
+    Ok(Some(Bytes::new()))
 }
 
 /// A response to a request for the whole file: nothing yet, and the file's length when given. A 206 (a server
@@ -291,9 +340,33 @@ mod tests {
         assert_eq!(run(&Net::new(), &format!("{base}/ep.mp3"), &path, Limits::default(), &mut out).await, Ok(Done::Size(1000)));
         assert_eq!(std::fs::read(&path).unwrap(), content());
         assert!(!dir.join("ep.mp3.part").exists());
-        assert_eq!(*ranges.lock().unwrap(), [Some("bytes=400-".to_string())]);
+        assert_eq!(*ranges.lock().unwrap(), [Some("bytes=200-".to_string())]);
         let p = progress(&out);
         assert!(!p.is_empty() && p.iter().all(|&(have, total)| have >= 400 && total == 1000), "{p:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // An episode whose ads are put in for each download, or that was replaced: its rest never goes on from another's start.
+    #[tokio::test]
+    async fn get_starts_again_when_the_file_changed() {
+        let new: Vec<u8> = content().iter().map(|b| b ^ 0x55).chain([1; 200]).collect();
+        let sent = new.clone();
+        let base = serve(move |r| {
+            let from = r.headers().get("range").map(|v| v.to_str().unwrap()[6..].trim_end_matches('-').parse::<usize>().unwrap());
+            let new = sent.clone();
+            async move {
+                let Some(from) = from else { return Response::new(full(new)) };
+                let range = format!("bytes {from}-1199/1200");
+                Response::builder().status(206).header("content-range", range).body(full(new[from..].to_vec())).unwrap()
+            }
+        })
+        .await;
+        let dir = tmpdir();
+        let path = dir.join("ep.mp3");
+        std::fs::write(dir.join("ep.mp3.part"), &content()[..400]).unwrap();
+        let r = run(&Net::new(), &format!("{base}/ep.mp3"), &path, Limits::default(), &mut Vec::new()).await;
+        assert_eq!(r, Ok(Done::Size(1200)));
+        assert!(std::fs::read(&path).unwrap() == new, "spliced");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
