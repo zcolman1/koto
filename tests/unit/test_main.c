@@ -101,6 +101,8 @@ void run_btsink_tests(void);
 void run_btdacvol_tests(void);
 void run_otgnak_tests(void);
 void run_lsend_tests(void);
+void run_lstext_tests(void);
+void run_helperjson_tests(void);
 void run_backdrop_tests(void);
 void run_flowdraw_tests(void);
 void run_focus_tests(void);
@@ -213,6 +215,8 @@ static const struct {
 	{"spproto", run_spproto_tests},
 	{"spotify", run_spotify_tests},
 	{"lsend", run_lsend_tests},
+	{"lstext", run_lstext_tests},
+	{"helperjson", run_helperjson_tests},
 	{"night", run_night_tests},
 	{"flowdraw", run_flowdraw_tests},
 	{"focus", run_focus_tests},
