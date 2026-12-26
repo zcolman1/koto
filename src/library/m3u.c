@@ -111,6 +111,58 @@ void m3u_free(char **paths, size_t n) {
 	free(paths);
 }
 
+/* UTF-16 (len bytes, no byte order mark) as UTF-8 to out, or only measured when out is NULL: its length. */
+static size_t utf16_text(const uint8_t *in, size_t len, bool le, char *out, bool *bad) {
+	size_t n = 0;
+	*bad = len % 2 != 0;
+	for (size_t i = 0; i + 1 < len; i += 2) {
+		uint32_t c = (uint32_t)in[i + le] << 8 | in[i + !le];
+		if (c >= 0xD800 && c < 0xDC00 && i + 3 < len) {
+			uint32_t lo = (uint32_t)in[i + 2 + le] << 8 | in[i + 2 + !le];
+			if (lo >= 0xDC00 && lo < 0xE000) {
+				c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00);
+				i += 2;
+			}
+		}
+		if (c >= 0xD800 && c < 0xE000) {
+			c = 0xFFFD; /* a lone surrogate */
+			*bad = true;
+		}
+		if (c == 0)
+			*bad = true;
+		size_t k = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+		if (out) {
+			static const uint8_t lead[] = {0, 0, 0xC0, 0xE0, 0xF0};
+			for (size_t j = k - 1; j > 0; j--, c >>= 6)
+				out[n + j] = (char)(0x80 | (c & 0x3F));
+			out[n] = (char)(lead[k] | c);
+		}
+		n += k;
+	}
+	return n;
+}
+
+bool m3u_to_utf8(char **text, size_t *len, size_t max, bool *bad) {
+	const uint8_t *in = (const uint8_t *)*text;
+	bool broken = false, ok = true;
+	bool le = *len >= 2 && in[0] == 0xFF && in[1] == 0xFE, be = *len >= 2 && in[0] == 0xFE && in[1] == 0xFF;
+	if (le || be) {
+		size_t n = utf16_text(in + 2, *len - 2, le, NULL, &broken);
+		char *out = n <= max ? malloc(n + 1) : NULL;
+		ok = out != NULL;
+		if (ok) {
+			utf16_text(in + 2, *len - 2, le, out, &broken);
+			out[n] = '\0';
+		}
+		free(*text);
+		*text = out;
+		*len = ok ? n : 0;
+	}
+	if (bad)
+		*bad = broken;
+	return ok;
+}
+
 size_t m3u_parse(const char *text, size_t len, const char *playlist_dir, const char *root, char ***paths) {
 	return m3u_parse_max(text, len, playlist_dir, root, M3U_MAX_ENTRIES, NULL, paths);
 }

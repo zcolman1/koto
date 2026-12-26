@@ -319,7 +319,7 @@ static void test_plfile_save_cut_short(void) {
 	env_free(&e);
 }
 
-/* A playlist with lines that cannot be read (UTF-16: every line has a NUL), or whose lines give no entry, is not
+/* A playlist with lines that cannot be read (a NUL, broken UTF-16), or whose lines give no entry, is not
  * saved over: one "Add to playlist" would replace it with one track. */
 static void test_plfile_unreadable_not_saved(void) {
 	env_t e;
@@ -331,13 +331,20 @@ static void test_plfile_unreadable_not_saved(void) {
 	snprintf(add, sizeof add, "%s/Music/new.flac", e.root);
 	const char *one[] = {add};
 	static const char nul[] = "#EXTM3U\nok.mp3\nbad\0line.mp3\n";
-	static const char utf16[] = "\xff\xfe#\0E\0X\0T\0M\0\x33\0U\0\r\0\n\0a\0.\0m\0p\0\x33\0\r\0\n\0";
+	static const char no_mark[] = "#\0E\0X\0T\0M\0\x33\0U\0\r\0\n\0a\0.\0m\0p\0\x33\0\r\0\n\0";
 	struct {
 		const char *text;
 		size_t len;
 		bool unreadable;
 	} cases[] = {
-		{utf16, sizeof utf16 - 1, true},
+		{no_mark, sizeof no_mark - 1, true}, /* UTF-16 without its byte order mark */
+		{"\xff\xfe" "a\0\n\0b\0\n\0c", 11, true}, /* an odd last byte */
+		{"\xfe\xff\0a\0\n\xd8\x3c\0b", 10, true}, /* a high surrogate alone */
+		{"\xfe\xff\0a\0\n\xdf\xb5\0b", 10, true}, /* a low one */
+		{"\xff\xfe" "a\0\n\0\x3c\xd8", 8, true}, /* a high one at the very end */
+		{"\xff\xfe" "a\0\n\0\0\0b\0", 10, true}, /* a NUL */
+		{"\xff\xfe\0\0a\0\0\0", 8, true}, /* UTF-32 */
+		{"\xff\xfe", 2, false}, /* the mark alone: empty */
 		{"#EXTM3U\nhttp://radio.example/a\nhttps://radio.example/b\n", 0, true},
 		{"#EXTM3U\n../../../outside.mp3\n", 0, true},
 		{nul, sizeof nul - 1, true},
@@ -366,7 +373,102 @@ static void test_plfile_unreadable_not_saved(void) {
 	env_free(&e);
 }
 
+/* text (valid UTF-8) as UTF-16 after its byte order mark; its length. */
+static size_t to_utf16(const char *text, bool le, char *out) {
+	size_t n = 0;
+	uint32_t units[2] = {0xFEFF, 0};
+	int k = 1;
+	for (const unsigned char *p = (const unsigned char *)text;;) {
+		for (int i = 0; i < k; i++) {
+			out[n++] = (char)(le ? units[i] & 0xFF : units[i] >> 8);
+			out[n++] = (char)(le ? units[i] >> 8 : units[i] & 0xFF);
+		}
+		if (!*p)
+			return n;
+		int extra = *p >= 0xF0 ? 3 : *p >= 0xE0 ? 2 : *p >= 0xC0 ? 1 : 0;
+		uint32_t cp = extra ? *p & (0x3Fu >> extra) : *p;
+		for (p++; extra > 0; extra--)
+			cp = cp << 6 | (*p++ & 0x3F);
+		k = cp >= 0x10000 ? 2 : 1;
+		units[0] = cp >= 0x10000 ? 0xD800 + ((cp - 0x10000) >> 10) : cp;
+		units[1] = 0xDC00 + ((cp - 0x10000) & 0x3FF);
+	}
+}
+
+/* A UTF-16 playlist of either order is read, edited and saved as UTF-8 with its byte order mark, which the next save
+ * keeps. Names stay as they are spelt: a decomposed e-acute is not composed (it would be another file). */
+static void test_plfile_utf16(void) {
+#define NFD "Cafe\xCC\x81.mp3"
+#define CJK "\xE4\xB8\x8A\xE0\xA8\x8D.flac" /* U+4E0A, U+0A0D: bytes of line ends inside a character */
+#define PAIR "\xF0\x9F\x8E\xB5 \xF4\x8F\xBF\xBF.mp3"
+	env_t e;
+	env_init(&e);
+	char path[200], paths[4][200], u16[512];
+	snprintf(path, sizeof path, "%s/W.m3u", e.root);
+	snprintf(paths[0], sizeof paths[0], "%s/A/" NFD, e.root);
+	snprintf(paths[1], sizeof paths[1], "%s/" CJK, e.root);
+	snprintf(paths[2], sizeof paths[2], "%s/" PAIR, e.root);
+	snprintf(paths[3], sizeof paths[3], "%s/new.mp3", e.root);
+	const char *add = paths[3];
+	for (int le = 0; le < 2; le++) {
+		size_t len = to_utf16("#EXTM3U\r\n#EXTINF:1,x\r\nA\\" NFD "\r\n" CJK "\r\n\r\n" PAIR, le, u16);
+		put(path, u16, len);
+		plfile_t p;
+		CHECK(plfile_load(path, e.root, &p) == PL_OK);
+		CHECK(!p.unreadable && !p.truncated && p.n == 3);
+		for (size_t i = 0; i < p.n && i < 3; i++)
+			CHECK(strcmp(p.entries[i], paths[i]) == 0);
+		CHECK(plfile_add(&p, &add, 1, NULL, NULL) == 1);
+		CHECK(plfile_remove_at(&p, 1));
+		CHECK(plfile_save(&p, e.root, NULL, NULL) == PL_OK);
+		plfile_free(&p);
+		static const char want[] = "\xEF\xBB\xBF#EXTM3U\n#EXTINF:-1," NFD "\nA/" NFD "\n#EXTINF:-1," PAIR "\n" PAIR
+								   "\n#EXTINF:-1,new.mp3\nnew.mp3\n";
+		char *text = read_all(path);
+		CHECK(text && strcmp(text, want) == 0);
+		free(text);
+		CHECK(plfile_load(path, e.root, &p) == PL_OK && p.n == 3 && !p.unreadable);
+		CHECK(plfile_save(&p, e.root, NULL, NULL) == PL_OK);
+		plfile_free(&p);
+		text = read_all(path);
+		CHECK(text && strcmp(text, want) == 0);
+		free(text);
+		/* The look at its start reads it too. */
+		put(path, u16, len);
+		CHECK(plfile_load_head(path, e.root, 2, &p) == PL_OK && p.n == 2);
+		plfile_free(&p);
+	}
+	env_free(&e);
+#undef NFD
+#undef CJK
+#undef PAIR
+}
+
+/* A UTF-16 file whose text as UTF-8 passes PL_FILE_MAX is not read, and stays. */
+static void test_plfile_utf16_too_large(void) {
+	env_t e;
+	env_init(&e);
+	char path[200];
+	snprintf(path, sizeof path, "%s/W.m3u", e.root);
+	size_t len = PL_FILE_MAX - PL_FILE_MAX / 4; /* 1.5 times this, as every character takes three bytes */
+	char *big = malloc(len);
+	CHECK(big != NULL);
+	if (big) {
+		memset(big, 0x4E, len);
+		memcpy(big, "\xFF\xFE", 2);
+		put(path, big, len);
+		plfile_t p;
+		CHECK(plfile_load(path, e.root, &p) == PL_IO && !p.path && !p.entries);
+		struct stat st;
+		CHECK(stat(path, &st) == 0 && (size_t)st.st_size == len);
+	}
+	free(big);
+	env_free(&e);
+}
+
 void run_plfile_tests(void) {
+	RUN(test_plfile_utf16);
+	RUN(test_plfile_utf16_too_large);
 	RUN(test_plfile_save_cut_short);
 	RUN(test_plfile_unreadable_not_saved);
 	RUN(test_plfile_names);

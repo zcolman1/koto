@@ -18,9 +18,10 @@ install and recovery.
 - **Files with no extension may be missing.** koto finds music by its file extension (`.flac`,
   `.mp3`, …). It tries to recognise a file without one by its contents, but this doesn't always
   work. Workaround: give the file its proper extension, then Settings > Library > Rescan library.
-- **UTF-16 playlists can't be edited.** koto reads `.m3u` playlists saved as UTF-8 or plain
-  text. A playlist saved as UTF-16 (some Windows tools do this) isn't changed by Add to playlist,
-  Remove or Edit, so it isn't overwritten; save it as UTF-8 to edit it on the R1.
+- **Editing a UTF-16 playlist saves it as UTF-8.** koto reads and edits `.m3u` playlists saved as
+  UTF-16 (some Windows tools do this), and the first edit turns the file into UTF-8. One that is
+  damaged, or has no byte order mark at its start, isn't changed, so nothing in it is lost; save it
+  as UTF-8 on a computer to edit it on the R1.
 - **Renaming or moving files loses their history.** Favourites and play counts belong to a file's
   path on the card. If you rename or move files on a computer, they start again with none.
 

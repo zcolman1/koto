@@ -44,6 +44,13 @@ size_t m3u_parse_listed(const char *text, size_t len, const char *playlist_dir, 
 						char ***paths);
 void m3u_free(char **paths, size_t n);
 
+/* A playlist file's bytes (*text, malloc'd, *len of them) as the text the parsers above take: UTF-16 after its byte
+ * order mark (either order) becomes UTF-8 without one, character for character (not composed: these are file names);
+ * anything else is left as it is. *bad (if not NULL): the UTF-16 is not whole, with a lone surrogate (U+FFFD in the
+ * text), an odd last byte (left out) or a NUL (kept: its line is skipped). Such a file can be shown, never saved over.
+ * False when the UTF-8 would be over max bytes or memory ran out: *text is then freed and NULL. */
+bool m3u_to_utf8(char **text, size_t *len, size_t max, bool *bad);
+
 /* One playlist entry to write: path absolute under the root; extinf "<secs>,<text>" without the "#EXTINF:", or
  * NULL for no #EXTINF line. */
 typedef struct {
