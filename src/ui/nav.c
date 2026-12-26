@@ -1157,7 +1157,7 @@ void nav_cancel_touch(void) {
 	sheet_touch(false, x, y, now);
 	if (nav.override) nav.override(false, x, y, now); /* Now Playing's drag settles */
 	else {
-		minibar_touch(false, x, y, now);
+		minibar_cancel_touch();
 		nowplaying_pull_up(false, x, y, now);
 	}
 	nav.touch_down = nav.own_touch = false;

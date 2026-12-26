@@ -70,6 +70,8 @@ bool minibar_strip_dsc(lv_image_dsc_t *out);
  * the one before (right; never a restart, as ⏮ does more than 3 s in), when it went 160 px or was flicked (swipe.h). True while it has the touch. */
 /* With the swipe pref off (skipfx.h) it never takes a touch. */
 bool minibar_touch(bool pressed, int32_t x, int32_t y, uint32_t now);
+/* The touch is taken away (nav_cancel_touch): the lines go back and no track is skipped. */
+void minibar_cancel_touch(void);
 /* The title shown ("Not playing" with nothing loaded); for the host check's `mini`. */
 const char *minibar_title(void);
 const char *minibar_line(void); /* the line under it */
