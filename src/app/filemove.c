@@ -422,8 +422,12 @@ static bool userdata_follow(library_t *lib, userdata_t *ud, const lib_moves_t *m
 	return ok;
 }
 
-void filemove_scan_started(userdata_t *ud) {
-	if (ud) userdata_moves_mark(ud, true);
+static void scan_starting(void *ud) {
+	userdata_moves_mark(ud, true);
+}
+
+void filemove_watch_scans(library_t *lib, userdata_t *ud) {
+	if (lib) library_on_scan_start(lib, ud ? scan_starting : NULL, ud);
 }
 
 bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx) {

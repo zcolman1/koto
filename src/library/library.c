@@ -4586,12 +4586,13 @@ static int64_t follow_batch(void) {
 }
 
 /* Old paths of moves that still wait, where there is a file again: noted, in a batch of their own ahead of this scan's.
- * What a playlist says of the path from now on is that file, not the one that moved away. */
+ * What a playlist says of the path from now on is that file, not the one that moved away. (The card ignores case; a
+ * change of case alone leaves the path to the same file.) */
 static bool follow_taken(library_writer_t *w, uint32_t scan_id) {
 	char sql[600];
 	snprintf(sql, sizeof sql, "INSERT INTO moves(batch, kind, old, new) SELECT DISTINCT %lld, 2, m.old, m.old FROM moves m"
-			 " JOIN tracks t ON t.path = m.old WHERE m.kind = 0"
-			 " AND (t.seen = %u OR t.id IN (SELECT id FROM temp.checked WHERE scan = %u))"
+			 " WHERE m.kind = 0 AND lower(m.old) <> lower(m.new) AND lower(m.old) IN (SELECT lower(t.path) FROM tracks t"
+			 " WHERE t.seen = %u OR t.id IN (SELECT id FROM temp.checked WHERE scan = %u))"
 			 " AND NOT EXISTS (SELECT 1 FROM moves x WHERE x.kind = 2 AND x.old = m.old AND x.id > m.id)",
 			 (long long)follow_batch(), (unsigned)scan_id, (unsigned)scan_id);
 	return exec(w, sql);
@@ -5377,6 +5378,10 @@ static bool move_followed(library_writer_t *w, const move_t *m) {
 		 * move any more, so it is made to name nothing. The row stays: user.db may know its batch as the last. */
 		"UPDATE moves SET old = '/' || old, new = '/' || new WHERE kind = 0 AND EXISTS (SELECT 1 FROM moves o"
 		" WHERE o.batch = moves.batch AND o.kind = 0 AND o.old = moves.new)",
+		/* Another file is at an old path now: as follow_taken. (The batch's number is made once for all rows.) */
+		"INSERT INTO moves(batch, kind, old, new) SELECT DISTINCT (SELECT (random() & 9223372036854775807) | 1), 2, old, old"
+		" FROM moves WHERE kind = 0 AND (old = ?4 OR (old >= ?7 AND old < ?8))"
+		" AND NOT EXISTS (SELECT 1 FROM moves x WHERE x.kind = 2 AND x.old = moves.old AND x.id > moves.id)",
 	};
 	int there = follows(w);
 	bool ok = there >= 0;

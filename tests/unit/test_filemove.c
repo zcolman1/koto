@@ -72,12 +72,9 @@ static int64_t now_ms(void) {
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static userdata_t *scan_ud; /* env_open's, which hears of each scan's start as the app's does */
-
 /* A whole scan, its covers pass too: true when it ended in LIB_SCAN_DONE and nothing runs any more. */
 static bool scan(library_t *l) {
 	if (!library_scan_start(l)) return false;
-	filemove_scan_started(scan_ud);
 	bool done = false;
 	int64_t deadline = now_ms() + 60000;
 	struct pollfd p = {.fd = library_event_fd(l), .events = POLLIN};
@@ -98,7 +95,7 @@ static bool env_open(env_t *e) {
 	CHECK(e->lib != NULL);
 	e->ud = userdata_open(e->state, NULL);
 	CHECK(e->ud != NULL);
-	scan_ud = e->ud;
+	filemove_watch_scans(e->lib, e->ud);
 	bool ok = e->lib && e->ud && scan(e->lib);
 	CHECK(ok);
 	return ok;
@@ -116,7 +113,6 @@ static void env_init(env_t *e) {
 
 static void env_free(env_t *e) {
 	if (e->ud) userdata_close(e->ud);
-	scan_ud = NULL;
 	if (e->lib) library_close(e->lib);
 	if (strncmp(e->dir, "/tmp/r1fmv", 10) != 0 || strchr(e->dir, '\'')) return; /* never anything else */
 	char cmd[256];
@@ -1068,11 +1064,34 @@ static void test_filemove_follow_mark_kept(void) {
 		CHECK(!follow(&e));
 		give_history(&e, "a.flac", false, 2);
 		move_outside(&e, "a.flac", "b.flac");
-		filemove_scan_started(e.ud);
+		CHECK(userdata_moves_mark(e.ud, true)); /* as its start does */
 		put_only(&e, "b.flac");
 		CHECK(!follow(&e)); /* its end */
 		give_history(&e, "b.flac", true, 1);
 		CHECK(scan(e.lib) && follow(&e) && has_history(&e, "b.flac", true, 3));
+	}
+	env_free(&e);
+}
+
+/* What is new to a path stays newer than the mark, though the rows it was made from have gone since. */
+static void test_filemove_follow_mark_cleared(void) {
+	env_t e;
+	env_init(&e);
+	copy_from(&e, ALBUM(1), "a.flac");
+	copy_from(&e, ALBUM(2), "z.flac");
+	if (env_open(&e)) {
+		char udb[160];
+		snprintf(udb, sizeof udb, "%s/user.db", e.state);
+		CHECK(!follow(&e));
+		ud_play_t row = {.day = "2026-01-01", .title = "t"};
+		for (int i = 0; i < 5; i++) CHECK(userdata_played(e.ud, "z.flac", UD_PLAY_LOG_FROM + 100 + i, &row));
+		CHECK(userdata_set_favourite(e.ud, "z.flac", true, 5000));
+		move_outside(&e, "a.flac", "b.flac");
+		CHECK(scan(e.lib));
+		CHECK(userdata_clear_plays(e.ud) && userdata_set_favourite(e.ud, "z.flac", false, 0));
+		CHECK(userdata_played(e.ud, "b.flac", UD_PLAY_LOG_FROM, &row) && userdata_set_favourite(e.ud, "b.flac", true, 5));
+		CHECK(follow(&e) && has_history(&e, "b.flac", true, 1));
+		sql(udb, "CREATE TEMP TABLE t(ok CHECK(ok)); INSERT INTO t SELECT count(*) = 1 FROM play_log WHERE path = 'b.flac'");
 	}
 	env_free(&e);
 }
@@ -1139,6 +1158,36 @@ static void test_filemove_follow_path_taken(void) {
 			CHECK(reads(&e, LIST, k == 0 ? "../D.flac\n" : "../A.flac\n") && !nothing_waits(&e));
 			CHECK(chmod(dir, 0755) == 0 && !follow(&e) && nothing_waits(&e) && reads(&e, "RO/ro.m3u8", "../Y.flac\n"));
 			CHECK(reads(&e, LIST, k == 0 ? "../D.flac\n" : "../A.flac\n"));
+		}
+		env_free(&e);
+	}
+}
+
+/* The same when Files put the other file there, and it moves or goes before a scan. */
+static void test_filemove_follow_path_taken_in_files(void) {
+	if (geteuid() == 0) return;
+	for (int k = 0; k < 2; k++) {
+		env_t e;
+		env_init(&e);
+		make_dir(&e, "RO");
+		make_dir(&e, "Playlists");
+		copy_from(&e, ALBUM(1), "A.flac");
+		copy_from(&e, ALBUM(3), "C.flac");
+		write_text(&e, "RO/ro.m3u8", "../A.flac\n");
+		write_text(&e, LIST, "../C.flac\n");
+		if (env_open(&e)) {
+			char dir[256];
+			path_in(&e, "RO", dir, sizeof dir);
+			move_outside(&e, "A.flac", "B.flac");
+			CHECK(scan(e.lib) && chmod(dir, 0555) == 0);
+			follow(&e);
+			CHECK(!nothing_waits(&e) && rename_in_files(&e, "C.flac", "A.flac") == FM_OK && lists_only(&e, LIST, "A.flac"));
+			if (k == 0) move_outside(&e, "A.flac", "D.flac");
+			else remove_file(&e, "A.flac");
+			CHECK(scan(e.lib));
+			follow(&e);
+			CHECK(!lists_only(&e, LIST, "B.flac"));
+			CHECK(chmod(dir, 0755) == 0);
 		}
 		env_free(&e);
 	}
@@ -1335,6 +1384,7 @@ static void test_filemove_follow_unreadable_folder(void) {
 		CHECK(scan(e.lib));
 		library_close(e.lib);
 		CHECK((e.lib = library_open(e.root, e.db, err, sizeof err)) != NULL);
+			filemove_watch_scans(e.lib, e.ud);
 		CHECK(chmod(bad, 0) == 0 && scan(e.lib));
 		CHECK(rename_in_files(&e, "z.flac", "y.flac") == FM_OK && rename_in_files(&e, "b.flac", "c.flac") == FM_OK);
 		CHECK(lists_only(&e, LIST, "c.flac") && nothing_waits(&e));
@@ -1400,6 +1450,7 @@ static void test_filemove_follow_start_up(void) {
 			CHECK(scan(e.lib));
 			library_close(e.lib); /* and the power goes; the card is changed again */
 			CHECK((e.lib = library_open(e.root, e.db, err, sizeof err)) != NULL);
+			filemove_watch_scans(e.lib, e.ud);
 			if (k % 3 < 2) move_outside(&e, "b.flac", now);
 			else copy_from(&e, ALBUM(2), "a.flac");
 			CHECK(follow(&e) && has_history(&e, "b.flac", true, 3));
@@ -1561,6 +1612,8 @@ static void test_filemove_follow_during_scan(void) {
 void run_filemove_tests(void) {
 	RUN(test_filemove_follow_clock);
 	RUN(test_filemove_follow_mark_kept);
+	RUN(test_filemove_follow_mark_cleared);
+	RUN(test_filemove_follow_path_taken_in_files);
 	RUN(test_filemove_follow_book_unknown);
 	RUN(test_filemove_follow_path_taken);
 	RUN(test_filemove_follow_recap_pages);

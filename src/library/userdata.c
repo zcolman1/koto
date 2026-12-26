@@ -68,7 +68,10 @@
  * above the newest one when the clock is behind it, so that newest first
  * holds whatever the clock says. */
 #define LATEST(now, column, table) "max(" now ", (SELECT coalesce(max(" column "), 0) + 1 FROM " table "))"
-#define ADDED(table) LATEST("?2", "added", table)
+/* And above moves_mark's (its column named as the table), also when the newest rows have gone since. */
+#define LATEST_MARKED(now, column, table) \
+	"max(" LATEST(now, column, table) ", coalesce((SELECT " table " FROM moves_mark), 0) + 1)"
+#define ADDED(table) LATEST_MARKED("?2", "added", table)
 #define BOOK_COLS "key, file, pos_ms, paused_at, played_at, finished"
 
 enum {
@@ -132,18 +135,18 @@ static const char *const query_sql[Q_COUNT] = {
 	[Q_DEL_ALBUM] = "DELETE FROM favourite_albums WHERE identity = ?1",
 	[Q_BOOK_GET] = "SELECT " BOOK_COLS " FROM books WHERE key = ?1",
 	/* An upsert, so that listened_ms (not in BOOK_COLS) is kept. */
-	[Q_BOOK_PUT] = "INSERT INTO books(" BOOK_COLS ") VALUES(?1, ?2, ?3, ?4, " LATEST("?5", "played_at", "books")
+	[Q_BOOK_PUT] = "INSERT INTO books(" BOOK_COLS ") VALUES(?1, ?2, ?3, ?4, " LATEST_MARKED("?5", "played_at", "books")
 				   ", ?6) ON CONFLICT(key) DO UPDATE SET file = excluded.file, pos_ms = excluded.pos_ms,"
 				   " paused_at = excluded.paused_at, played_at = excluded.played_at, finished = excluded.finished",
 	[Q_BOOK_LATEST] = "SELECT " BOOK_COLS " FROM books WHERE finished = 0 ORDER BY played_at DESC, rowid DESC LIMIT 1 OFFSET ?1",
 	/* A play: count + 1, last only grows. */
-	[Q_PLAYED] = "INSERT INTO plays(path, count, last) VALUES(?1, 1, " LATEST("?2", "last", "plays")
+	[Q_PLAYED] = "INSERT INTO plays(path, count, last) VALUES(?1, 1, " LATEST_MARKED("?2", "last", "plays")
 				 ") ON CONFLICT(path) DO UPDATE SET count = count + 1, last = excluded.last",
 	[Q_PLAY_COUNT] = "SELECT count FROM plays WHERE path = ?1",
 	[Q_DEL_PLAY] = "DELETE FROM plays WHERE path = ?1",
 	[Q_CLEAR_PLAYS] = "DELETE FROM plays",
-	[Q_PLAY_LOG_ADD] = "INSERT INTO play_log(at, day, path, title, artist, album, album_identity, duration_ms)"
-					   " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+	[Q_PLAY_LOG_ADD] = "INSERT INTO play_log(id, at, day, path, title, artist, album, album_identity, duration_ms)"
+					   " VALUES(" LATEST_MARKED("1", "id", "play_log") ", ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
 	[Q_CLEAR_PLAY_LOG] = "DELETE FROM play_log",
 	[Q_RECAP_SUMMARY_OFF] = "DELETE FROM recap_summary WHERE from_day <= ?1 AND to_day > ?1",
 	[Q_RECAP_COVERS_OFF] = "DELETE FROM recap_covers WHERE from_day <= ?1 AND to_day > ?1",
@@ -1158,16 +1161,24 @@ static bool durable_end(userdata_t *ud, bool ok, int64_t sync, const char *what)
 }
 
 bool userdata_moves_mark(userdata_t *ud, bool on) {
+	int64_t there = 0, sync;
 	if (!ud)
 		return false;
-	bool ok = sql_ok(ud, !on ? "DELETE FROM moves_mark" : "INSERT INTO moves_mark SELECT"
+	if (int_query(ud->db, "SELECT count(*) FROM moves_mark", &there) == SQLITE_OK && (there > 0) == on)
+		return true;
+	if (!on) {
+		if (sql_ok(ud, "DELETE FROM moves_mark"))
+			return true;
+		log_db(ud->db, "moves mark");
+		return false;
+	}
+	/* On the card before the scan: its moves are, and mean nothing without it. */
+	bool ok = durable_begin(ud, &sync) && sql_ok(ud, "INSERT INTO moves_mark SELECT"
 		" (SELECT coalesce(max(added), 0) FROM favourites), (SELECT coalesce(max(added), 0) FROM favourite_albums),"
 		" (SELECT coalesce(max(last), 0) FROM plays), (SELECT coalesce(max(played_at), 0) FROM books),"
 		" (SELECT coalesce(max(id), 0) FROM bookmarks), (SELECT coalesce(max(id), 0) FROM play_log)"
 		" WHERE NOT EXISTS (SELECT 1 FROM moves_mark)");
-	if (!ok)
-		log_db(ud->db, "moves mark");
-	return ok;
+	return durable_end(ud, ok, sync, "moves mark");
 }
 
 bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,

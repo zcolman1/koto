@@ -506,6 +506,8 @@ typedef struct {
 /* Starts a scan. False while one runs (or the thread cannot be made). Call
  * from the thread that opened the library. */
 bool library_scan_start(library_t *l);
+/* fn (NULL: none) is called in every library_scan_start that starts one, before the scan reads or writes a thing. */
+void library_on_scan_start(library_t *l, void (*fn)(void *ctx), void *ctx);
 /* A scan runs: from library_scan_start until just before its last event.
  * Call from the thread that opened the library. */
 bool library_scan_running(library_t *l);

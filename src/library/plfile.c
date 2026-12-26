@@ -606,7 +606,7 @@ pl_err_t plfile_follow(const char *abs_path, const char *root, plfile_moved_fn f
 	size_t len = 0, listed, n = 0;
 	hit_t *hits = NULL;
 	struct stat st;
-	if (stat(abs_path, &st) == 0 && st.st_size + 4096 + 1 > PL_FILE_MAX)
+	if (stat(abs_path, &st) == 0 && st.st_size > (off_t)PL_FILE_MAX - 4096 - 1)
 		return PL_FULL; /* slurp's cap, before the memory for it is taken */
 	char *text = slurp(abs_path, 0, &len), *dir = dir_of(abs_path);
 	pl_err_t rc = !text || !dir ? PL_IO : nul_line(text, len, &listed) ? PL_UNREADABLE : PL_OK;
