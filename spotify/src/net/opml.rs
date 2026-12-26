@@ -1,5 +1,5 @@
 //! `opml <path>`: the feeds an OPML file (another app's subscriptions) lists.
-use super::{out, Done, Error, MAX_DEPTH, OPML_MAX};
+use super::{feed::attr_text, out, Done, Error, MAX_DEPTH, OPML_MAX};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use serde::Serialize;
@@ -31,6 +31,7 @@ pub fn run(path: &Path, w: &mut dyn Write) -> Result<Done, Error> {
 /// Every outline with an `xmlUrl`, nested ones too, in the file's order; its title is `title`, else `text`.
 pub fn parse(xml: &[u8]) -> Result<Vec<Sub>, Error> {
     let mut r = Reader::from_reader(xml);
+    r.config_mut().allow_dangling_amp = true;
     let mut subs = Vec::new();
     let mut depth = 0usize;
     loop {
@@ -48,7 +49,7 @@ pub fn parse(xml: &[u8]) -> Result<Vec<Sub>, Error> {
                 }
                 let (mut feed, mut title, mut text) = (String::new(), String::new(), String::new());
                 for a in e.attributes().flatten() {
-                    let v = || a.unescape_value().map(|v| v.trim().to_string()).unwrap_or_default();
+                    let v = || attr_text(&a);
                     match a.key.as_ref().to_ascii_lowercase().as_slice() {
                         b"xmlurl" => feed = v(),
                         b"title" => title = v(),
@@ -100,6 +101,14 @@ mod tests {
         assert_eq!(out.lines().next(), Some(r#"{"feed":"https://example.com/first.xml","title":"First Show"}"#));
         assert_eq!(out.lines().count(), 3);
         assert!(matches!(run(&path, &mut Vec::new()), Err(crate::net::Error::Io(_))));
+    }
+
+    // Apps that write addresses unescaped: the subscription is kept, not dropped without a word.
+    #[test]
+    fn opml_bare_ampersand_is_kept() {
+        let subs = parse(br#"<opml><body><outline text="Q & A" xmlUrl="http://x/rss?a=1&b=2"/></body></opml>"#).unwrap();
+        let got: Vec<(&str, &str)> = subs.iter().map(|s| (s.feed.as_str(), s.title.as_str())).collect();
+        assert_eq!(got, [("http://x/rss?a=1&b=2", "Q & A")]);
     }
 
     #[test]
