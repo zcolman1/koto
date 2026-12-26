@@ -2762,7 +2762,10 @@ static void buttons_moved(void *ctx, const char *old_rel, const char *new_rel, c
 void player_library_event(const lib_event_t *ev) {
 	/* What moved on a computer keeps its favourites and plays: as the covers begin, which can take minutes, and at the
 	 * scan's end, when library.db is free again. */
-	if (ev->type == LIB_SCAN_STARTED) fop.followed = false;
+	if (ev->type == LIB_SCAN_STARTED) {
+		fop.followed = false;
+		filemove_scan_started(app.ud);
+	}
 	bool end = ev->type == LIB_SCAN_DONE || ev->type == LIB_SCAN_FAILED;
 	if (end || (ev->type == LIB_COVERS_PROGRESS && !fop.followed)) {
 		fop.followed = true;

@@ -76,20 +76,24 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
  * folders), and the album identities. No new one is an old one of the same batch. */
 typedef struct {
 	int64_t batch; /* its number, not 0 */
-	int64_t since; /* when the first of its new files was seen: what a new path has from before that is not theirs */
 	const char *const *olds, *const *news, *const *old_ids, *const *new_ids;
 	size_t n, n_ids;
 } ud_moves_t;
-/* The key of the book the file is in now (library_book_of); false when it is in none. */
-typedef bool (*ud_book_of_fn)(void *ctx, const char *file, char *key, size_t cap);
+/* The key of the book the file is in now (library_book_of); 1, 0 when it is in none, -1 when that cannot be told. */
+typedef int (*ud_book_of_fn)(void *ctx, const char *file, char *key, size_t cap);
 /* Favourites, plays, books, bookmarks and play_log follow the n batches at m, in order, and the album identities as in
- * userdata_paths_moved. What the new path or identity has from before since is of a file long gone, and makes way; what
+ * userdata_paths_moved. What the new path or identity has from before
+ * userdata_moves_mark is of a file long gone, and makes way; what
  * it got since is the file's own (played while the scan still ran), and is added. A book's place
  * goes with its file, to the book that is in now. The last batch's number is remembered: those up to it are passed over
  * the next time, *before (may be NULL) being how many. One transaction, on the card when this returns; false on error
  * (logged), user.db as it was. */
 bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,
 						  size_t *before);
+/* As a scan starts: remembers how far each table is, unless it does already (on: since a scan cut short). What comes
+ * later is of the files as that scan finds them; not told by the clock, which may go back. Forgotten (on false) once a
+ * whole scan's moves are followed. Without it whatever a new path has counts as the moved file's. */
+bool userdata_moves_mark(userdata_t *ud, bool on);
 
 /* One play's copy for the recap's log. day is the local YYYY-MM-DD of now (listen_day). */
 typedef struct {

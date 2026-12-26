@@ -292,8 +292,8 @@ typedef struct {
 typedef struct {
 	const char *root;
 	struct {
-		move_t *v;
-		size_t n;
+		move_t *v, *taken; /* taken: old paths of earlier scans' where another file is */
+		size_t n, n_taken;
 	} *m;
 	size_t n;
 } follow_t;
@@ -302,15 +302,21 @@ static int cmp_moves(const void *a, const void *b) {
 	return strcmp(((const move_t *)a)->old, ((const move_t *)b)->old);
 }
 
-/* plfile_follow's: an entry's new place, through each scan's moves in turn. Only when nothing is at the old one any more
+static const move_t *find_move(const move_t *v, size_t n, const char *old) {
+	move_t key = {.old = old};
+	return bsearch(&key, v, n, sizeof *v, cmp_moves);
+}
+
+/* plfile_follow's: an entry's new place, through each scan's moves in turn, from the last time another file took its
+ * path (moves that wait for one playlist are gone over for all). Only when nothing is at the old one any more
  * (or it is the same file: a change of case on the card): an entry whose file is there means that file, whatever moved
  * away from there. So to follow twice is to follow once, and a playlist the computer has updated already stays. */
 static bool entry_moved(void *ctx, const char *abs, char **now) {
 	const follow_t *f = ctx;
 	const char *first = abs + strlen(f->root) + 1, *at = first;
 	for (size_t i = 0; i < f->n; i++) {
-		move_t key = {.old = at};
-		const move_t *hit = bsearch(&key, f->m[i].v, f->m[i].n, sizeof *f->m[i].v, cmp_moves);
+		if (find_move(f->m[i].taken, f->m[i].n_taken, first)) at = first;
+		const move_t *hit = find_move(f->m[i].v, f->m[i].n, at);
 		if (hit) at = hit->new;
 	}
 	if (strcmp(at, first) == 0) return true;
@@ -330,19 +336,29 @@ static bool entry_moved(void *ctx, const char *abs, char **now) {
 }
 
 static void free_follow(follow_t *f) {
-	for (size_t i = 0; f->m && i < f->n; i++) free(f->m[i].v);
+	for (size_t i = 0; f->m && i < f->n; i++) {
+		free(f->m[i].v);
+		free(f->m[i].taken);
+	}
 	free(f->m);
+}
+
+/* A batch's moves of a kind, sorted; NULL when memory ran out. */
+static move_t *sorted_moves(const lib_batch_t *b, int kind, size_t *n) {
+	*n = b->n[kind];
+	move_t *v = malloc((*n ? *n : 1) * sizeof *v);
+	for (size_t k = 0; v && k < *n; k++) v[k] = (move_t){b->olds[kind][k], b->news[kind][k]};
+	if (v) qsort(v, *n, sizeof *v, cmp_moves);
+	return v;
 }
 
 static bool make_follow(follow_t *f, const lib_moves_t *b) {
 	if (!(f->m = calloc(b->n, sizeof *f->m))) return false;
 	f->n = b->n;
 	for (size_t i = 0; i < b->n; i++) {
-		size_t n = f->m[i].n = b->v[i].n[LIB_MOVED_FILE];
-		move_t *v = f->m[i].v = malloc((n ? n : 1) * sizeof *v);
-		if (!v) return false;
-		for (size_t k = 0; k < n; k++) v[k] = (move_t){b->v[i].olds[LIB_MOVED_FILE][k], b->v[i].news[LIB_MOVED_FILE][k]};
-		qsort(v, n, sizeof *v, cmp_moves);
+		f->m[i].v = sorted_moves(&b->v[i], LIB_MOVED_FILE, &f->m[i].n);
+		f->m[i].taken = sorted_moves(&b->v[i], LIB_MOVED_TAKEN, &f->m[i].n_taken);
+		if (!f->m[i].v || !f->m[i].taken) return false;
 	}
 	return true;
 }
@@ -362,7 +378,7 @@ static bool playlists_follow(library_t *lib, const lib_moves_t *moves) {
 		struct stat st;
 		if (rc != PL_OK) fprintf(stderr, "filemove: playlist %s did not follow (%d)\n", paths[i], (int)rc);
 		/* (one too long or not text would not the next time either, nor one that is gone) */
-		if (rc == PL_IO && !(lstat(paths[i], &st) != 0 && errno == ENOENT)) left++;
+		if (rc == PL_IO && !(lstat(paths[i], &st) != 0 && (errno == ENOENT || errno == ENOTDIR))) left++;
 		if (changed) library_playlist_saved(lib, paths[i]); /* the covers its row shows */
 		files += changed > 0;
 		entries += changed;
@@ -374,7 +390,7 @@ static bool playlists_follow(library_t *lib, const lib_moves_t *moves) {
 	return ok && !left;
 }
 
-static bool book_of(void *ctx, const char *file, char *key, size_t cap) {
+static int book_of(void *ctx, const char *file, char *key, size_t cap) {
 	return library_book_of(ctx, file, key, cap);
 }
 
@@ -388,7 +404,7 @@ static bool userdata_follow(library_t *lib, userdata_t *ud, const lib_moves_t *m
 	for (size_t i = 0; i < m->n; i++) {
 		const lib_batch_t *b = &m->v[i];
 #define STRS(p) ((const char *const *)(p))
-		u[i] = (ud_moves_t){.batch = b->batch, .since = b->since,
+		u[i] = (ud_moves_t){.batch = b->batch,
 							.olds = STRS(b->olds[LIB_MOVED_FILE]), .news = STRS(b->news[LIB_MOVED_FILE]),
 							.old_ids = STRS(b->olds[LIB_MOVED_ALBUM]), .new_ids = STRS(b->news[LIB_MOVED_ALBUM]),
 							.n = b->n[LIB_MOVED_FILE], .n_ids = b->n[LIB_MOVED_ALBUM]};
@@ -399,21 +415,30 @@ static bool userdata_follow(library_t *lib, userdata_t *ud, const lib_moves_t *m
 		files += u[i].n;
 		albums += u[i].n_ids;
 	}
-	*moved = ok && before < m->n;
+	*moved = files || albums;
 	if (*moved)
 		printf("filemove: user.db followed %zu files, %zu albums in %lld ms\n", files, albums, (long long)(now_ms() - t0));
 	free(u);
 	return ok;
 }
 
+void filemove_scan_started(userdata_t *ud) {
+	if (ud) userdata_moves_mark(ud, true);
+}
+
 bool filemove_follow_scan(library_t *lib, userdata_t *ud, fm_followed_fn followed, void *ctx) {
 	lib_moves_t m;
-	bool moved = false;
-	if (!lib || !ud || !library_moves(lib, &m)) return false;
-	bool ok = userdata_follow(lib, ud, &m, followed, ctx, &moved);
-	/* While a scan holds library.db the playlists wait: their rows could not be written. */
-	if (!library_scan_running(lib) && playlists_follow(lib, &m) && ok && !library_moves_taken(lib, &m))
-		fprintf(stderr, "filemove: the moves are taken later\n");
-	library_moves_free(&m);
+	bool moved = false, ok = true;
+	if (!lib || !ud) return false;
+	bool idle = !library_scan_running(lib);
+	if (library_moves(lib, &m, &ok)) {
+		ok = userdata_follow(lib, ud, &m, followed, ctx, &moved);
+		/* While a scan holds library.db the playlists wait: their rows could not be written. */
+		if (idle && playlists_follow(lib, &m) && ok && !library_moves_taken(lib, &m))
+			fprintf(stderr, "filemove: the moves are taken later\n");
+		library_moves_free(&m);
+	}
+	/* The last scan was whole and all it found is followed: the next one is marked anew. */
+	if (idle && ok && !library_moves_noted(lib)) userdata_moves_mark(ud, false);
 	return moved;
 }

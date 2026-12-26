@@ -3645,17 +3645,14 @@ static const char *const writer_sql[W_COUNT] = {
 /* Files moved on a computer (follow_rows). Both tables are made as the first whole scan ends: until then a path is new
  * only to this library. fresh is each path put since the last whole scan, noted in the transaction that writes the
  * track, so that scans cut short forget none: kind 0 is one that was there (its file, or its tags, are others now), 1 a
- * new one, 2 a new one whose title is its file's name; at is when it was first noted. moves is what the scans found
- * moved, for library_moves: a batch is one scan's, its number random (user.db remembers it, and may outlive this file);
- * since is when the first of its new files was noted; kind is a LIB_MOVED_*. */
+ * new one, 2 a new one whose title is its file's name. moves is what the scans found moved, for library_moves: a batch
+ * is one scan's, its number random (user.db remembers it, and may outlive this file); kind is a LIB_MOVED_*. */
 #define FOLLOW_TABLES                                                                                            \
-	"CREATE TABLE IF NOT EXISTS fresh(path TEXT PRIMARY KEY, kind INTEGER NOT NULL, at INTEGER NOT NULL)"        \
-	" WITHOUT ROWID;"                                                                                            \
+	"CREATE TABLE IF NOT EXISTS fresh(path TEXT PRIMARY KEY, kind INTEGER NOT NULL) WITHOUT ROWID;"              \
 	"CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY AUTOINCREMENT, batch INTEGER NOT NULL,"             \
-	" since INTEGER NOT NULL, kind INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL);"
+	" kind INTEGER NOT NULL, old TEXT NOT NULL, new TEXT NOT NULL);"
 #define FOLLOW_NOTE                                                                                              \
-	"INSERT INTO fresh(path, kind, at) VALUES(?1, CASE WHEN EXISTS(SELECT 1 FROM tracks WHERE path = ?1) THEN 0 ELSE ?2 END," \
-	" CAST(strftime('%s', 'now') AS INTEGER))"                                                                   \
+	"INSERT INTO fresh(path, kind) VALUES(?1, CASE WHEN EXISTS(SELECT 1 FROM tracks WHERE path = ?1) THEN 0 ELSE ?2 END)" \
 	" ON CONFLICT(path) DO UPDATE SET kind = CASE WHEN kind = 0 THEN 0 ELSE ?2 END"
 
 struct library_writer {
@@ -3750,11 +3747,14 @@ static void r1_file_sig(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
 	sqlite3_result_int64(ctx, (sqlite3_int64)h);
 }
 
-/* The tables of moved files are there. */
-static bool follows(library_writer_t *w) {
+/* The tables of moved files are there: 1 or 0, -1 on an error (logged). */
+static int follows(library_writer_t *w) {
 	int64_t there = 0;
-	return int_query(w->db, "SELECT count(*) FROM main.sqlite_schema WHERE name IN ('fresh', 'moves')", &there) == SQLITE_OK &&
-		   there == 2;
+	if (int_query(w->db, "SELECT count(*) FROM main.sqlite_schema WHERE name IN ('fresh', 'moves')", &there) != SQLITE_OK) {
+		log_db(w->db, "moved files");
+		return -1;
+	}
+	return there == 2;
 }
 
 /* library_writer_open, waiting up to busy_ms for a busy database (from the open on); with old, the database a
@@ -3801,7 +3801,7 @@ static library_writer_t *writer_open(library_t *l, int busy_ms, bool old) {
 		sqlite3_step(m) == SQLITE_ROW)
 		w->max_added = sqlite3_column_int64(m, 0);
 	sqlite3_finalize(m);
-	if (old && follows(w) &&
+	if (old && follows(w) == 1 &&
 		(sqlite3_create_function_v2(w->db, "r1_file_sig", 9, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, r1_file_sig, NULL,
 									NULL, NULL) != SQLITE_OK ||
 		 sqlite3_prepare_v3(w->db, FOLLOW_NOTE, -1, SQLITE_PREPARE_PERSISTENT, &w->note, NULL) != SQLITE_OK))
@@ -4579,6 +4579,24 @@ static int64_t follow_count(library_writer_t *w, const char *sql) {
 	return -1;
 }
 
+static int64_t follow_batch(void) {
+	int64_t batch;
+	sqlite3_randomness(sizeof batch, &batch);
+	return (batch & INT64_MAX) | 1; /* never 0: none */
+}
+
+/* Old paths of moves that still wait, where there is a file again: noted, in a batch of their own ahead of this scan's.
+ * What a playlist says of the path from now on is that file, not the one that moved away. */
+static bool follow_taken(library_writer_t *w, uint32_t scan_id) {
+	char sql[600];
+	snprintf(sql, sizeof sql, "INSERT INTO moves(batch, kind, old, new) SELECT DISTINCT %lld, 2, m.old, m.old FROM moves m"
+			 " JOIN tracks t ON t.path = m.old WHERE m.kind = 0"
+			 " AND (t.seen = %u OR t.id IN (SELECT id FROM temp.checked WHERE scan = %u))"
+			 " AND NOT EXISTS (SELECT 1 FROM moves x WHERE x.kind = 2 AND x.old = m.old AND x.id > m.id)",
+			 (long long)follow_batch(), (unsigned)scan_id, (unsigned)scan_id);
+	return exec(w, sql);
+}
+
 static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
 	int64_t n = follow_count(w, "SELECT count(*) FROM (SELECT 1 FROM fresh WHERE kind > 0 LIMIT 1)");
 	if (n <= 0) /* as after most scans */
@@ -4596,18 +4614,16 @@ static bool follow_rows(library_writer_t *w, uint32_t scan_id) {
 	}
 	if (n == 0 || !exec(w, FOLLOW_ALONE) || (n = follow_count(w, "SELECT count(*) FROM temp.follow")) <= 0)
 		return n == 0;
-	int64_t batch, since = follow_count(w, "SELECT min(at) FROM fresh WHERE kind > 0");
-	sqlite3_randomness(sizeof batch, &batch);
-	batch = (batch & INT64_MAX) | 1; /* never 0: none */
+	int64_t batch = follow_batch();
 	char *moves = sqlite3_mprintf(
-		"INSERT INTO moves(batch, since, kind, old, new) SELECT %lld, %lld, 0, o.path, n.path FROM temp.follow f"
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 0, o.path, n.path FROM temp.follow f"
 		" JOIN tracks o ON o.id = f.old JOIN tracks n ON n.id = f.new;"
-		"INSERT INTO moves(batch, since, kind, old, new) SELECT %lld, %lld, 1, a.identity, b.identity FROM temp.whole m"
+		"INSERT INTO moves(batch, kind, old, new) SELECT %lld, 1, a.identity, b.identity FROM temp.whole m"
 		" JOIN albums a ON a.id = m.was JOIN albums b ON b.id = m.now;"
-		"DELETE FROM moves WHERE batch NOT IN"
-		" (SELECT batch FROM moves GROUP BY batch ORDER BY max(id) DESC LIMIT " FOLLOW_BATCHES ")",
-		(long long)batch, (long long)since, (long long)batch, (long long)since);
-	bool ok = since >= 0 && moves && exec(w, FOLLOW_WHOLE) && exec(w, moves);
+		"DELETE FROM moves WHERE id < (SELECT min(lo) FROM (SELECT min(id) lo FROM moves WHERE kind = 0 GROUP BY batch"
+		" ORDER BY lo DESC LIMIT " FOLLOW_BATCHES "))",
+		(long long)batch, (long long)batch);
+	bool ok = moves && exec(w, FOLLOW_WHOLE) && exec(w, moves);
 	sqlite3_free(moves);
 	if (ok)
 		printf("library: %lld files moved on the card\n", (long long)n);
@@ -4619,7 +4635,7 @@ static bool follow_moved(library_writer_t *w, uint32_t scan_id) {
 	if (w->note) {
 		if (!exec(w, "SAVEPOINT follow"))
 			return false;
-		if (!follow_rows(w, scan_id))
+		if (!follow_taken(w, scan_id) || !follow_rows(w, scan_id))
 			exec(w, "ROLLBACK TO follow");
 		if (!exec(w, "RELEASE follow"))
 			return false;
@@ -4947,14 +4963,16 @@ static bool add_move(lib_batch_t *b, size_t *cap, sqlite3_stmt *s) {
 	return ok;
 }
 
-bool library_moves(library_t *l, lib_moves_t *out) {
+bool library_moves(library_t *l, lib_moves_t *out, bool *read) {
 	memset(out, 0, sizeof *out);
 	int64_t there = 0;
-	if (!l || int_query(l->db, "SELECT count(*) FROM main.sqlite_schema WHERE name = 'moves'", &there) != SQLITE_OK ||
-		!there)
+	bool can = l && int_query(l->db, "SELECT count(*) FROM main.sqlite_schema WHERE name = 'moves'", &there) == SQLITE_OK;
+	if (read)
+		*read = can;
+	if (!can || !there)
 		return false;
 	sqlite3_stmt *s = NULL;
-	bool ok = sqlite3_prepare_v2(l->db, "SELECT batch, kind, old, new, id, since FROM main.moves ORDER BY id", -1, &s,
+	bool ok = sqlite3_prepare_v2(l->db, "SELECT batch, kind, old, new, id FROM main.moves ORDER BY id", -1, &s,
 								 NULL) == SQLITE_OK;
 	int rc = SQLITE_DONE;
 	size_t cap[LIB_MOVED_KINDS] = {0};
@@ -4965,7 +4983,7 @@ bool library_moves(library_t *l, lib_moves_t *out) {
 			if (!(ok = v != NULL))
 				break;
 			out->v = v;
-			v[out->n++] = (lib_batch_t){.batch = batch, .since = sqlite3_column_int64(s, 5)};
+			v[out->n++] = (lib_batch_t){.batch = batch};
 			memset(cap, 0, sizeof cap);
 		}
 		ok = add_move(&out->v[out->n - 1], cap, s);
@@ -4977,6 +4995,8 @@ bool library_moves(library_t *l, lib_moves_t *out) {
 	sqlite3_finalize(s);
 	if (!ok)
 		library_moves_free(out);
+	if (read)
+		*read = ok;
 	return ok && out->n > 0;
 }
 
@@ -4995,18 +5015,30 @@ bool library_moves_taken(library_t *l, const lib_moves_t *m) {
 	return ok;
 }
 
-bool library_book_of(library_t *l, const char *rel, char *key, size_t cap) {
+int library_book_of(library_t *l, const char *rel, char *key, size_t cap) {
 	sqlite3_stmt *s = NULL;
-	if (!l || !rel || sqlite3_prepare_v2(l->db, "SELECT path FROM main.tracks WHERE album_id = (SELECT album_id FROM"
-		" main.tracks WHERE path = ?1 AND is_book = 1) AND is_book = 1 ORDER BY disc, number, path LIMIT 1", -1, &s,
-		NULL) != SQLITE_OK)
-		return false;
-	sqlite3_bind_text(s, 1, rel, -1, SQLITE_STATIC);
-	bool ok = sqlite3_step(s) == SQLITE_ROW && (size_t)sqlite3_column_bytes(s, 0) < cap;
-	if (ok)
+	if (!l || !rel)
+		return 0;
+	int rc = sqlite3_prepare_v2(l->db, "SELECT path FROM main.tracks WHERE album_id = (SELECT album_id FROM"
+		" main.tracks WHERE path = ?1 AND is_book = 1) AND is_book = 1 ORDER BY disc, number, path LIMIT 1", -1, &s, NULL);
+	if (rc == SQLITE_OK) {
+		sqlite3_bind_text(s, 1, rel, -1, SQLITE_STATIC);
+		rc = sqlite3_step(s);
+	}
+	int got = rc == SQLITE_DONE ? 0 : rc == SQLITE_ROW ? (size_t)sqlite3_column_bytes(s, 0) < cap : -1;
+	if (got > 0)
 		snprintf(key, cap, "%s", (const char *)sqlite3_column_text(s, 0));
+	else if (got < 0)
+		log_db(l->db, "book of a file");
 	sqlite3_finalize(s);
-	return ok;
+	return got;
+}
+
+bool library_moves_noted(library_t *l) {
+	int64_t n = 0;
+	if (int_query(l->db, "SELECT count(*) FROM main.sqlite_schema WHERE name = 'fresh'", &n) == SQLITE_OK && !n)
+		return false;
+	return int_query(l->db, "SELECT count(*) FROM (SELECT 1 FROM main.fresh LIMIT 1)", &n) != SQLITE_OK || n > 0;
 }
 
 bool library_playlist_paths(library_t *l, char ***out, size_t *n) {
@@ -5346,8 +5378,9 @@ static bool move_followed(library_writer_t *w, const move_t *m) {
 		"UPDATE moves SET old = '/' || old, new = '/' || new WHERE kind = 0 AND EXISTS (SELECT 1 FROM moves o"
 		" WHERE o.batch = moves.batch AND o.kind = 0 AND o.old = moves.new)",
 	};
-	bool ok = true;
-	for (size_t i = 0; ok && i < sizeof sql / sizeof sql[0] && follows(w); i++) {
+	int there = follows(w);
+	bool ok = there >= 0;
+	for (size_t i = 0; ok && there && i < sizeof sql / sizeof sql[0]; i++) {
 		sqlite3_stmt *s = NULL;
 		if ((ok = sqlite3_prepare_v2(w->db, sql[i], -1, &s, NULL) == SQLITE_OK)) {
 			move_bind(s, m);

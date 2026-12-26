@@ -72,9 +72,12 @@ static int64_t now_ms(void) {
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static userdata_t *scan_ud; /* env_open's, which hears of each scan's start as the app's does */
+
 /* A whole scan, its covers pass too: true when it ended in LIB_SCAN_DONE and nothing runs any more. */
 static bool scan(library_t *l) {
 	if (!library_scan_start(l)) return false;
+	filemove_scan_started(scan_ud);
 	bool done = false;
 	int64_t deadline = now_ms() + 60000;
 	struct pollfd p = {.fd = library_event_fd(l), .events = POLLIN};
@@ -95,6 +98,7 @@ static bool env_open(env_t *e) {
 	CHECK(e->lib != NULL);
 	e->ud = userdata_open(e->state, NULL);
 	CHECK(e->ud != NULL);
+	scan_ud = e->ud;
 	bool ok = e->lib && e->ud && scan(e->lib);
 	CHECK(ok);
 	return ok;
@@ -112,6 +116,7 @@ static void env_init(env_t *e) {
 
 static void env_free(env_t *e) {
 	if (e->ud) userdata_close(e->ud);
+	scan_ud = NULL;
 	if (e->lib) library_close(e->lib);
 	if (strncmp(e->dir, "/tmp/r1fmv", 10) != 0 || strchr(e->dir, '\'')) return; /* never anything else */
 	char cmd[256];
@@ -633,7 +638,7 @@ static void put_only(const env_t *e, const char *rel) {
 
 static bool nothing_waits(const env_t *e) {
 	lib_moves_t m;
-	bool any = library_moves(e->lib, &m);
+	bool any = library_moves(e->lib, &m, NULL);
 	if (any) library_moves_free(&m);
 	return !any;
 }
@@ -888,7 +893,7 @@ static void test_filemove_follow_waiting(void) {
 		follow(&e);
 		CHECK(lists_only(&e, "Playlists/p.m3u8", "d.flac") && has_history(&e, "d.flac", true, 2));
 		lib_moves_t m;
-		CHECK(!library_moves(e.lib, &m));
+		CHECK(!library_moves(e.lib, &m, NULL));
 
 		/* Ten scans' moves wait for a playlist; one further behind is given up, and stays as it is. */
 		char at[40] = "d.flac", next[40], was[40] = "d.flac";
@@ -922,11 +927,11 @@ static void test_filemove_follow_busy(void) {
 		CHECK(w && library_writer_begin(w));
 		CHECK(follow(&e) && has_history(&e, "b.flac", true, 2));
 		lib_moves_t m;
-		CHECK(library_moves(e.lib, &m));
+		CHECK(library_moves(e.lib, &m, NULL));
 		library_moves_free(&m);
 		CHECK(library_writer_commit(w));
 		library_writer_close(w);
-		CHECK(!follow(&e) && has_history(&e, "b.flac", true, 2) && !library_moves(e.lib, &m));
+		CHECK(!follow(&e) && has_history(&e, "b.flac", true, 2) && !library_moves(e.lib, &m, NULL));
 	}
 	env_free(&e);
 }
@@ -1008,6 +1013,162 @@ static void test_filemove_follow_books(void) {
 		CHECK(scan(e.lib) && userdata_book_put(e.ud, "Audiobooks/b.mp3", &now) && follow(&e));
 		CHECK(!userdata_book_get(e.ud, "Audiobooks/a.mp3", &g));
 		CHECK(userdata_book_get(e.ud, "Audiobooks/b.mp3", &g) && g.pos_ms == 7 && strcmp(g.file, "Audiobooks/b.mp3") == 0);
+	}
+	env_free(&e);
+}
+
+static bool bookmarks_are(const env_t *e, const char *key, int n, int pos);
+
+/* What a path had before the scan is told from what it got since by user.db itself: the clock was years ahead once, and
+ * goes back while the scan runs. */
+static void test_filemove_follow_clock(void) {
+	const int64_t ahead = 4000000000;
+	for (int k = 0; k < 2; k++) {
+		env_t e;
+		env_init(&e);
+		make_dir(&e, "Audiobooks");
+		copy_from(&e, ALBUM(1), "01.flac");
+		copy_from(&e, ALBUM(2), "02.flac");
+		copy_from(&e, "build/fixtures/mono_s16_44k.wav", "Audiobooks/old.wav");
+		copy_from(&e, "build/fixtures/tone.mp3", "Audiobooks/b.wav");
+		if (env_open(&e)) {
+			char udb[160];
+			snprintf(udb, sizeof udb, "%s/user.db", e.state);
+			CHECK(userdata_set_favourite(e.ud, "01.flac", true, ahead) && userdata_played(e.ud, "01.flac", ahead, NULL));
+			give_history(&e, "02.flac", k == 1, 2);
+			remove_file(&e, "01.flac");
+			CHECK(scan(e.lib) && !follow(&e));
+			move_outside(&e, "02.flac", "01.flac");
+			CHECK(scan(e.lib));
+			if (k) {
+				sql(udb, "INSERT INTO play_log(at, day, path, title, artist, album, album_identity, duration_ms) VALUES"
+						 " (5, '2026-01-01', '01.flac', 'two', '', '', '', 1)");
+				CHECK(userdata_played(e.ud, "01.flac", 5, NULL) && userdata_set_favourite(e.ud, "01.flac", true, 5));
+				CHECK(userdata_bookmark_add(e.ud, "01.flac", "01.flac", 70, 5));
+			}
+			/* (a play since is in one count with the old song's: they cannot be told apart, and none is taken away) */
+			CHECK(follow(&e) && has_history(&e, "01.flac", k == 1, k ? 4 : 2));
+			if (k) {
+				CHECK(bookmarks_are(&e, "01.flac", 1, 70));
+				sql(udb, "CREATE TEMP TABLE t(ok CHECK(ok)); INSERT INTO t SELECT count(*) = 1 FROM play_log WHERE path = '01.flac';"
+						 "INSERT INTO t SELECT added > 4000000000 FROM favourites WHERE path = '01.flac';" /* when it was made one again */
+						 "INSERT INTO t SELECT count(*) = 0 FROM moves_mark");
+			}
+		}
+		env_free(&e);
+	}
+}
+
+/* A scan cut short keeps the mark of its start: what a new file got since then is its own at the next one too. */
+static void test_filemove_follow_mark_kept(void) {
+	env_t e;
+	env_init(&e);
+	copy_from(&e, ALBUM(1), "a.flac");
+	if (env_open(&e)) {
+		CHECK(!follow(&e));
+		give_history(&e, "a.flac", false, 2);
+		move_outside(&e, "a.flac", "b.flac");
+		filemove_scan_started(e.ud);
+		put_only(&e, "b.flac");
+		CHECK(!follow(&e)); /* its end */
+		give_history(&e, "b.flac", true, 1);
+		CHECK(scan(e.lib) && follow(&e) && has_history(&e, "b.flac", true, 3));
+	}
+	env_free(&e);
+}
+
+static int book_unknown(void *ctx, const char *file, char *key, size_t cap) {
+	(void)ctx;
+	(void)file;
+	(void)key;
+	(void)cap;
+	return -1;
+}
+static int book_x(void *ctx, const char *file, char *key, size_t cap) {
+	(void)ctx;
+	(void)file;
+	snprintf(key, cap, "2.wav");
+	return 1;
+}
+
+/* library.db cannot say which book a file is in: nothing is followed, and all of it the next time. */
+static void test_filemove_follow_book_unknown(void) {
+	env_t e;
+	env_init(&e);
+	copy_from(&e, ALBUM(1), "a.flac");
+	if (env_open(&e)) {
+		userdata_book_t b = {.file = "1.wav", .pos_ms = 300, .played_at = 5}, g;
+		const char *olds[] = {"1.wav"}, *news[] = {"9.wav"};
+		ud_moves_t m = {.batch = 7, .olds = olds, .news = news, .n = 1};
+		size_t before;
+		CHECK(userdata_book_put(e.ud, "1.wav", &b));
+		CHECK(!userdata_files_moved(e.ud, &m, 1, book_unknown, NULL, &before));
+		CHECK(userdata_book_get(e.ud, "1.wav", &g) && strcmp(g.file, "1.wav") == 0);
+		CHECK(userdata_files_moved(e.ud, &m, 1, book_x, NULL, &before) && before == 0);
+		CHECK(userdata_book_get(e.ud, "2.wav", &g) && strcmp(g.file, "9.wav") == 0 && g.pos_ms == 300);
+	}
+	env_free(&e);
+}
+
+/* Moves wait for one playlist while another file takes an old path: what the other playlists say of it is that file,
+ * moved or deleted later. */
+static void test_filemove_follow_path_taken(void) {
+	if (geteuid() == 0) return;
+	for (int k = 0; k < 2; k++) {
+		env_t e;
+		env_init(&e);
+		make_dir(&e, "RO");
+		make_dir(&e, "Playlists");
+		copy_from(&e, ALBUM(1), "A.flac");
+		copy_from(&e, ALBUM(2), "X.flac");
+		write_text(&e, "RO/ro.m3u8", "../X.flac\n");
+		write_text(&e, LIST, "../X.flac\n");
+		if (env_open(&e)) {
+			char dir[256];
+			path_in(&e, "RO", dir, sizeof dir);
+			move_outside(&e, "A.flac", "B.flac");
+			move_outside(&e, "X.flac", "Y.flac");
+			CHECK(scan(e.lib) && chmod(dir, 0555) == 0 && follow(&e));
+			copy_from(&e, ALBUM(3), "A.flac");
+			write_text(&e, LIST, "../A.flac\n");
+			CHECK(scan(e.lib) && !follow(&e) && reads(&e, LIST, "../A.flac\n"));
+			CHECK(scan(e.lib) && !follow(&e));
+			if (k == 0) move_outside(&e, "A.flac", "D.flac");
+			else remove_file(&e, "A.flac");
+			CHECK(scan(e.lib) && follow(&e) == (k == 0));
+			CHECK(reads(&e, LIST, k == 0 ? "../D.flac\n" : "../A.flac\n") && !nothing_waits(&e));
+			CHECK(chmod(dir, 0755) == 0 && !follow(&e) && nothing_waits(&e) && reads(&e, "RO/ro.m3u8", "../Y.flac\n"));
+			CHECK(reads(&e, LIST, k == 0 ? "../D.flac\n" : "../A.flac\n"));
+		}
+		env_free(&e);
+	}
+}
+
+/* An album that moves to where a deleted one was: finished periods' pages keep the two apart. */
+static void test_filemove_follow_recap_pages(void) {
+	env_t e;
+	env_init(&e);
+	make_dir(&e, "Tape");
+	make_dir(&e, "Reel");
+	copy_from(&e, "build/fixtures/mono_s16_44k.wav", "Tape/x.wav");
+	copy_from(&e, "build/fixtures/book_whole.wav", "Reel/own.wav");
+	if (env_open(&e)) {
+		char udb[160], tape[512], reel[512], q[4000];
+		snprintf(udb, sizeof udb, "%s/user.db", e.state);
+		CHECK(album_id_in(&e, "Tape", tape, sizeof tape) && album_id_in(&e, "Reel", reel, sizeof reel));
+		snprintf(q, sizeof q, "INSERT INTO recap_covers VALUES('a', 'b', 0, '%s'), ('a', 'b', 1, '%s');"
+				 "INSERT INTO recap_summary(from_day, to_day, plays, music_ms, artist, album1, album2, album3, album4)"
+				 " VALUES('a', 'b', 1, 1, '', '%s', '%s', '', '')", tape, reel, tape, reel);
+		sql(udb, q);
+		remove_file(&e, "Tape/x.wav");
+		CHECK(scan(e.lib) && !follow(&e));
+		move_outside(&e, "Reel/own.wav", "Tape/own.wav");
+		CHECK(scan(e.lib) && follow(&e));
+		snprintf(q, sizeof q, "CREATE TEMP TABLE t(ok CHECK(ok));"
+				 "INSERT INTO t SELECT album_identity = '%s' FROM recap_covers WHERE rank = 1;"
+				 "INSERT INTO t SELECT album_identity <> '%s' FROM recap_covers WHERE rank = 0;"
+				 "INSERT INTO t SELECT album2 = '%s' AND album1 <> album2 AND album3 = '' FROM recap_summary", tape, tape, tape);
+		sql(udb, q);
 	}
 	env_free(&e);
 }
@@ -1398,6 +1559,11 @@ static void test_filemove_follow_during_scan(void) {
 }
 
 void run_filemove_tests(void) {
+	RUN(test_filemove_follow_clock);
+	RUN(test_filemove_follow_mark_kept);
+	RUN(test_filemove_follow_book_unknown);
+	RUN(test_filemove_follow_path_taken);
+	RUN(test_filemove_follow_recap_pages);
 	RUN(test_filemove_follow_other_version);
 	RUN(test_filemove_follow_leftovers);
 	RUN(test_filemove_follow_in_files);

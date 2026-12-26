@@ -332,8 +332,12 @@ static const struct {
 #define TABLE_PLAYLIST_PLAYS                                                                                \
 	"CREATE TABLE IF NOT EXISTS playlist_plays(path TEXT PRIMARY KEY, last INTEGER NOT NULL);"
 
-/* The last batch of the moves scans found (library_moves) that was followed here. */
-#define TABLES_FOLLOW "CREATE TABLE IF NOT EXISTS moves_followed(batch INTEGER NOT NULL);"
+/* The last batch of the moves scans found (library_moves) that was followed here; and how far each table was as the scan
+ * that found them began (userdata_moves_mark): the newest favourite, play, and so on. */
+#define TABLES_FOLLOW                                                                                       \
+	"CREATE TABLE IF NOT EXISTS moves_followed(batch INTEGER NOT NULL);"                                     \
+	"CREATE TABLE IF NOT EXISTS moves_mark(favourites INTEGER NOT NULL, favourite_albums INTEGER NOT NULL,"  \
+	" plays INTEGER NOT NULL, books INTEGER NOT NULL, bookmarks INTEGER NOT NULL, play_log INTEGER NOT NULL);"
 
 /* Makes the listening, shows, episodes, bookmarks, scrobbles, stations and playlist_plays tables, books.listened_ms and the late columns
  * (episodes.paused_at, shows.cover_failed, episodes.partial, shows.subscribed, stations.homepage) when missing.
@@ -1043,34 +1047,45 @@ bool userdata_paths_moved(userdata_t *ud, const char *old_rel, const char *new_r
 /* --- following files a scan found moved ---------------------------------------- */
 
 /* By temp.moved_ids (old -> new, the files; no new one is an old one). Nothing was at the new path at the last whole
- * scan: what it has from before the file was seen there (temp.moved_since) was another file's, long gone, and makes
- * way. What it got since, while the scan still ran, is the file's own: both count. */
+ * scan: what it has from before the scan that found the file there (moves_mark) was another file's, long gone, and
+ * makes way. What it got since, while that scan still ran, is the file's own: both count. */
 #define UD_NEWS "(SELECT new FROM temp.moved_ids)"
-#define UD_SINCE "(SELECT at FROM temp.moved_since)"
+#define UD_STALE(table, col) " AND " col " <= (SELECT " #table " FROM moves_mark)"
 #define UD_FOLLOW(how, table, col) \
 	how " " table " SET " col " = m.new FROM temp.moved_ids m WHERE " table "." col " = m.old"
+/* Made a favourite again there: that is when. */
+#define UD_NEWER(table, col)                                                                                \
+	"UPDATE " table " SET added = max(" table ".added, n.added) FROM temp.moved_ids m JOIN " table " n ON n." col " = m.new" \
+	" WHERE " table "." col " = m.old;"
 /* The log keeps what was played, under a name no file or album has. */
-#define UD_FOLLOW_LOG(col) "UPDATE play_log SET " col " = " col " || '/' WHERE " col " IN " UD_NEWS " AND at < " UD_SINCE ";"
+#define UD_FOLLOW_LOG(col) "UPDATE play_log SET " col " = " col " || '/' WHERE " col " IN " UD_NEWS UD_STALE(play_log, "id") ";"
 static const char ud_follow_sql[] =
-	"DELETE FROM favourites WHERE path IN " UD_NEWS " AND added < " UD_SINCE ";"
+	"DELETE FROM favourites WHERE path IN " UD_NEWS UD_STALE(favourites, "added") ";"
+	UD_NEWER("favourites", "path")
 	UD_FOLLOW("UPDATE OR REPLACE", "favourites", "path") ";"
-	"DELETE FROM plays WHERE path IN " UD_NEWS " AND last < " UD_SINCE ";"
+	"DELETE FROM plays WHERE path IN " UD_NEWS UD_STALE(plays, "last") ";"
 	"UPDATE plays SET count = plays.count + o.count, last = max(plays.last, o.last) FROM temp.moved_ids m"
 	" JOIN plays o ON o.path = m.old WHERE plays.path = m.new;"
 	UD_FOLLOW("UPDATE OR IGNORE", "plays", "path") ";"
 	"DELETE FROM plays WHERE path IN (SELECT old FROM temp.moved_ids);" /* (added above) */
 	UD_FOLLOW_LOG("path") UD_FOLLOW("UPDATE", "play_log", "path") ";"
-	"DELETE FROM books WHERE key IN " UD_NEWS " AND played_at < " UD_SINCE ";"
+	"DELETE FROM books WHERE key IN " UD_NEWS UD_STALE(books, "played_at") ";"
 	/* Its file is gone, its book is not: back to the start of it. */
-	"UPDATE books SET file = key, pos_ms = 0 WHERE file IN " UD_NEWS " AND played_at < " UD_SINCE ";"
+	"UPDATE books SET file = key, pos_ms = 0 WHERE file IN " UD_NEWS UD_STALE(books, "played_at") ";"
 	UD_FOLLOW("UPDATE", "books", "file") ";"
 	UD_FOLLOW("UPDATE OR IGNORE", "books", "key") ";" /* (two places of one book: ud_rekey_sql) */
-	"DELETE FROM bookmarks WHERE (key IN " UD_NEWS " OR file IN " UD_NEWS ") AND added < " UD_SINCE ";"
+	"DELETE FROM bookmarks WHERE (key IN " UD_NEWS " OR file IN " UD_NEWS ")" UD_STALE(bookmarks, "id") ";"
 	UD_FOLLOW("UPDATE", "bookmarks", "file") ";" UD_FOLLOW("UPDATE", "bookmarks", "key") ";";
 /* The albums, by their identities in temp.moved_ids; ud_move_sql's pairs' statements go with it. */
+#define UD_GONE(col) col " = CASE WHEN " col " IN " UD_NEWS " THEN " col " || '/' ELSE " col " END"
 static const char ud_follow_albums_sql[] =
-	"DELETE FROM favourite_albums WHERE identity IN " UD_NEWS " AND added < " UD_SINCE ";"
-	UD_FOLLOW_LOG("album_identity");
+	"DELETE FROM favourite_albums WHERE identity IN " UD_NEWS UD_STALE(favourite_albums, "added") ";"
+	UD_NEWER("favourite_albums", "identity")
+	UD_FOLLOW_LOG("album_identity")
+	/* The finished periods' pages, likewise. */
+	"UPDATE recap_covers SET album_identity = album_identity || '/' WHERE album_identity IN " UD_NEWS ";"
+	"UPDATE recap_summary SET " UD_GONE("album1") "," UD_GONE("album2") "," UD_GONE("album3") "," UD_GONE("album4")
+	" WHERE album1 IN " UD_NEWS " OR album2 IN " UD_NEWS " OR album3 IN " UD_NEWS " OR album4 IN " UD_NEWS;
 /* A book's place goes with its file: under the key of the book that is in now (another first file since a rename, or
  * another book). Two places of one book: the one listened to last, and the time of both. */
 #define UD_NOT_EPISODE "substr(key, 1, 4) <> 'pod:'"
@@ -1101,8 +1116,11 @@ static void r1_book_of(sqlite3_context *c, int argc, sqlite3_value **argv) {
 	const book_of_t *b = sqlite3_user_data(c);
 	const char *file = (const char *)sqlite3_value_text(argv[0]);
 	char key[1024];
-	if (b->fn && file && b->fn(b->ctx, file, key, sizeof key))
+	int got = b->fn && file ? b->fn(b->ctx, file, key, sizeof key) : 0;
+	if (got > 0)
 		sqlite3_result_text(c, key, -1, SQLITE_TRANSIENT);
+	else if (got < 0) /* nothing is followed then, and all is tried again */
+		sqlite3_result_error(c, "a file's book cannot be told", -1);
 }
 
 static bool sql_ok(userdata_t *ud, const char *sql) {
@@ -1110,9 +1128,7 @@ static bool sql_ok(userdata_t *ud, const char *sql) {
 }
 
 static bool follow_batch(userdata_t *ud, const ud_moves_t *m) {
-	char since[120];
-	snprintf(since, sizeof since, "DELETE FROM temp.moved_since; INSERT INTO temp.moved_since VALUES(%lld)", (long long)m->since);
-	bool ok = sql_ok(ud, since) && fill_pairs(ud, m->olds, m->news, m->n) && sql_ok(ud, ud_follow_sql);
+	bool ok = fill_pairs(ud, m->olds, m->news, m->n) && sql_ok(ud, ud_follow_sql);
 	if (ok && m->n_ids) {
 		ok = fill_pairs(ud, m->old_ids, m->new_ids, m->n_ids) && sql_ok(ud, ud_follow_albums_sql);
 		for (size_t i = UD_MOVE_PATHS; ok && i < UD_MOVE_COUNT; i++)
@@ -1141,6 +1157,19 @@ static bool durable_end(userdata_t *ud, bool ok, int64_t sync, const char *what)
 	return ok;
 }
 
+bool userdata_moves_mark(userdata_t *ud, bool on) {
+	if (!ud)
+		return false;
+	bool ok = sql_ok(ud, !on ? "DELETE FROM moves_mark" : "INSERT INTO moves_mark SELECT"
+		" (SELECT coalesce(max(added), 0) FROM favourites), (SELECT coalesce(max(added), 0) FROM favourite_albums),"
+		" (SELECT coalesce(max(last), 0) FROM plays), (SELECT coalesce(max(played_at), 0) FROM books),"
+		" (SELECT coalesce(max(id), 0) FROM bookmarks), (SELECT coalesce(max(id), 0) FROM play_log)"
+		" WHERE NOT EXISTS (SELECT 1 FROM moves_mark)");
+	if (!ok)
+		log_db(ud->db, "moves mark");
+	return ok;
+}
+
 bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book_of_fn book_of, void *ctx,
 						  size_t *before) {
 	if (before)
@@ -1160,7 +1189,7 @@ bool userdata_files_moved(userdata_t *ud, const ud_moves_t *m, size_t n, ud_book
 	if (from == n)
 		return true;
 	book_of_t b = {book_of, ctx};
-	bool ok = sql_ok(ud, UD_MOVED_IDS ";CREATE TEMP TABLE IF NOT EXISTS moved_since(at INTEGER)") &&
+	bool ok = sql_ok(ud, UD_MOVED_IDS) &&
 			  sqlite3_create_function_v2(ud->db, "r1_book_of", 1, SQLITE_UTF8, &b, r1_book_of, NULL, NULL, NULL) == SQLITE_OK;
 	if (!durable_begin(ud, &sync))
 		ok = false;
