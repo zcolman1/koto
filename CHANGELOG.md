@@ -45,7 +45,7 @@
 - Switching between the list and the grid keeps your place, in Audiobooks, Finished and on an
   artist's page, instead of going back to the top.
 - Raw AAC files (`.aac`) play, with seeking, and are in the library after the next scan. Podcast
-  episodes that come as raw AAC play too. The length shown for a long one (over about 8 MB) is a close
+  episodes that come as raw AAC play too. The length shown for a long one (over about 4 MB) is a close
   estimate, and it does not crossfade into the next song.
 - After playing a song from a History list, tap **PLAYING FROM** on Now Playing to go back to it.
 

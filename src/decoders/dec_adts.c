@@ -212,10 +212,14 @@ static bool next_frame(walk_t *w, frame_t *fr) {
  * to 95 s, and evenly further apart in a longer one (1.5 s in an hour's at
  * 44.1 kHz), so that a seek walks few headers. */
 #define INDEX_POINTS 4096
-/* The longest file (without its tags) the open walks to the end: 0.4 s. */
-#define EXACT_BYTES (8u << 20)
-/* A longer one's samples, each a window of it, evenly apart: 0.2 s. */
-#define SAMPLES 64
+/* The longest file (without its tags) the open walks to the end: 0.25 s on the
+ * R1 with nothing cached (8 MB took 0.47 s, all but the output's 500 ms). */
+#define EXACT_BYTES (4u << 20)
+/* A longer one's samples, each a window of it, evenly apart: 0.16 s, and still
+ * in time while a scan reads the card, where 64 of them broke off the song
+ * before. More would be little closer: 16 are within 0.1 % at a steady bit
+ * rate, and a few % where it varies wildly, as 64 are. */
+#define SAMPLES 16
 /* Formats told apart in one file when looking for its main one. */
 #define KINDS 4
 

@@ -571,7 +571,7 @@ static void test_adts_very_long_file_opens_fast(void) {
 	audio_format_t fmt;
 	mem_t m = {.d = &d, .bad = SIZE_MAX};
 	decoder_t *dec = mem_open(&m, &fmt);
-	CHECK(dec != NULL && fmt.total_estimated && m.count < 5000000);
+	CHECK(dec != NULL && fmt.total_estimated && m.count < 1500000);
 	CHECK(fmt.total_frames > frames - frames / 200 && fmt.total_frames < frames + frames / 200);
 	pcm_t w = decode_from(mem_open(&(mem_t){.d = &d, .bad = SIZE_MAX}, &fmt), fmt);
 	CHECK((uint64_t)w.frames == frames && w.errors == 0);

@@ -71,7 +71,7 @@ typedef struct {
  * Vorbis's comments, Opus's (with R128 gain), a DSF's ID3v2 (at its metadata
  * pointer), and a WAV's or DFF's format alone. (Raw AAC's format and length
  * are from the decoder's open, which does decode a frame, and reads the whole
- * file to count them, or 4 MB of a long one to estimate its length:
+ * file to count them, or 1 MB of a long one to estimate its length:
  * dec_adts.c.) An empty title falls back to the file name
  * without its extension. False on failure, with a message in err: the file
  * cannot be read, is malformed, or is not audio we know ("unsupported"). */
