@@ -32,7 +32,7 @@ extern const struct decoder_ops dec_dsd_ops; /* DSF and DFF */
 extern const struct decoder_ops dec_vorbis_ops;
 extern const struct decoder_ops dec_alac_ops;
 extern const struct decoder_ops dec_opus_ops;
-extern const struct decoder_ops dec_adts_ops; /* raw AAC: live sources only (MEDIA_ADTS) */
+extern const struct decoder_ops dec_adts_ops; /* raw AAC: files, and live sources */
 
 /* dec_aac_ops' and dec_alac_ops' open for an MP4 already open (decoder.c opens it, to choose between them): m is
  * theirs from here on, closed on failure too. */
@@ -57,6 +57,10 @@ size_t tags_id3_chapters(FILE *f, uint32_t rate, uint64_t *start_frames, char (*
 /* Where a native FLAC stream ("fLaC") starts: at 0, or after ID3v2 tags;
  * UINT64_MAX when it does not (FLAC in Ogg, or not FLAC). f is left at 0. */
 uint64_t tags_flac_start(FILE *f);
+
+/* Where the ID3v2 tags at the start of f end: 0 with none, past the end of
+ * the file when one claims to. Moves the file position. */
+uint64_t tags_id3v2_end(FILE *f);
 
 void decoder_set_err(char *err, size_t errlen, const char *msg);
 
@@ -121,5 +125,23 @@ typedef struct {
  * not reserved, a bitrate index that is neither free format nor bad, and a
  * sample rate index that is not reserved. False (fr untouched) otherwise. */
 bool mpeg_frame_parse(const uint8_t *h, mpeg_frame_t *fr);
+
+/* An ADTS frame header (raw AAC). */
+typedef struct {
+	bool mpeg2;             /* else MPEG-4 */
+	uint8_t profile;        /* the audio object type - 1: 1 is AAC-LC */
+	uint8_t channel_config; /* 0: the data says */
+	uint32_t rate;          /* Hz, the core's: HE-AAC decodes to twice this, and says so only in its data */
+	uint32_t bytes;         /* the frame's length, header included */
+	uint32_t blocks;        /* raw data blocks in it, 1 to 4: each decodes to one frame of PCM */
+} adts_frame_t;
+
+/* Parse the 7-byte header at h: the 12-bit sync, layer 0, a sample rate index
+ * that is not reserved, and a length that holds more than the header. False
+ * (fr untouched) otherwise. */
+bool adts_frame_parse(const uint8_t *h, adts_frame_t *fr);
+
+/* The fields that hold for a whole stream are the same in both. */
+bool adts_same_stream(const adts_frame_t *a, const adts_frame_t *b);
 
 #endif

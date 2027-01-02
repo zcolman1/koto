@@ -31,8 +31,8 @@ typedef enum { DSD_OUT_PCM, DSD_OUT_DOP } dsd_out_t;
 
 typedef struct decoder decoder_t;
 
-/* True when the extension (.wav, .aif, .aiff, .aifc, .flac, .mp3, .m4a, .m4b,
- * .ogg, .oga, .opus, .dsf, .dff, any case) has a backend. */
+/* True when the extension (.wav, .aif, .aiff, .aifc, .flac, .mp3, .aac, .m4a,
+ * .m4b, .ogg, .oga, .opus, .dsf, .dff, any case) has a backend. */
 bool decoder_supported_path(const char *path);
 
 /* Open a file, choosing the backend with media_kind_of (src/decoders/tags.h):

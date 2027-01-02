@@ -143,6 +143,8 @@ static void test_sniffed_files_play(void) {
 		{FIX "radio.mp3", "", 0, MEDIA_MP3},
 		{FIX "v1only.mp3", zeros, sizeof zeros, MEDIA_MP3},
 		{FIX "tone_noxing.mp3", pad, sizeof pad, MEDIA_MP3},
+		{FIX "radio.aac", "", 0, MEDIA_ADTS},
+		{FIX "radio_he.aac", id3, ID3_LEN, MEDIA_ADTS},
 		{FIX "aac_44k.m4a", "", 0, MEDIA_MP4},
 		{FIX "alac_s16_44k.m4a", "", 0, MEDIA_MP4},
 		{FIX "vorbis_44k.ogg", "", 0, MEDIA_VORBIS},
@@ -234,13 +236,11 @@ static void test_sniff_refuses_other_data(void) {
 		write_file(dir, "noext", b, sizeof b, path, sizeof path);
 		CHECK(media_kind_of(path) == MEDIA_NONE);
 	}
-	/* an MP3 stored in a zip; raw AAC, which koto plays only as a stream,
-	 * alone and after a tag; and a tag longer than the file */
+	/* an MP3 stored in a zip, raw AAC that starts part way through a frame (which
+	 * only a .aac name vouches for), and a tag longer than the file */
 	write_prefixed(path, "PK\3\4\24\0\0\0\0\0song.mp3", 18, FIX "v1only.mp3", SIZE_MAX);
 	CHECK(media_kind_of(path) == MEDIA_NONE);
-	write_prefixed(path, "", 0, FIX "radio.aac", SIZE_MAX);
-	CHECK(media_kind_of(path) == MEDIA_NONE);
-	write_prefixed(path, id3, ID3_LEN, FIX "radio.aac", SIZE_MAX);
+	write_prefixed(path, "end of a frame", 14, FIX "radio.aac", SIZE_MAX);
 	CHECK(media_kind_of(path) == MEDIA_NONE);
 	write_prefixed(path, "ID3\4\0\0\177\177\177\177", 10, FIX "tone_noxing.mp3", SIZE_MAX);
 	CHECK(media_kind_of(path) == MEDIA_NONE);

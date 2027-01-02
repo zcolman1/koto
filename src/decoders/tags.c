@@ -68,9 +68,7 @@ static media_kind_t ogg_kind(FILE *f) {
 /* The most ID3v2 tags skipped at the start of a file (rarely more than one). */
 #define ID3_LEADING_MAX 4
 
-/* Where the ID3v2 tags at the start of f end: 0 with none, past the end of
- * the file when one claims to. */
-static uint64_t id3v2_skip(FILE *f) {
+uint64_t tags_id3v2_end(FILE *f) {
 	uint64_t pos = 0;
 	uint8_t h[10];
 	for (int k = 0; k < ID3_LEADING_MAX && read_at(f, pos, h, 10) == 10 && memcmp(h, "ID3", 3) == 0; k++)
@@ -137,6 +135,29 @@ static bool mpeg_sniff(FILE *f, uint64_t pos, uint64_t size, bool tagged) {
 	return false;
 }
 
+/* SNIFF_FRAMES ADTS frames (raw AAC) of one stream follow each other from pos,
+ * or at least two that end where the file (or its ID3v1 tag) does. Nothing may
+ * come before them but ID3v2 tags: a file cut from a stream part way through a
+ * frame needs its .aac name. */
+static bool adts_sniff(FILE *f, uint64_t pos, uint64_t size) {
+	adts_frame_t first = {0}, fr;
+	for (int k = 0; k < SNIFF_FRAMES; k++) {
+		uint8_t h[7];
+		if (pos == size)
+			return k >= 2;
+		if (read_at(f, pos, h, sizeof h) != sizeof h)
+			return false;
+		if (memcmp(h, "TAG", 3) == 0 && size - pos == 128)
+			return k >= 2;
+		if (!adts_frame_parse(h, &fr) || (k > 0 && !adts_same_stream(&fr, &first)))
+			return false;
+		if (k == 0)
+			first = fr;
+		pos += fr.bytes;
+	}
+	return true;
+}
+
 /* An MP4: it starts with 'ftyp', of a brand that is not a still picture's, or
  * (older QuickTime writers) with the 'moov', which boxes of sound or padding
  * may come before. */
@@ -183,10 +204,12 @@ static media_kind_t sniff_file(FILE *f, uint64_t size) {
 		return MEDIA_DFF;
 	if (mp4_sniff(f, size))
 		return MEDIA_MP4;
-	/* FLAC and MP3 may both have an ID3v2 tag first: what follows it tells. */
-	uint64_t pos = id3v2_skip(f);
+	/* FLAC, raw AAC and MP3 may all have an ID3v2 tag first: what follows it tells. */
+	uint64_t pos = tags_id3v2_end(f);
 	if (read_at(f, pos, h, 4) == 4 && memcmp(h, "fLaC", 4) == 0)
 		return MEDIA_FLAC;
+	if (adts_sniff(f, pos, size))
+		return MEDIA_ADTS;
 	return mpeg_sniff(f, pos, size, pos > 0) ? MEDIA_MP3 : MEDIA_NONE;
 }
 
@@ -225,6 +248,11 @@ media_kind_t media_kind_of(const char *path) {
 			return MEDIA_OPUS;
 		if (strcasecmp(ext, "ogg") == 0 || strcasecmp(ext, "oga") == 0)
 			return sniff(path);
+		if (strcasecmp(ext, "aac") == 0) {
+			/* Often an MP4 by another name: the contents decide, and the name only when they do not tell. */
+			media_kind_t k = sniff(path);
+			return k == MEDIA_NONE ? MEDIA_ADTS : k;
+		}
 		for (size_t k = 0; k < sizeof SKIP_EXT / sizeof *SKIP_EXT; k++)
 			if (strcasecmp(ext, SKIP_EXT[k]) == 0)
 				return MEDIA_NONE;
@@ -676,7 +704,7 @@ static void flac_picture(FILE *f, uint64_t pos, uint64_t end, media_tags_t *t, b
 
 uint64_t tags_flac_start(FILE *f) {
 	uint8_t h[4];
-	uint64_t pos = id3v2_skip(f);
+	uint64_t pos = tags_id3v2_end(f);
 	bool native = read_at(f, pos, h, 4) == 4 && memcmp(h, "fLaC", 4) == 0;
 	return fseeko(f, 0, SEEK_SET) == 0 && native ? pos : UINT64_MAX;
 }
@@ -1392,18 +1420,22 @@ static uint64_t id3v2_read_leading(FILE *f, uint64_t size, media_tags_t *t) {
 	return start;
 }
 
-static bool mp3_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, size_t errlen) {
-	/* ID3v2 tags at the start, then the audio */
-	uint64_t start = id3v2_read_leading(f, size, t);
-	/* and an ID3v1 tag at the end, which fills in only when ID3v2 gave nothing */
-	uint64_t end = size;
+/* Read the ID3v1 tag at the end of the file, which fills t in only when ID3v2
+ * gave nothing. Returns where it starts, size without one. */
+static uint64_t id3v1_read(FILE *f, uint64_t size, media_tags_t *t) {
 	uint8_t v1[128];
-	if (size >= 128 && read_at(f, size - 128, v1, 128) == 128 && memcmp(v1, "TAG", 3) == 0) {
-		end = size - 128;
-		if (!t->title[0] && !t->artist[0] && !t->album[0] && !t->album_artist[0] && !t->genre[0] && !t->track &&
-			!t->disc && !t->year)
-			id3v1_fill(v1, t);
-	}
+	if (size < 128 || read_at(f, size - 128, v1, 128) != 128 || memcmp(v1, "TAG", 3) != 0)
+		return size;
+	if (!t->title[0] && !t->artist[0] && !t->album[0] && !t->album_artist[0] && !t->genre[0] && !t->track &&
+		!t->disc && !t->year)
+		id3v1_fill(v1, t);
+	return size - 128;
+}
+
+static bool mp3_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, size_t errlen) {
+	/* ID3v2 tags at the start, then the audio, and an ID3v1 tag at the end */
+	uint64_t start = id3v2_read_leading(f, size, t);
+	uint64_t end = id3v1_read(f, size, t);
 	uint64_t at;
 	mpeg_frame_t fr;
 	if (start >= end || !mpeg_find(f, start, end, &at, &fr)) {
@@ -1414,6 +1446,28 @@ static bool mp3_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, si
 	t->channels = fr.channels;
 	t->duration_ms = mpeg_duration_ms(f, at, end, &fr);
 	snprintf(t->codec, sizeof t->codec, "MP3");
+	return true;
+}
+
+/* --- raw AAC --------------------------------------------------------------- */
+
+/* The tags an MP3 may have, and the format from the decoder's own open: only
+ * decoding the first frame tells HE-AAC (and its rate and channels) from
+ * AAC-LC, and the length takes the decoder's walk over the whole file. */
+static bool adts_read_tags(const char *path, FILE *f, uint64_t size, media_tags_t *t, char *err, size_t errlen) {
+	id3v2_read_leading(f, size, t);
+	id3v1_read(f, size, t);
+	snprintf(t->codec, sizeof t->codec, "AAC");
+	if (t->lyrics) /* only the lyrics are wanted (tags_read_lyrics) */
+		return true;
+	audio_format_t fmt;
+	decoder_t *d = decoder_open(path, &fmt, err, errlen);
+	if (!d)
+		return false;
+	decoder_close(d);
+	t->rate = fmt.rate;
+	t->channels = fmt.channels;
+	t->duration_ms = fmt.total_frames * 1000 / fmt.rate;
 	return true;
 }
 
@@ -1553,6 +1607,8 @@ static bool read_tags(const char *path, media_tags_t *t, struct tags_lyrics *lyr
 			ok = aiff_read_tags(path, f, (uint64_t)size, t, err, errlen);
 		else if (kind == MEDIA_DSF || kind == MEDIA_DFF)
 			ok = dsd_read_tags(f, (uint64_t)size, t, err, errlen);
+		else if (kind == MEDIA_ADTS)
+			ok = adts_read_tags(path, f, (uint64_t)size, t, err, errlen);
 		else
 			ok = mp3_read_tags(f, (uint64_t)size, t, err, errlen);
 		fclose(f);
@@ -1720,7 +1776,7 @@ bool tags_read_gain(const char *path, media_gain_t *g) {
 		ok = mp4_read_gain(f, &t.gain);
 	else if (ok && kind == MEDIA_AIFF)
 		ok = aiff_read_id3(f, (uint64_t)st.st_size, &t);
-	else if (ok && kind == MEDIA_MP3) {
+	else if (ok && (kind == MEDIA_MP3 || kind == MEDIA_ADTS)) {
 		/* a tag that claims to end past the file is a failure */
 		ok = id3v2_read_leading(f, (uint64_t)st.st_size, &t) <= (uint64_t)st.st_size;
 	} else if (ok && kind == MEDIA_DSF) {

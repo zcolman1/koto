@@ -1577,14 +1577,6 @@ static void test_several_sources(void) {
 	CHECK(!decoder_source_path("pipe:radio.ogg") && !decoder_source_path("file2:radio.ogg"));
 }
 
-/* No extension reaches the ADTS backend: a .aac file is not one we play. */
-static void test_adts_only_through_a_source(void) {
-	CHECK(!decoder_supported_path("radio.aac"));
-	audio_format_t fmt;
-	char err[128] = "";
-	CHECK(decoder_open(FIX "radio.aac", &fmt, err, sizeof err) == NULL);
-}
-
 void run_decoder_tests(void) {
 	RUN(test_flac16_matches_wav_exactly);
 	RUN(test_flac24_matches_wav_exactly);
@@ -1633,5 +1625,4 @@ void run_decoder_tests(void) {
 	RUN(test_live_read_failure_is_lost);
 	RUN(test_live_garbage_refused);
 	RUN(test_several_sources);
-	RUN(test_adts_only_through_a_source);
 }

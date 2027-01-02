@@ -8,7 +8,7 @@
 
 /* Tags and stream facts for the library index, read without decoding. */
 
-/* MEDIA_ADTS: raw AAC, which only a source says (decoder_source_t.kind): no extension or sniff gives it. */
+/* MEDIA_ADTS: raw AAC in ADTS frames, a file's or a source's (decoder_source_t.kind). */
 typedef enum { MEDIA_NONE, MEDIA_WAV, MEDIA_FLAC, MEDIA_MP3, MEDIA_MP4, MEDIA_AIFF, MEDIA_DSF, MEDIA_DFF, MEDIA_VORBIS,
 			   MEDIA_OPUS, MEDIA_ADTS } media_kind_t;
 
@@ -19,10 +19,11 @@ typedef enum { MEDIA_NONE, MEDIA_WAV, MEDIA_FLAC, MEDIA_MP3, MEDIA_MP4, MEDIA_AI
  * near its start: 'ftyp' at offset 4 (not a picture's) or a 'moov' (MP4),
  * RIFF...WAVE, FORM...AIFF or FORM...AIFC, 'DSD ' with 'fmt ' at offset 28
  * (DSF), 'FRM8' with 'DSD ' at offset 12 (DFF), 'OggS'; and, past any ID3v2
- * tags, 'fLaC' or several MPEG audio frames in a row (MP3). An Ogg (.ogg and
- * .oga too) is told from its first packet: Vorbis, Opus, or NONE for anything
- * else. MEDIA_NONE for a skipped extension, unknown content, or a file that
- * cannot be read. */
+ * tags, 'fLaC', several ADTS frames in a row, or several MPEG audio frames
+ * (MP3). An Ogg (.ogg and .oga too) is told from its first packet: Vorbis,
+ * Opus, or NONE for anything else. A .aac is sniffed too, as many are MP4s by
+ * another name, and is ADTS when its contents do not tell. MEDIA_NONE for a
+ * skipped extension, unknown content, or a file that cannot be read. */
 media_kind_t media_kind_of(const char *path);
 
 /* ReplayGain values read from a file's tags: dB gain and linear sample peak,
@@ -65,10 +66,12 @@ typedef struct {
 
 /* Fill *t (cleared first; gain defaults to NAN) for the file at path,
  * without decoding: MP4 tags (AAC, or ALAC with the depth and channels of its
- * cookie), FLAC's Vorbis comments and PICTURE, MP3's ID3v2 (2.2-2.4; ID3v1
- * when it has none), an AIFF's ID3 chunk and format, Ogg Vorbis's comments,
- * Opus's (with R128 gain), a DSF's ID3v2 (at its metadata pointer), and a
- * WAV's or DFF's format alone. An empty title falls back to the file name
+ * cookie), FLAC's Vorbis comments and PICTURE, MP3's and raw AAC's ID3v2
+ * (2.2-2.4; ID3v1 when it has none), an AIFF's ID3 chunk and format, Ogg
+ * Vorbis's comments, Opus's (with R128 gain), a DSF's ID3v2 (at its metadata
+ * pointer), and a WAV's or DFF's format alone. (Raw AAC's format and length
+ * are from the decoder's open, which does decode a frame, and reads the whole
+ * file to count them: dec_adts.c.) An empty title falls back to the file name
  * without its extension. False on failure, with a message in err: the file
  * cannot be read, is malformed, or is not audio we know ("unsupported"). */
 bool tags_read(const char *path, media_tags_t *t, char *err, size_t errlen);
@@ -95,8 +98,8 @@ void tags_series_finish(media_tags_t *t);
 
 /* Read gain metadata without decoding audio. Unknown fields are NAN, including
  * on failure. False when the file cannot be read, its kind is unknown, or a
- * FLAC or MP4 container is malformed; an MP3 (or an AIFF's ID3 chunk) reads
- * its valid leading ID3v2 tags, a DSF the ID3v2 tag at its metadata pointer
+ * FLAC or MP4 container is malformed; an MP3, raw AAC or an AIFF's ID3 chunk
+ * reads its valid leading ID3v2 tags, a DSF the ID3v2 tag at its metadata pointer
  * (its headers must parse; a tag that runs past the end of the file is a
  * failure, and tags_read then gives that file no gain either), and a DFF's
  * gain is unknown. Otherwise stream facts and audio are not needed or

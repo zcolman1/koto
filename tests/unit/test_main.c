@@ -22,6 +22,7 @@ void run_resample_tests(void);
 void run_decoder_tests(void);
 void run_mp4_tests(void);
 void run_aac_tests(void);
+void run_adts_tests(void);
 void run_dsd_tests(void);
 void run_ogg_tests(void);
 void run_alac_tests(void);
@@ -193,6 +194,7 @@ static const struct {
 	{"pcm", run_pcm_tests},
 	{"resample", run_resample_tests},
 	{"aac", run_aac_tests},
+	{"adts", run_adts_tests},
 	{"dsd", run_dsd_tests},
 	{"alac", run_alac_tests},
 	{"playqueue", run_playqueue_tests},

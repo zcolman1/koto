@@ -44,6 +44,8 @@
 - With **Album pages** set to **Poster**, the buttons and songs sit higher, so more of the songs show.
 - Switching between the list and the grid keeps your place, in Audiobooks, Finished and on an
   artist's page, instead of going back to the top.
+- Raw AAC files (`.aac`) play, with seeking, and are in the library after the next scan. Podcast
+  episodes that come as raw AAC play too.
 - After playing a song from a History list, tap **PLAYING FROM** on Now Playing to go back to it.
 
 ### Power

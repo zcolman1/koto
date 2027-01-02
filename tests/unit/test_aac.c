@@ -399,7 +399,7 @@ static void test_aac_supported_paths(void) {
 	CHECK(decoder_supported_path("/x/Book.M4B"));
 	CHECK(decoder_supported_path("a.M4a"));
 	CHECK(!decoder_supported_path("a.mp4"));
-	CHECK(!decoder_supported_path("a.aac"));
+	CHECK(decoder_supported_path("a.aac")); /* by its name raw AAC (test_adts.c) */
 }
 
 /* A truncated download: the sample data stops early. That is the end of the

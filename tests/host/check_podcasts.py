@@ -418,6 +418,41 @@ def case_next_forward(rig):
     return "with its switch on, Next moves 30 s on in an episode, to the next one from its end, and restarts none played out"
 
 
+def case_raw_aac(rig):
+    """An episode of raw AAC (ADTS), saved as .aac: it plays, seeks forwards and back, goes on from its place after a
+    restart, and is played once it ends."""
+    srv = rig.srv
+    fork_show(srv, [srv.episode("f4", "Tongs", T0 + 3 * DAY, "radio.aac", duration="0:20", kind="audio/aac",
+                                path="/audio/radio.aac?id=4")])
+    rig.subscribe("fork")
+    ep = rig.episode_id("f4")
+    toggle = ["key play down", "wait 60", "key play up"]
+    outs = []
+
+    def run(name, script):
+        fifo = PacedFifo(rig.base / name, 44100 * 4)
+        try:
+            outs.append(rig.run(script, settings="book.next_forward=0\n", env={"R1_PCM": fifo.pcm}))
+        finally:
+            fifo.close()
+        assert "await: timed out" not in outs[-1] and "seek failed" not in outs[-1], outs[-1]
+        return rig.db("SELECT pos_ms, played FROM episodes WHERE id = ?", ep)[0]
+
+    pos, played = run("pcm", [*WIFI, f"pod download {ep}", "podwait idle 30000", f"episode {ep}",
+                              "await playing 1 30000", "wait 600", "seek 14000", "wait 600", "seek 9000", "wait 600",
+                              *toggle, "await playing 0 30000", "wait 400"])
+    assert rig.db("SELECT file FROM episodes WHERE id = ?", ep)[0][0].endswith("Tongs.aac"), rig.files()
+    assert 9000 <= pos < 13000 and not played, (pos, played, outs)
+    start = pos
+    pos, played = run("pcm2", ["wait 600", *toggle, "await playing 1 30000", "wait 1500", *toggle,
+                               "await playing 0 30000", "wait 400"])
+    assert start - 5000 < pos < start + 5000 and pos > 5000 and not played, (start, pos, played, outs)
+    pos, played = run("pcm3", ["wait 600", "seek 18000", "wait 200", *toggle, "await playing 1 30000",
+                               "await playing 0 30000", "wait 400"])
+    assert played, (pos, played, outs)
+    return "a raw AAC episode plays, seeks, resumes after a restart and ends"
+
+
 def case_download(rig):
     """A download: the file under Podcasts/<Show>/ (a safe name), no .part left, episodes.file set; standby held
     off meanwhile."""
@@ -543,7 +578,7 @@ def with_rig(case):
 
 
 def main():
-    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_sleep_seek, case_resume_seek, case_replay_after_end, case_mark_after_end, case_next_forward, case_download,
+    cases = [with_rig(c) for c in (case_subscribe_via_search, case_crash_leftovers, case_refresh_new, case_latest_button, case_resume_button, case_sleep_seek, case_resume_seek, case_replay_after_end, case_mark_after_end, case_next_forward, case_raw_aac, case_download,
                                   case_cancel, case_space, case_import, case_unsubscribe)]
     if sys.argv[1:]:
         cases = [c for c in cases if c.__name__ in sys.argv[1:]]

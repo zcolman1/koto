@@ -354,6 +354,38 @@ static void test_scan_sniffs_extensionless(void) {
 	env_free(&e);
 }
 
+/* Raw AAC files that an older koto passed over join an existing library at the next scan, with no change to them: what
+ * is not a candidate leaves no trace. A .aac that is an MP4 is one still. */
+static void test_scan_adds_raw_aac(void) {
+	env_t e;
+	env_init(&e, false);
+	char path[512];
+	snprintf(path, sizeof path, "%s/a.mp3", e.root);
+	CHECK(copy_file("build/fixtures/tone.mp3", path));
+	library_t *l = env_open(&e);
+	if (l) {
+		scan_result_t r = scan(l);
+		CHECK(done(&r));
+		const char *from[] = {"build/fixtures/radio.aac", "build/fixtures/radio_he.aac", "build/fixtures/aac_44k.m4a"};
+		const char *to[] = {"lc.aac", "he.aac", "mp4.aac"};
+		for (int i = 0; i < 3; i++) {
+			snprintf(path, sizeof path, "%s/%s", e.root, to[i]);
+			CHECK(copy_file(from[i], path));
+		}
+		r = scan(l);
+		CHECK(done(&r) && r.end.added == 3 && r.end.failed == 0);
+		lib_track_t t;
+		path_in(&e, "he.aac", path, sizeof path);
+		CHECK(library_track_by_path(l, path, &t) && strcmp(t.title, "he") == 0);
+		CHECK(t.duration_ms >= 2000 && t.duration_ms < 2250);
+		CHECK(indexed(l, &e, "lc.aac") && indexed(l, &e, "mp4.aac"));
+		r = scan(l);
+		CHECK(done(&r) && r.end.added == 0 && r.end.updated == 0);
+	}
+	library_close(l);
+	env_free(&e);
+}
+
 /* The card's Podcasts/ is not the library's (the podcast pages' own); a deeper folder of that name is. */
 static void test_scan_skips_root_podcasts(void) {
 	env_t e;
@@ -2619,6 +2651,7 @@ void run_scan_tests(void) {
 	RUN(test_scan_video_is_not_a_failure);
 	RUN(test_scan_incremental);
 	RUN(test_scan_sniffs_extensionless);
+	RUN(test_scan_adds_raw_aac);
 	RUN(test_scan_skips_root_podcasts);
 	RUN(test_scan_skips_root_ambient);
 	RUN(test_scan_configured_dirs);
