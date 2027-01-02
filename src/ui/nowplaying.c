@@ -933,7 +933,7 @@ static void paint_lyrics(void) {
 static bool lyrics_tagged(const char *path) {
 	media_tags_t *t = malloc(sizeof *t);
 	char err[64];
-	bool has = t && tags_read(path, t, err, sizeof err) && t->has_lyrics;
+	bool has = t && tags_read_text(path, t, err, sizeof err) && t->has_lyrics;
 	free(t);
 	return has;
 }

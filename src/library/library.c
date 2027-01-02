@@ -4436,7 +4436,7 @@ static bool reread_untagged(library_writer_t *w, const char *rel_path, const cha
 		return false;
 	media_tags_t t;
 	char err[128];
-	bool ok = tags_read(full, &t, err, sizeof err) && untagged(&t);
+	bool ok = tags_read_text(full, &t, err, sizeof err) && untagged(&t);
 	free(full);
 	return ok;
 }

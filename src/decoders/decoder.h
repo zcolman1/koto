@@ -10,7 +10,9 @@
 
 /* What a decoder reports about a track. bits is the source depth (16, 24 or
  * 32; 24 for DSD, which is converted to 176.4 kHz PCM unless switched to DoP:
- * decoder_set_dsd_output); total_frames is 0 when unknown. dop: the frames
+ * decoder_set_dsd_output); total_frames is 0 when unknown. total_estimated:
+ * it is close, but the sound may end a little before it or go on after (a long
+ * raw AAC file's: dec_adts.c), so nothing may be cut or timed by it. dop: the frames
  * are DoP words (only ever from decoder_set_dsd_output). */
 typedef struct {
 	uint32_t rate;
@@ -18,6 +20,7 @@ typedef struct {
 	uint8_t bits;
 	uint64_t total_frames;
 	bool dop;
+	bool total_estimated;
 } audio_format_t;
 
 /* How a DSD decoder gives its sound: converted to 176.4 kHz 24-bit PCM (the

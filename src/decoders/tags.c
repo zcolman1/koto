@@ -1453,12 +1453,14 @@ static bool mp3_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, si
 
 /* The tags an MP3 may have, and the format from the decoder's own open: only
  * decoding the first frame tells HE-AAC (and its rate and channels) from
- * AAC-LC, and the length takes the decoder's walk over the whole file. */
-static bool adts_read_tags(const char *path, FILE *f, uint64_t size, media_tags_t *t, char *err, size_t errlen) {
+ * AAC-LC, and the length takes the decoder's walk over the file. Not with
+ * text_only. */
+static bool adts_read_tags(const char *path, FILE *f, uint64_t size, media_tags_t *t, bool text_only, char *err,
+						   size_t errlen) {
 	id3v2_read_leading(f, size, t);
 	id3v1_read(f, size, t);
 	snprintf(t->codec, sizeof t->codec, "AAC");
-	if (t->lyrics) /* only the lyrics are wanted (tags_read_lyrics) */
+	if (text_only)
 		return true;
 	audio_format_t fmt;
 	decoder_t *d = decoder_open(path, &fmt, err, errlen);
@@ -1559,8 +1561,9 @@ static bool dsd_read_tags(FILE *f, uint64_t size, media_tags_t *t, char *err, si
 
 /* --------------------------------------------------------------------------- */
 
-/* tags_read, with lyrics captured into it when lyrics is not NULL (tags_read_lyrics). */
-static bool read_tags(const char *path, media_tags_t *t, struct tags_lyrics *lyrics, char *err, size_t errlen) {
+/* tags_read, or tags_read_text (text_only), with lyrics captured into it when lyrics is not NULL (tags_read_lyrics). */
+static bool read_tags(const char *path, media_tags_t *t, bool text_only, struct tags_lyrics *lyrics, char *err,
+					  size_t errlen) {
 	memset(t, 0, sizeof *t);
 	t->gain = media_gain_unknown();
 	t->lyrics = lyrics;
@@ -1608,7 +1611,7 @@ static bool read_tags(const char *path, media_tags_t *t, struct tags_lyrics *lyr
 		else if (kind == MEDIA_DSF || kind == MEDIA_DFF)
 			ok = dsd_read_tags(f, (uint64_t)size, t, err, errlen);
 		else if (kind == MEDIA_ADTS)
-			ok = adts_read_tags(path, f, (uint64_t)size, t, err, errlen);
+			ok = adts_read_tags(path, f, (uint64_t)size, t, text_only, err, errlen);
 		else
 			ok = mp3_read_tags(f, (uint64_t)size, t, err, errlen);
 		fclose(f);
@@ -1644,7 +1647,11 @@ static bool read_tags(const char *path, media_tags_t *t, struct tags_lyrics *lyr
 }
 
 bool tags_read(const char *path, media_tags_t *t, char *err, size_t errlen) {
-	return read_tags(path, t, NULL, err, errlen);
+	return read_tags(path, t, false, NULL, err, errlen);
+}
+
+bool tags_read_text(const char *path, media_tags_t *t, char *err, size_t errlen) {
+	return read_tags(path, t, true, NULL, err, errlen);
 }
 
 /* The .lrc beside path, open: the path with its extension replaced (or ".lrc" added when it has none), the
@@ -1733,7 +1740,7 @@ bool tags_read_lyrics(const char *path, char **text) {
 	/* the tag, through tags_read's walks; none from a file tags_read refuses (as has_lyrics) */
 	struct tags_lyrics cap = {NULL, 0};
 	media_tags_t t;
-	if (!read_tags(path, &t, &cap, NULL, 0)) {
+	if (!read_tags(path, &t, true, &cap, NULL, 0)) {
 		free(cap.text);
 		return false;
 	}

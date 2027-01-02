@@ -798,14 +798,21 @@ static void do_pause(engine_t *e) {
 	if (e->state == ENGINE_PLAYING) drop_at_heard(e, true, true);
 }
 
+/* Frame f of the loaded track, no later than its end, where that is known for
+ * certain. (Past the end of one whose length is an estimate, the next read
+ * finds the end.) */
+static uint64_t within_track(const engine_t *e, uint64_t f) {
+	uint64_t end = e->afmt.total_estimated ? 0 : e->afmt.total_frames;
+	return end && f > end ? end : f;
+}
+
 /* Sets the loaded track's play point to ms: the first frame at or after it,
  * so that its EV_TRACK gives ms back, clamped to its end as a seek is (a
  * resume then moves straight on to the next track). */
 static void set_point_ms(engine_t *e, uint64_t ms) {
 	/* Beyond any real track (49 days), and small enough not to overflow. */
 	if (ms > UINT32_MAX) ms = UINT32_MAX;
-	uint64_t f = ms_to_frames_ceil(ms, e->afmt.rate);
-	if (e->afmt.total_frames && f > e->afmt.total_frames) f = e->afmt.total_frames;
+	uint64_t f = within_track(e, ms_to_frames_ceil(ms, e->afmt.rate));
 	set_point(e, f * (uint64_t)e->factor);
 }
 
@@ -825,8 +832,8 @@ static void resume_released(engine_t *e) {
 		set_point_ms(e, place_ms);
 	} else if (e->index == index && !e->live) {
 		units = units_at(e, units, rate);
-		uint64_t end = e->afmt.total_frames * (uint64_t)e->factor;
-		set_point(e, e->afmt.total_frames && units > end ? end : units);
+		uint64_t end = within_track(e, UINT64_MAX / (uint64_t)e->factor) * (uint64_t)e->factor;
+		set_point(e, units > end ? end : units);
 	}
 	start_playing(e);
 }
@@ -908,8 +915,7 @@ static void release_decoder(engine_t *e) {
  * then: the resume clamps again). */
 static void do_seek(engine_t *e, uint64_t ms) {
 	if (e->state == ENGINE_STOPPED || (!e->dec && !e->released) || e->live) return;
-	uint64_t f = ms_to_frames(ms, e->afmt.rate);
-	if (e->afmt.total_frames && f > e->afmt.total_frames) f = e->afmt.total_frames;
+	uint64_t f = within_track(e, ms_to_frames(ms, e->afmt.rate));
 	if (e->state == ENGINE_PLAYING) out_move(e, "seek");
 	set_point(e, f * (uint64_t)e->factor);
 	e->next_position_ms = 0;

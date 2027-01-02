@@ -2086,6 +2086,60 @@ static void test_restore_past_end_clamps(void) {
 	ctx_free(&c);
 }
 
+/* A track whose length is only an estimate (a long raw AAC file, here one a
+ * little longer than it says): a place past it is not pulled back, what is
+ * left plays, and no crossfade is timed by it. */
+static void test_estimated_length_cuts_nothing(void) {
+	ctx_t c;
+	ctx_init(&c, NULL);
+	char path[64];
+	snprintf(path, sizeof path, XF "g/long%d.tmp.aac", (int)getpid());
+	static char buf[1 << 20];
+	FILE *in = fopen(FIX "radio.aac", "rb"), *out = fopen(path, "wb");
+	size_t n = in ? fread(buf, 1, sizeof buf, in) : 0;
+	for (size_t sum = 0; n && out && sum < (9u << 20); sum += n)
+		CHECK(fwrite(buf, 1, n, out) == n);
+	if (in) fclose(in);
+	if (out) fclose(out);
+	audio_format_t fmt = {0};
+	decoder_t *d = decoder_open(path, &fmt, NULL, 0);
+	CHECK(d && fmt.total_estimated);
+	uint64_t ms = fmt.total_frames * 1000 / 44100 + 20, from = (ms * 44100 + 999) / 1000;
+	/* How much there is from there, by reading it. */
+	static int32_t pcm[4096 * 2];
+	long left = 0, got;
+	CHECK(d && decoder_seek(d, from));
+	while (d && (got = decoder_read(d, pcm, 4096)) > 0) left += got;
+	decoder_close(d);
+	CHECK(left > 100 && left < 44100);
+	/* A copy, whose index no open has finished. */
+	char again[72];
+	snprintf(again, sizeof again, "%s.aac", path);
+	char cmdline[200];
+	snprintf(cmdline, sizeof cmdline, "cp '%s' '%s'", path, again);
+	CHECK(system(cmdline) == 0);
+	const char *paths[] = {again, XF "b/b.wav"};
+	engine_event_t ev;
+	CHECK(xf(&c, 1000));
+	CHECK(restore(&c, paths, 2, 0, ms));
+	CHECK(wait_for(&c, EV_TRACK, 2000, &ev) && ev.ms == ms);
+	CHECK(wait_for_state(&c, EV_STATE, ENGINE_PAUSED, 2000, NULL));
+	CHECK(cmd(&c, CMD_RESUME, 0, 0));
+	CHECK(wait_for(&c, EV_QUEUE_END, 5000, NULL));
+	CHECK(captured(&c) == (size_t)left + XF_LEN);
+	/* A seek past it all: the end, and the next track. */
+	CHECK(restore(&c, paths, 2, 0, 1000));
+	CHECK(wait_for_state(&c, EV_STATE, ENGINE_PAUSED, 2000, NULL));
+	size_t before = captured(&c);
+	CHECK(cmd(&c, CMD_SEEK, 9999999, 0));
+	CHECK(cmd(&c, CMD_RESUME, 0, 0));
+	CHECK(wait_for(&c, EV_QUEUE_END, 5000, NULL));
+	CHECK(captured(&c) == before + XF_LEN && c.count[EV_ERROR] == 0);
+	ctx_free(&c);
+	unlink(path);
+	unlink(again);
+}
+
 /* The restored frame is the first at or after position_ms, so EV_TRACK gives
  * the saved ms back exactly (a save and restore cycle does not drift back). */
 static void test_restore_position_round_trips(void) {
@@ -8237,6 +8291,7 @@ void run_engine_tests(void) {
 	RUN(test_restore_while_playing_replaces_it);
 	RUN(test_restore_then_toggle_next_prev_seek);
 	RUN(test_restore_past_end_clamps);
+	RUN(test_estimated_length_cuts_nothing);
 	RUN(test_restore_position_round_trips);
 	RUN(test_restore_reproduces_shuffle_order);
 	RUN(test_restore_applies_repeat);

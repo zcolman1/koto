@@ -15,7 +15,7 @@
  * and tagged ones are made here from their frames. */
 
 #define FIX "build/fixtures/"
-#define MAX_BYTES (4u << 20)
+#define MAX_BYTES (12u << 20)
 
 typedef struct {
 	uint8_t *b;
@@ -552,6 +552,191 @@ static void test_adts_long_file_seeks_read_little(void) {
 	free(d.b);
 }
 
+/* As check_lands, for a seek that may also read no more than `most` bytes. */
+static void check_lands_reading(decoder_t *d, mem_t *m, size_t most, const pcm_t *whole, uint64_t at) {
+	size_t before = m->count;
+	check_lands(d, whole, at, "very long");
+	if (m->count - before >= most)
+		fprintf(stderr, "seek to %llu read %zu\n", (unsigned long long)at, m->count - before);
+	CHECK(m->count - before < most);
+}
+
+/* A file too long to walk at the open: its length is an estimate, made from
+ * part of it, and everything else is exact. */
+static void test_adts_very_long_file_opens_fast(void) {
+	bytes_t s = load("radio.aac"), d = {malloc(MAX_BYTES), 0};
+	while (d.n < (9u << 20))
+		add(&d, s.b, s.n);
+	uint64_t frames = (uint64_t)frame_count(&d) * 1024;
+	audio_format_t fmt;
+	mem_t m = {.d = &d, .bad = SIZE_MAX};
+	decoder_t *dec = mem_open(&m, &fmt);
+	CHECK(dec != NULL && fmt.total_estimated && m.count < 5000000);
+	CHECK(fmt.total_frames > frames - frames / 200 && fmt.total_frames < frames + frames / 200);
+	pcm_t w = decode_from(mem_open(&(mem_t){.d = &d, .bad = SIZE_MAX}, &fmt), fmt);
+	CHECK((uint64_t)w.frames == frames && w.errors == 0);
+	if (dec) {
+		/* Forwards it reads to the target; back, where it has been, little. */
+		check_lands_reading(dec, &m, d.n / 3 + 400000, &w, frames / 3 + 77);
+		check_lands_reading(dec, &m, 400000, &w, frames / 4 + 5);
+		check_lands_reading(dec, &m, 400000, &w, 0);
+		check_lands_reading(dec, &m, d.n / 3 + 400000, &w, frames * 2 / 3 + 1);
+		/* Past the end, which is not known yet and then is: the end. */
+		int32_t b[2];
+		CHECK(decoder_seek(dec, frames + 5000000) && decoder_read(dec, b, 1) == 0);
+		CHECK(decoder_seek(dec, frames + 1) && decoder_read(dec, b, 1) == 0);
+		CHECK(decoder_seek(dec, UINT64_MAX) && decoder_read(dec, b, 1) == 0);
+		check_lands_reading(dec, &m, 400000, &w, frames - 1);
+		check_lands_reading(dec, &m, 400000, &w, frames / 2);
+	}
+	decoder_close(dec);
+	/* A card that fails part way: a seek past there fails, one before does not. */
+	m = (mem_t){.d = &d, .bad = SIZE_MAX};
+	dec = mem_open(&m, &fmt);
+	CHECK(dec != NULL);
+	if (dec) {
+		m.bad = d.n / 2;
+		CHECK(!decoder_seek(dec, frames * 3 / 4));
+		check_lands(dec, &w, frames / 4, "before the bad part");
+		m.bad = SIZE_MAX;
+		check_lands(dec, &w, frames * 3 / 4, "read again");
+	}
+	decoder_close(dec);
+	/* Played or walked to its end, the file's next open knows the length. */
+	save("vlong.aac", &d);
+	dec = decoder_open(tmp_path("vlong.aac"), &fmt, NULL, 0);
+	CHECK(dec && fmt.total_estimated && decoder_seek(dec, frames + 1000000));
+	decoder_close(dec);
+	dec = decoder_open(tmp_path("vlong.aac"), &fmt, NULL, 0);
+	CHECK(dec && !fmt.total_estimated && fmt.total_frames == frames);
+	CHECK(dec && !decoder_seek(dec, frames + 1) && decoder_seek(dec, frames));
+	decoder_close(dec);
+	free(w.pcm);
+	free(s.b);
+	free(d.b);
+}
+
+/* Frames of s's with another header: its rate's index, or its channels. */
+static void add_as(bytes_t *d, const bytes_t *s, int from, int n, int rate_index, int channels) {
+	for (int k = from; k < from + n; k++) {
+		size_t at = frame_at(s, k), bytes = frame_len(s->b + at), to = d->n;
+		add(d, s->b + at, bytes);
+		if (rate_index >= 0)
+			d->b[to + 2] = (uint8_t)((d->b[to + 2] & ~0x3c) | rate_index << 2);
+		if (channels >= 0)
+			d->b[to + 3] = (uint8_t)((d->b[to + 3] & ~0xc0) | channels << 6);
+	}
+}
+
+static long loudest(const pcm_t *w, long from, long n) {
+	long most = 0;
+	for (long k = from * 2; k < (from + n) * 2 && k < w->frames * 2; k++)
+		most = labs((long)w->pcm[k]) > most ? labs((long)w->pcm[k]) : most;
+	return most;
+}
+
+/* Formats joined in one file: the longest is the output's, wherever it is, and
+ * the others keep their time. */
+static void test_adts_formats_joined(void) {
+	bytes_t s = load("radio.aac"), he = load("radio_he.aac"), d = {malloc(MAX_BYTES), 0};
+	pcm_t plain = decode_path(FIX "radio.aac"), low = decode_path(FIX "radio_he.aac");
+	int nhe = frame_count(&he);
+	/* HE-AAC before AAC-LC, and after it: both play, at the one rate. */
+	add(&d, he.b, he.n);
+	add(&d, s.b, s.n);
+	add(&d, he.b, he.n);
+	save("joined2.aac", &d);
+	pcm_t w = check_seeks(tmp_path("joined2.aac"));
+	CHECK(w.fmt.rate == 44100 && w.frames == plain.frames + 2L * nhe * 2048);
+	check_same(&w, 0, &low, 0, low.frames, "he first");
+	check_same(&w, low.frames, &plain, 0, plain.frames, "lc after");
+	check_same(&w, low.frames + plain.frames, &low, 0, low.frames, "he last");
+	free(w.pcm);
+	/* Another rate (100 frames at 48 kHz between 44.1's) is silence of its length. */
+	d.n = 0;
+	add_as(&d, &s, 0, 300, -1, -1);
+	add_as(&d, &s, 300, 100, 3, -1);
+	add_as(&d, &s, 400, 300, -1, -1);
+	save("joined2.aac", &d);
+	w = check_seeks(tmp_path("joined2.aac"));
+	long gap = (long)(100LL * 1024 * 44100 / 48000);
+	CHECK(w.frames == 600 * 1024 + gap);
+	check_same(&w, 0, &plain, 0, 300 * 1024, "before");
+	CHECK(loudest(&w, 300 * 1024, gap) == 0);
+	check_same(&w, 302 * 1024 + gap, &plain, 402 * 1024, 298 * 1024, "after");
+	free(w.pcm);
+	free(plain.pcm);
+	free(low.pcm);
+	free(s.b);
+	free(he.b);
+	free(d.b);
+}
+
+/* A mono part and a stereo one, as a station that changes its stream leaves
+ * them: whichever is longer, both are heard. */
+static void test_adts_mono_and_stereo(void) {
+	bytes_t st = load("radio.aac"), mono = load("radio_mono.aac"), d = {malloc(MAX_BYTES), 0};
+	pcm_t plain = decode_path(FIX "radio.aac");
+	long nm = frame_count(&mono) * 1024L;
+	add(&d, mono.b, mono.n);
+	add(&d, st.b, st.n);
+	save("joined2.aac", &d);
+	pcm_t w = check_seeks(tmp_path("joined2.aac"));
+	CHECK(w.fmt.channels == 2 && w.frames == nm + plain.frames);
+	CHECK(loudest(&w, 0, nm) > 1 << 27);
+	for (long k = 0; k < nm; k += 101)
+		CHECK(w.pcm[k * 2] == w.pcm[k * 2 + 1]);
+	check_same(&w, nm, &plain, 0, plain.frames, "stereo after mono");
+	free(w.pcm);
+	d.n = 0;
+	add(&d, mono.b, mono.n);
+	add(&d, st.b, frame_at(&st, 40));
+	save("joined2.aac", &d);
+	audio_format_t fmt;
+	static int32_t b[4096];
+	decoder_t *dec = decoder_open(tmp_path("joined2.aac"), &fmt, NULL, 0);
+	CHECK(dec && fmt.channels == 1 && fmt.total_frames == (uint64_t)nm + 40 * 1024);
+	CHECK(dec && decoder_seek(dec, (uint64_t)nm + 20 * 1024) && decoder_read(dec, b, 4096) == 4096);
+	int32_t most = 0;
+	for (int k = 0; k < 4096; k++)
+		most = b[k] > most ? b[k] : most;
+	CHECK(most > 1 << 27);
+	decoder_close(dec);
+	free(plain.pcm);
+	free(st.b);
+	free(mono.b);
+	free(d.b);
+}
+
+/* A card that fails at once is not a bad file. */
+static void test_adts_read_error_is_said(void) {
+	bytes_t d = load("radio.aac");
+	const size_t bad[] = {0, 65536};
+	for (size_t k = 0; k < 2; k++) {
+		mem_t m = {.d = &d, .bad = bad[k]};
+		FILE *f = fopencookie(&m, "rb", (cookie_io_functions_t){.read = mem_read, .seek = mem_seek});
+		char err[128] = "";
+		audio_format_t fmt;
+		CHECK(f && decoder_open_stream(f, "mem.aac", &fmt, err, sizeof err) == NULL && strcmp(err, strerror(EIO)) == 0);
+	}
+	free(d.b);
+}
+
+/* The tags alone: no format, and so no walk over the file. */
+static void test_adts_text_tags(void) {
+	bytes_t s = load("radio.aac"), d = {malloc(MAX_BYTES), 0};
+	add_id3(&d);
+	add(&d, s.b, s.n);
+	save("tagged.aac", &d);
+	media_tags_t t;
+	CHECK(tags_read_text(tmp_path("tagged.aac"), &t, NULL, 0));
+	CHECK(strcmp(t.title, "Title") == 0 && t.has_lyrics && t.rate == 0 && t.duration_ms == 0);
+	CHECK(tags_read_text(FIX "radio.aac", &t, NULL, 0) && t.title_from_name && strcmp(t.title, "radio") == 0);
+	CHECK(tags_read_text(FIX "tone.mp3", &t, NULL, 0) && t.duration_ms > 0);
+	free(s.b);
+	free(d.b);
+}
+
 void run_adts_tests(void) {
 	CHECK(mkdtemp(dir) != NULL);
 	RUN(test_adts_file_is_the_stream);
@@ -563,8 +748,14 @@ void run_adts_tests(void) {
 	RUN(test_adts_blocks);
 	RUN(test_adts_kept_index_is_the_files);
 	RUN(test_adts_long_file_seeks_read_little);
+	RUN(test_adts_very_long_file_opens_fast);
+	RUN(test_adts_formats_joined);
+	RUN(test_adts_mono_and_stereo);
+	RUN(test_adts_read_error_is_said);
+	RUN(test_adts_text_tags);
 	static const char *const made[] = {"tagged.aac", "v1.aac",	   "noext",	   "other.aac", "garbage.aac", "empty.aac", "junk.aac",
-									   "cut.aac",	 "joined.aac", "lost.aac", "bad.aac",	"blocks.aac",  "again.aac"};
+									   "cut.aac",	 "joined.aac", "lost.aac", "bad.aac",	"blocks.aac",  "again.aac",
+									   "vlong.aac",	 "joined2.aac"};
 	for (size_t k = 0; k < sizeof made / sizeof *made; k++)
 		unlink(tmp_path(made[k]));
 	rmdir(dir);

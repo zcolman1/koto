@@ -603,6 +603,8 @@ mp4edit "$tmp/he_aac.m4a" "$out/he_aac_p2112.m4a" smpb 2112 $((he_priming + he_p
 ff -i "$tmp/sweep_20s.wav" -c:a libmp3lame -b:a 128k -abr 0 -write_xing 0 "$out/radio.mp3"
 ff -i "$tmp/sweep_20s.wav" -c:a aac -b:a 128k -f adts "$out/radio.aac"
 cp "$tmp/he_aac.aac" "$out/radio_he.aac"
+# ...and a mono one, for a file whose format changes part way.
+ff -f lavfi -i "sine=frequency=700:sample_rate=44100:duration=3" -af volume=6 -ac 1 -c:a aac -b:a 64k -f adts "$out/radio_mono.aac"
 ff -i "$out/s16_44k_4s.wav" -c:a libvorbis -q:a 3 "$out/radio.ogg"
 synth "$tmp/radio_b.wav" pcm_s16le 44100 3 "$(sine 700)|$(sine 900)"
 ff -i "$tmp/radio_b.wav" -c:a libvorbis -q:a 3 -serial_offset 7 "$tmp/radio_b.ogg"

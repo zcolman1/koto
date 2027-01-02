@@ -577,12 +577,12 @@ static long held_ms(engine_t *e) {
 }
 
 /* The loop of s in a file of f: its first frame and its frames (0: to the
- * file's end, its length not known), and its blend (amb_blend_frames of its
- * frames; -1, too short to loop). With the length known, a region past the
- * file's end is moved back into it, and one that starts past its end with no
+ * file's end, its length not known, or only estimated), and its blend
+ * (amb_blend_frames of its frames; -1, too short to loop). With the length
+ * known, a region past the file's end is moved back into it, and one that starts past its end with no
  * length of its own is empty (too short). */
 static long region(const engine_ambient_t *s, const audio_format_t *f, uint64_t *first, uint64_t *n) {
-	uint64_t total = f->total_frames;
+	uint64_t total = f->total_estimated ? 0 : f->total_frames;
 	*first = (uint64_t)s->start_ms * f->rate / 1000;
 	*n = (uint64_t)s->length_ms * f->rate / 1000;
 	if (!total) return *n && amb_blend_frames(*n, f->rate) < 0 ? -1 : 0;

@@ -117,7 +117,8 @@ static bool have_spare(engine_t *e) {
 
 void xfade_maybe_start(engine_t *e) {
 	e->xfade_at = 0;
-	uint64_t total = e->afmt.total_frames;
+	/* An estimated end is none to fade by: the fade could cut the sound. */
+	uint64_t total = e->afmt.total_estimated ? 0 : e->afmt.total_frames;
 	if (!e->xfade_ms || e->xfade_tried || e->lane.dec || e->speed != 100 || !total) return;
 	long peek = pq_peek(&e->pq);
 	if (peek < 0) return; /* the queue's end: a track inserted after it may still come */
