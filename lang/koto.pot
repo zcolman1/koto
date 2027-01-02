@@ -547,19 +547,10 @@ msgstr ""
 msgid "5 min"
 msgstr ""
 
-msgid "60 %"
-msgstr ""
-
 msgid "60 min"
 msgstr ""
 
 msgid "60 s"
-msgstr ""
-
-msgid "70 %"
-msgstr ""
-
-msgid "80 %"
 msgstr ""
 
 #. TR: %1$s is a size ("46 MB"), %2$s this koto's version ("0.9.0")

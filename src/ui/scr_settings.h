@@ -17,6 +17,8 @@ void settings_lastfm_changed(void);
 void settings_update_changed(void);
 /* Night mode changed: Display's Night mode row reads night_get again. */
 void settings_night_changed(void);
+/* The Control Panel changed the screen timeout, Sleep when idle or the charge limit: the Power page, which may be under it, follows. */
+void settings_power_changed(void);
 /* ui_wifi_changed: the Wi-Fi row's value ("Off", "On", the network connected to). */
 void settings_wifi_changed(void);
 /* A scan started or ended (ui_scanning): top-level Library, Rescan library and the articles switch. */

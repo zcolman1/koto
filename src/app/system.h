@@ -45,7 +45,9 @@ ui_lights_t system_lights(void);
 void system_set_indicator_lights(ui_lights_t lights);
 /* power.charge_limit: the % at which a plugged-in R1 stops charging, 0 off (the default). */
 int system_charge_limit(void);
-/* Saves power.charge_limit and applies it now. */
+/* power.charge_limit_last: the limit there was when it was last switched off, for switching it on again; 80 by default. */
+int system_charge_limit_last(void);
+/* Saves power.charge_limit (0 off, which keeps the limit there was in power.charge_limit_last) and applies it now. */
 void system_set_charge_limit(int pct);
 /* The backlight level (5-100) now. */
 int system_get_brightness(void);

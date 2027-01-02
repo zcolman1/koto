@@ -44,6 +44,11 @@
   artist's page, instead of going back to the top.
 - After playing a song from a History list, tap **PLAYING FROM** on Now Playing to go back to it.
 
+### Power
+- **Settings > Power > Charge limit** is a slider: 50 to 95 % in steps of 5, or **Off**.
+- The Control Panel's **Charge limit** switches the limit off, and on again at the percentage you had,
+  instead of going through 60, 70 and 80 %.
+
 ### Fixes
 - With repeat all on, a song added with **Play next** after you went back past the start of the queue
   could land behind ones added earlier. Turning shuffle on just as a **Play next** song started could

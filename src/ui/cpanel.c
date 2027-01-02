@@ -31,6 +31,7 @@
 #include "src/ui/nowplaying.h"
 #include "src/ui/scr_dac_usb.h"
 #include "src/ui/scr_queue.h"
+#include "src/ui/scr_settings.h"
 #include "src/ui/sheet.h"
 #include "src/ui/sleepsheet.h"
 #include "src/ui/statusbar.h"
@@ -757,6 +758,7 @@ static void on_timeout(lv_event_t *e) {
 	system_read(&sys);
 	if (a && a->set_screen_timeout) a->set_screen_timeout(timeout_next(sys.screen_timeout_s));
 	timeout_shown();
+	settings_power_changed();
 }
 
 /* Sleep when idle: lit while on, the state "On" or "Off"; "Unavailable" where the device cannot suspend. */
@@ -776,9 +778,10 @@ static void on_standby(lv_event_t *e) {
 	system_read(&sys);
 	if (a && a->set_standby && sys.suspend_available) a->set_standby(!sys.standby_on, sys.standby_after_s);
 	standby_shown();
+	settings_power_changed();
 }
 
-/* Charge limit: lit while one holds, the state its % or "Off"; a tap the next of Off, 60, 70, 80 % (Settings' choices). */
+/* Charge limit: lit while one holds, the state its % or "Off"; a tap switches it off, and on again at the last one. */
 static void chargelimit_shown(void) {
 	ui_system_t sys = {0};
 	char text[64];
@@ -789,21 +792,14 @@ static void chargelimit_shown(void) {
 	tile_state(CPT_CHARGELIMIT, text);
 }
 
-/* The next of Off, 60, 70, 80 % after pct; a value between them goes to the next higher, past 80 to Off. */
-static int chargelimit_next(int pct) {
-	static const int cycle[] = {60, 70, 80};
-	for (size_t i = 0; i < sizeof cycle / sizeof cycle[0]; i++)
-		if (pct < cycle[i]) return cycle[i];
-	return 0;
-}
-
 static void on_chargelimit(lv_event_t *e) {
 	(void)e;
 	const ui_actions_t *a = ui_actions();
 	ui_system_t sys = {0};
 	system_read(&sys);
-	if (a && a->set_charge_limit) a->set_charge_limit(chargelimit_next(sys.charge_limit));
+	if (a && a->set_charge_limit) a->set_charge_limit(sys.charge_limit > 0 ? 0 : sys.charge_limit_last);
 	chargelimit_shown();
+	settings_power_changed();
 }
 
 static void on_sound_long(lv_event_t *e) {

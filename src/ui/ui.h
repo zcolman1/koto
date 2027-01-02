@@ -32,6 +32,7 @@ typedef struct {
 	bool adb;                 /* switched on (off by default) */
 	ui_lights_t lights;       /* power.indicator_lights: Normal by default */
 	int charge_limit;         /* power.charge_limit: the % charging stops at, 0 off (the default) */
+	int charge_limit_last;    /* power.charge_limit_last: the limit before it went off, 80 by default */
 	bool standby_on;          /* power.standby: on by default */
 	int standby_after_s;      /* power.standby_after: 60 by default */
 	bool suspend_available;   /* the device can suspend (power_suspend_available) */

@@ -791,6 +791,7 @@ void system_get(ui_system_t *out) {
 	out->usb_connectable = usb_connectable();
 	out->lights = system_lights();
 	out->charge_limit = system_charge_limit();
+	out->charge_limit_last = system_charge_limit_last();
 	out->screen_timeout_s = 30; /* as duties reads it: unset or not a number is 30 */
 	const char *to = prefs_get("display.timeout", NULL);
 	if (to && *to) {
@@ -900,13 +901,30 @@ void system_set_resume_on_replug(bool on) {
 	duties_power_changed();
 }
 
-int system_charge_limit(void) {
-	int pct = atoi(prefs_get("power.charge_limit", "0"));
+#define CHARGE_LIMIT_DEFAULT 80 /* %: what the first switch on sets */
+
+/* A limit as saved: 1 to 99, else 0. */
+static int limit_pref(const char *key) {
+	int pct = atoi(prefs_get(key, "0"));
 	return pct > 0 && pct < 100 ? pct : 0;
+}
+
+int system_charge_limit(void) {
+	return limit_pref("power.charge_limit");
+}
+
+int system_charge_limit_last(void) {
+	int pct = limit_pref("power.charge_limit_last");
+	return pct ? pct : CHARGE_LIMIT_DEFAULT;
 }
 
 void system_set_charge_limit(int pct) {
 	char v[16];
+	int was = system_charge_limit();
+	if (pct <= 0 && was > 0) {
+		snprintf(v, sizeof v, "%d", was);
+		prefs_set("power.charge_limit_last", v);
+	}
 	snprintf(v, sizeof v, "%d", pct);
 	prefs_set("power.charge_limit", v);
 	duties_charge_limit_changed();

@@ -95,9 +95,10 @@ static bool is_switch(row_id_t id) {
 static const char *const appearance_names[] = {TR_MARK("Dark"), TR_MARK("Light")};
 static const char *const usb_names[] = {TR_MARK("Ask"), TR_MARK("Mass storage"), TR_MARK("Charge only"), TR_MARK("USB DAC")}; /* indexed by ui_usb_mode_t */
 static const char *const lights_names[] = {"Off" /* tr_item_level */, TR_MARK("Dim"), TR_MARK("Normal")}; /* indexed by ui_lights_t */
-static const char *const charge_limit_names[] = {"Off" /* tr_item_level */, TR_MARK("60 %"), TR_MARK("70 %"), TR_MARK("80 %")};
-static const int charge_limit_pcts[] = {0, 60, 70, 80};
-#define CHARGE_LIMIT_N 4
+/* The Charge limit slider's places, 5 % apart: 50 to 95 %, then Off where 100 % would be. */
+#define CHARGE_LIMIT_STEP 5
+#define CHARGE_LIMIT_LO (50 / CHARGE_LIMIT_STEP)
+#define CHARGE_LIMIT_OFF (100 / CHARGE_LIMIT_STEP)
 static const char *const timeout_names[] = {TR_MARK("15 s"), TR_MARK("30 s"), TR_MARK("1 min"), TR_MARK("2 min"), TR_MARK("5 min"), TR_MARK("Never")};
 static const int timeout_secs[] = {15, 30, 60, 120, 300, 0};
 #define TIMEOUT_N 6
@@ -145,6 +146,12 @@ static bool after_usable(void) {
 	return s.sys.suspend_available && s.sys.standby_on;
 }
 
+/* "75 %", or "Off" for 0. */
+static void charge_limit_pct_text(int pct, char *buf, size_t n) {
+	if (pct > 0) snprintf(buf, n, "%d %%", pct);
+	else snprintf(buf, n, "%s", trc("level", "Off"));
+}
+
 static void refresh_power(void) {
 	read_sys();
 	const char *shown = NULL;
@@ -173,8 +180,9 @@ static void refresh_power(void) {
 	style_text(s.value[ROW_STANDBY_AFTER], NULL, after_usable() ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
 	lv_obj_set_flag(lv_obj_get_parent(s.value[ROW_STANDBY_AFTER]), LV_OBJ_FLAG_CLICKABLE, after_usable());
 
-	if (s.sys.charge_limit > 0) lv_label_set_text_fmt(s.value[ROW_CHARGE_LIMIT], "%d %%", s.sys.charge_limit);
-	else lv_label_set_text(s.value[ROW_CHARGE_LIMIT], trc("level", "Off"));
+	char limit[32];
+	charge_limit_pct_text(s.sys.charge_limit, limit, sizeof limit);
+	lv_label_set_text(s.value[ROW_CHARGE_LIMIT], limit);
 	lv_label_set_text(s.value[ROW_LIGHTS], tr_item_level(lights_names[s.sys.lights]));
 }
 
@@ -479,18 +487,25 @@ static void lights_chosen(void *ud, int choice) {
 	refresh_power();
 }
 
-static void charge_limit_chosen(void *ud, int choice) {
-	(void)ud;
+void settings_power_changed(void) {
+	if (s.value[ROW_CHARGE_LIMIT]) refresh_power();
+}
+
+static void charge_limit_text(int place, char *buf, size_t n) {
+	charge_limit_pct_text(place >= CHARGE_LIMIT_OFF ? 0 : place * CHARGE_LIMIT_STEP, buf, n);
+}
+
+static void on_charge_limit(int place) {
 	const ui_actions_t *a = ui_actions();
-	if (choice < 0 || choice >= CHARGE_LIMIT_N) return;
-	if (a && a->set_charge_limit) a->set_charge_limit(charge_limit_pcts[choice]);
+	if (a && a->set_charge_limit) a->set_charge_limit(place >= CHARGE_LIMIT_OFF ? 0 : place * CHARGE_LIMIT_STEP);
 	refresh_power();
 }
 
-static int charge_limit_index(void) {
-	for (int i = 0; i < CHARGE_LIMIT_N; i++)
-		if (charge_limit_pcts[i] == s.sys.charge_limit) return i;
-	return -1; /* set by hand: none ticked */
+/* The slider's place for a limit: the nearest for one set by hand, which stays as it is until the slider moves. */
+static int charge_limit_place(int pct) {
+	if (pct <= 0) return CHARGE_LIMIT_OFF;
+	int place = (pct + CHARGE_LIMIT_STEP / 2) / CHARGE_LIMIT_STEP;
+	return place >= CHARGE_LIMIT_OFF ? CHARGE_LIMIT_OFF - 1 : place; /* a limit is never shown as Off */
 }
 
 static void timeout_chosen(void *ud, int choice) {
@@ -794,9 +809,13 @@ static void on_row(lv_event_t *e) {
 	case ROW_USB:
 		open_choice(tr("USB on connect"), usb_names, 4, (int)s.sys.usb, usb_chosen);
 		break;
-	case ROW_CHARGE_LIMIT:
-		open_choice_ex(true, tr("Charge limit"), charge_limit_names, CHARGE_LIMIT_N, charge_limit_index(), charge_limit_chosen);
+	case ROW_CHARGE_LIMIT: {
+		/* settle: each change is saved and may switch the charger, so not at every step of a drag */
+		const sheet_value_opts_t opts = {.settle = true};
+		sheet_open_value_ex(tr("Charge limit"), CHARGE_LIMIT_LO, CHARGE_LIMIT_OFF, charge_limit_place(s.sys.charge_limit),
+		                    CHARGE_LIMIT_LO, &opts, charge_limit_text, on_charge_limit);
 		break;
+	}
 	case ROW_LIGHTS:
 		if (a && a->set_indicator_lights)
 			open_choice_ex(true, tr("Indicator lights"), lights_names, 3, (int)s.sys.lights, lights_chosen);
