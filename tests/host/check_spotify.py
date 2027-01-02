@@ -18,6 +18,8 @@ import subprocess
 import sys
 import tempfile
 
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from icons import glyph  # noqa: E402
 from paced_pcm import PacedFifo  # noqa: E402
@@ -343,6 +345,19 @@ def check_artist(rig):
     assert "Follow" in reversed_tap and [n for _, n, _ in splists(out)] == [2, 1, 1], out
     assert {"The Signals", "Popular", "Following"} <= set(related), out
     return "artist sections, follow, rollback, unfollow and related artists"
+
+
+def check_artist_bands(rig):
+    """A long artist's page has no scroll bar, even a Column one, so a section's band runs to the screen's edge."""
+    out, _ = rig.play("artist_bands", [*WIFI, "go spotify", "wait 800", "splistopen artist:0000000000000000000r02 The Signals",
+                                       "wait 1000", "drag 230 645 230 245 450", "wait 1000", "fsbar", "dumpg",
+                                       f"shot {rig.base / 'bands.png'}"], settings="ui.fastscroll=1\n")
+    assert re.search(r"^fsbar: shown 0 .* rows_w 480 ", out, re.M), out
+    y = next(y for _, y, _, _, text in geos(out)[0] if text == "Albums")
+    with Image.open(rig.base / "bands.png") as shot:
+        band = [shot.convert("RGB").getpixel((x, y)) for x in (4, 444, 472, 479)]
+    assert len(set(band)) == 1 and band[0] != (0, 0, 0), band
+    return "an artist's page has no scroll bar, and its section bands run to the screen's edge"
 
 
 def check_followed(rig):
@@ -1440,7 +1455,7 @@ def cover_file(image_hex):
 def main():
     with tempfile.TemporaryDirectory(prefix="r1spotify-") as tmp:
         rig = Rig(Path(tmp))
-        cases = [check_online, check_cached_names, check_wifi_states, check_list_retry, check_list_offline, check_list_wifi, check_list_stale_kept, check_large_cover, check_refresh, check_artist, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_swipes, check_swipe_rebind, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_album_zoom, check_likes, check_likes_elsewhere, check_like_overtaken, check_edit_overtaken, check_likes_gap, check_refresh_retry, check_refresh_limited, check_refresh_after_failure, check_refresh_ids_out, check_refresh_overtaken, check_home_count, check_playlist_edits, check_playlist_create, check_lists, check_search, check_search_place, check_search_recent, check_search_fails, check_play_album_gapless, check_shuffle_start,
+        cases = [check_online, check_cached_names, check_wifi_states, check_list_retry, check_list_offline, check_list_wifi, check_list_stale_kept, check_large_cover, check_refresh, check_artist, check_artist_bands, check_followed, check_artist_links, check_recent, check_mixes, check_song_radio, check_queue, check_swipes, check_swipe_rebind, check_queue_lists, check_album_holds, check_go_album, check_now_playing_album, check_np_service_logo, check_saved_albums, check_album_layouts, check_album_zoom, check_likes, check_likes_elsewhere, check_like_overtaken, check_edit_overtaken, check_likes_gap, check_refresh_retry, check_refresh_limited, check_refresh_after_failure, check_refresh_ids_out, check_refresh_overtaken, check_home_count, check_playlist_edits, check_playlist_create, check_lists, check_search, check_search_place, check_search_recent, check_search_fails, check_play_album_gapless, check_shuffle_start,
                  check_seek_spotify, check_refused, check_leave_failing, check_blocked, check_plays_nothing, check_login_refused,
                  check_lost_source, check_helper_crash_twice, check_restore_offline,
                  check_wifi_off_while_playing, check_ring, check_ride, check_quality_pref, check_signout, check_not_premium, check_stopped_signout]

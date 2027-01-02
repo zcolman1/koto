@@ -21,6 +21,7 @@
 - Search the whole catalogue: tap the magnifier at the top of the Spotify or TIDAL page, type, and tap
   **Search**. Artists, albums, playlists and songs come up together. A song plays with the others found
   after it, and hold or swipe one as anywhere else. Your last searches are kept for each service.
+- An artist's page has no scroll bar, as in the library, so its section names' bands are no longer cut short.
 
 ### Search
 - Settings has a search: tap the magnifier at the top, type a few letters, and tap a setting to go to it.

@@ -1239,6 +1239,7 @@ static void tl_show(tlist_t *t, int32_t scroll_y) {
 	t->v.svc = sp_key_service(t->key, &rest);
 	sp_family_show(t->v.svc);
 	t->artist = t->mixed = !strncmp(rest, "artist:", 7);
+	vlist_set_fastscroll_allowed(t->v.list, !t->artist); /* none on an artist's page, as in the library: its sections' bands run to the edge */
 	t->album = !strncmp(rest, "album:", 6);
 	bool more = !strncmp(rest, "playlist:", 9) || !strncmp(rest, "mix:", 4); /* an album's is its header's */
 	lv_obj_set_flag(t->more, LV_OBJ_FLAG_HIDDEN, !more);
@@ -1433,7 +1434,6 @@ vlist_t *sp_results_create(lv_obj_t *root, lv_obj_t *body) {
 	t->skip = 1; /* the first section's name: the header has it */
 	t->v.scr.root = root;
 	t->v.list = vlist_create(body, KIT_ROW_H, KIT_ROW_H, tl_make_row, tl_bind_row, t);
-	vlist_set_fastscroll(t->v.list, NULL, NULL);
 	lv_obj_t *head = vlist_header(t->v.list);
 	style_bg(head, ROLE_SURFACE); /* a band, as the other sections' rows */
 	sr.heading = kit_label(head, type_title, ROLE_TEXT, 480 - 2 * KIT_MARGIN);

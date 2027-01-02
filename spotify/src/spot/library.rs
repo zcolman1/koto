@@ -858,6 +858,12 @@ fn fake_list(key: &str, st: &fake_account::State) -> Option<Vec<Vec<String>>> {
                     proto::section(&mut rows, tag, "album:", vec![vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]]);
                 }
                 proto::section(&mut rows, "@related", "artist:", vec![fake_artist(fake::ARTISTS[1].0)?]);
+            } else {
+                // Long enough for the scroll bar.
+                for tag in ["@albums", "@singles", "@appears"] {
+                    let albums = fake::ALBUMS.iter().cycle().take(10);
+                    proto::section(&mut rows, tag, "album:", albums.map(|a| vec![a.id.into(), a.title.into(), a.artist.into(), a.cover.into()]).collect());
+                }
             }
             Some(rows)
         }
