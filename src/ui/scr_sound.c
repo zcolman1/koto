@@ -27,16 +27,15 @@
 #define VALUE_MIN_W 80
 #define SWITCH_W 64
 
-typedef enum { R_EQ, R_REPLAYGAIN, R_PREAMP, R_BALANCE, R_FILTER, R_HIGH_GAIN, R_MAX_VOLUME, R_VOL_POPUP, R_CROSSFADE, R_RESUME, R_REQUIRE_OUTPUT, R_COUNT } row_id_t;
+typedef enum { R_EQ, R_REPLAYGAIN, R_PREAMP, R_BALANCE, R_HIGH_GAIN, R_MAX_VOLUME, R_VOL_POPUP, R_CROSSFADE, R_RESUME, R_REQUIRE_OUTPUT, R_COUNT } row_id_t;
 
-static const char *const names[R_COUNT] = {TR_MARK("Equalizer"), TR_MARK("ReplayGain"), TR_MARK("Preamp"), TR_MARK("Balance"), TR_MARK("Digital filter"), TR_MARK("High gain"), TR_MARK("Max volume"), TR_MARK("Volume pop-up"), TR_MARK("Crossfade"), TR_MARK("Resume on plug in"), TR_MARK("Require output")};
+static const char *const names[R_COUNT] = {TR_MARK("Equalizer"), TR_MARK("ReplayGain"), TR_MARK("Preamp"), TR_MARK("Balance"), TR_MARK("High gain"), TR_MARK("Max volume"), TR_MARK("Volume pop-up"), TR_MARK("Crossfade"), TR_MARK("Resume on plug in"), TR_MARK("Require output")};
 /* What else the settings search finds a row by. */
 static const char *const words[R_COUNT] = {
 	[R_EQ] = SET_WORDS("eq, bass, treble, tone, presets"),
 	[R_REPLAYGAIN] = SET_WORDS("normalise, normalize, loudness, volume level"),
 	[R_PREAMP] = SET_WORDS("gain, volume, headroom"),
 	[R_BALANCE] = SET_WORDS("left, right, channels"),
-	[R_FILTER] = SET_WORDS("dac, roll-off, nos"),
 	[R_HIGH_GAIN] = SET_WORDS("headphones, power, loud, impedance"),
 	[R_MAX_VOLUME] = SET_WORDS("limit, hearing"),
 	[R_VOL_POPUP] = SET_WORDS("popup, size, slider, overlay"),
@@ -45,10 +44,6 @@ static const char *const words[R_COUNT] = {
 	[R_REQUIRE_OUTPUT] = SET_WORDS("headphones, bluetooth, pause, no speaker"),
 };
 static const char *const replaygain_names[3] = {"Off" /* tr_item */, TR_MARK("By track"), TR_MARK("By album")};
-/* Indexed by the CS43131's "Digital Filter" value. Provisional until the device probe (stock's
- * play_settings.ini order); the probe's result is a change to this array. */
-static const char *const dac_filter_names[5] = {TR_MARK("Fast filter Low latency"), TR_MARK("Fast filter Phase compensated"),
-	TR_MARK("Low-pass Filter Low latency"), TR_MARK("Low-pass Filter Phase compensated"), TR_MARK("NOS")};
 
 static struct {
 	nav_screen_t scr;
@@ -101,10 +96,6 @@ static void crossfade_text(char *out, size_t cap, int s) {
 	else snprintf(out, cap, "%d s", s);
 }
 
-static const char *filter_name(int i) {
-	return tr(dac_filter_names[clampi(i, 0, 4)]);
-}
-
 /* A row's value text in s.text[id]. */
 /* The volume pop-up's size (ui_volume_size): its ends by name, a percent between. */
 static void popup_size_value(int v, char *buf, size_t n) {
@@ -152,12 +143,9 @@ static void refresh(void) {
 	ui_sound_t v;
 	get(&v);
 	for (int i = 0; i < R_COUNT; i++) {
-		if (i == R_FILTER) {
-			lv_label_set_text(s.value[i], filter_name(v.dac_filter));
-		} else if (s.value[i]) {
-			value_text((row_id_t)i, &v);
-			lv_label_set_text(s.value[i], s.text[i]);
-		}
+		if (!s.value[i]) continue;
+		value_text((row_id_t)i, &v);
+		lv_label_set_text(s.value[i], s.text[i]);
 	}
 	lv_obj_set_state(s.sw[R_HIGH_GAIN], LV_STATE_CHECKED, v.high_gain);
 	lv_obj_set_state(s.sw[R_REQUIRE_OUTPUT], LV_STATE_CHECKED, v.require_output);
@@ -174,7 +162,6 @@ static void on_choice(void *ud, int choice) {
 	ui_sound_t v;
 	get(&v);
 	if (s.open == R_REPLAYGAIN && choice >= 0 && choice < 3) v.replaygain = choice;
-	else if (s.open == R_FILTER && choice >= 0 && choice < 5) v.dac_filter = choice;
 	else return; /* closed otherwise: as it was */
 	put(&v);
 	refresh();
@@ -298,9 +285,6 @@ static void on_row(lv_event_t *e) {
 		break;
 	case R_BALANCE:
 		open_value(id, tr("Balance"));
-		break;
-	case R_FILTER:
-		open_choice(id, tr("Digital filter"), dac_filter_names, 5, clampi(v.dac_filter, 0, 4));
 		break;
 	case R_HIGH_GAIN:
 		v.high_gain = !v.high_gain;
@@ -436,7 +420,6 @@ void sound_page_create(void) {
 	make_row(card, R_REQUIRE_OUTPUT, true);
 	spacer(col, GROUP_GAP);
 	card = section(col, tr("Output"));
-	make_row(card, R_FILTER, false);
 	make_row(card, R_HIGH_GAIN, false);
 	make_row(card, R_MAX_VOLUME, false);
 	make_row(card, R_VOL_POPUP, true);

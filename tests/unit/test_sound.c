@@ -55,7 +55,7 @@ static void test_sound_defaults(void) {
 	CHECK(prefs_load(dir));
 	ui_sound_t s;
 	sound_get(&s);
-	CHECK(s.replaygain == 0 && s.preamp_tdb == 0 && s.balance_db == 0 && s.dac_filter == 0);
+	CHECK(s.replaygain == 0 && s.preamp_tdb == 0 && s.balance_db == 0);
 	CHECK(!s.high_gain && s.max_volume == 100 && !s.require_output);
 	CHECK(sound_max_volume() == 100);
 	CHECK(!sound_require_output());
@@ -69,13 +69,12 @@ static void test_sound_bad_values(void) {
 	prefs_set("audio.replaygain", "loud");
 	prefs_set("audio.preamp_tdb", "121");
 	prefs_set("audio.balance_db", "-21");
-	prefs_set("audio.dac_filter", "5");
 	prefs_set("audio.high_gain", "yes");
 	prefs_set("audio.require_output", "yes");
 	prefs_set("volume.max", "0");
 	ui_sound_t s;
 	sound_get(&s);
-	CHECK(s.replaygain == 0 && s.preamp_tdb == 0 && s.balance_db == 0 && s.dac_filter == 0);
+	CHECK(s.replaygain == 0 && s.preamp_tdb == 0 && s.balance_db == 0);
 	CHECK(!s.high_gain && s.max_volume == 100 && !s.require_output);
 	prefs_set("audio.preamp_tdb", "3x");
 	prefs_set("volume.max", "101");
@@ -99,13 +98,13 @@ static void test_sound_round_trip(void) {
 	char dir[64];
 	make_dir(dir);
 	CHECK(prefs_load(dir));
-	ui_sound_t in = {.replaygain = 2, .preamp_tdb = -31, .balance_db = 20, .dac_filter = 4, .high_gain = true, .max_volume = 60};
+	ui_sound_t in = {.replaygain = 2, .preamp_tdb = -31, .balance_db = 20, .high_gain = true, .max_volume = 60};
 	sound_set(&in);
 	sound_flush();
 	CHECK(prefs_load(dir)); /* a new process, as far as the module can tell */
 	ui_sound_t out;
 	sound_get(&out);
-	CHECK(out.replaygain == 2 && out.preamp_tdb == -31 && out.balance_db == 20 && out.dac_filter == 4);
+	CHECK(out.replaygain == 2 && out.preamp_tdb == -31 && out.balance_db == 20);
 	CHECK(out.high_gain && out.max_volume == 60);
 	CHECK(strcmp(prefs_get("audio.replaygain", ""), "album") == 0);
 	in.replaygain = 7; /* out of range: the default */
@@ -180,7 +179,6 @@ static void test_sound_dsp_from_prefs(void) {
 	s.balance_db = 20;
 	sound_set(&s);
 	CHECK(sends == 5 && sent.balance_db == 20 && sent.rg == RG_ALBUM);
-	s.dac_filter = 3;
 	s.high_gain = true;
 	s.max_volume = 40;
 	sound_set(&s);
@@ -235,17 +233,17 @@ static void test_sound_flush(void) {
 	s.max_volume = 60;
 	sound_set(&s);
 	s.max_volume = 59;
-	s.dac_filter = 2;
+	s.high_gain = true;
 	sound_set(&s);
 	CHECK(arms == 2 && cancels == 0);
 	CHECK(!saved_line(dir, "volume.max=60") && !saved_line(dir, "volume.max=59"));
 	sound_get(&s);
-	CHECK(s.max_volume == 59 && s.dac_filter == 2 && sound_max_volume() == 59); /* in force at once */
+	CHECK(s.max_volume == 59 && s.high_gain && sound_max_volume() == 59); /* in force at once */
 	sound_set(&s);
 	CHECK(arms == 2); /* no change: no write to wait for */
 	sound_flush();
 	CHECK(cancels == 1);
-	CHECK(saved_line(dir, "volume.max=59") && !saved_line(dir, "volume.max=60") && saved_line(dir, "audio.dac_filter=2"));
+	CHECK(saved_line(dir, "volume.max=59") && !saved_line(dir, "volume.max=60") && saved_line(dir, "audio.high_gain=1"));
 	char path[128];
 	snprintf(path, sizeof path, "%s/settings.ini", dir);
 	struct stat before, after;
@@ -254,7 +252,7 @@ static void test_sound_flush(void) {
 	CHECK(stat(path, &after) == 0 && after.st_ino == before.st_ino && cancels == 1);
 	CHECK(prefs_load(dir)); /* a new process */
 	sound_get(&s);
-	CHECK(s.max_volume == 59 && s.dac_filter == 2);
+	CHECK(s.max_volume == 59 && s.high_gain);
 	remove_dir(dir);
 }
 

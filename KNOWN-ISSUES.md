@@ -10,8 +10,6 @@ install and recovery.
   estimate that may be off. The same goes for a constant-bitrate one that is damaged or very short,
   or has other data after the music. It still plays to the end. Workaround: re-encode the file, or repair its header with an MP3 tool.
 - **Only mono and stereo.** Files with more than two channels (for example 5.1) don't play.
-- **Digital filter names may not match.** The Digital filter choices (Settings > Sound) may not
-  do exactly what their names say: how they map to the DAC's filters hasn't been confirmed.
 
 ## Library
 

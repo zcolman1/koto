@@ -56,6 +56,8 @@
   instead of going through 60, 70 and 80 %.
 
 ### Fixes
+- **Digital filter** is gone from **Settings > Sound**: it never did anything. Nothing sounds different,
+  as the R1 always plays with the DAC's standard filter (fast, low latency), whatever was chosen there.
 - With repeat all on, a song added with **Play next** after you went back past the start of the queue
   could land behind ones added earlier. Turning shuffle on just as a **Play next** song started could
   leave the queue in another order than the one that played.

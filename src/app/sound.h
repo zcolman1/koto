@@ -12,8 +12,8 @@ void sound_init(engine_t *engine);
 void sound_get(ui_sound_t *out);
 /* Clamps (an out-of-range value to its default) and holds at once (sound_get); the prefs are written
  * SOUND_SAVE_MS after the last call, one write for a run of them. A change to ReplayGain, Preamp or
- * Balance is sent to the engine at the speed last sent. The output's side (the filter, high gain,
- * the cap) is the caller's: player.c's sound_set action. */
+ * Balance is sent to the engine at the speed last sent. The output's side (high gain, the cap) is the
+ * caller's: player.c's sound_set action. */
 void sound_set(const ui_sound_t *in);
 /* The DSP settings at this speed (the queue's: a book's, else 100), sent and logged in canonical form:
  * R1_DSP's when set (as before the Sound page), else the prefs' with the EQ: the active setting's filters
@@ -51,9 +51,6 @@ int sound_max_volume(void);   /* volume.max, 1..100 */
 int sound_crossfade_ms(void);
 /* audio.require_output in force: disable playback when neither wired headphones nor Bluetooth audio is connected. */
 bool sound_require_output(void);
-/* The output is the jack again (start-up, leaving Bluetooth or a DAC mode): audio.dac_filter written to
- * the DAC. Never while a DAC mode owns the card: the caller's to know. */
-void sound_output_jack(void);
 
 #define SOUND_SAVE_MS 1000
 

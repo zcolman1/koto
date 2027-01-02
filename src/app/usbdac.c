@@ -23,7 +23,6 @@
 #include "src/app/bt.h"
 #include "src/app/duties.h"
 #include "src/app/player.h"
-#include "src/app/sound.h"
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
 #include "src/device/charger.h"
@@ -454,7 +453,6 @@ void usbdac_stop(void) {
 		if (!player_apply_dac_volume(player_volume())) printf("dac: cannot set the hardware volume\n");
 		ui_status_volume(player_user_level());
 	}
-	sound_output_jack(); /* the filter the mode may have left (one DAC mode at a time: the jack's again) */
 	report();
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host check: the Sound settings applied: max volume, high gain, the digital filter, the DSP
+"""Host check: the Sound settings applied: max volume, high gain, the DSP
 sent on a change, the debounced pref write flushed at quit, and the cap lowered during a sleep fade."""
 import os
 from pathlib import Path
@@ -56,33 +56,30 @@ class Rig:
 
 def check_apply(rig):
     out, d = rig.play(["volume", "sound-set max 20", "volume", "key volup down", "key volup up", "wait 100",
-                       "volume", "volume-raw", "sound-set high 1", "volume-raw", "dacfilter", "sound-set filter 3",
-                       "dacfilter", "sound-set rg track", "sound"])
+                       "volume", "volume-raw", "sound-set high 1", "volume-raw",
+                       "sound-set rg track", "sound"])
     vols = values(out, "volume")
     assert vols == ["30", "20", "20"], f"max: the levels {vols}\n{out}"
     print("ok: max 20 lowers the level 30 to 20, and volume up at the cap stays 20")
     raws = [int(r) for r in values(out, "volume-raw")]
     assert raws == [116, 104], f"high gain: the raw {raws}\n{out}"
     print("ok: high gain writes the same level 12 raw (6 dB) louder")
-    assert values(out, "dacfilter") == ["0", "3"], f"filter: {values(out, 'dacfilter')}\n{out}"
-    print("ok: the filter is written at start-up and on a change")
     assert re.search(r"^dsp: rg=track ", out, re.M), f"rg: no DSP sent\n{out}"
-    assert "sound: rg=track preamp=0 balance=0 filter=3 high=1 max=20" in out.splitlines(), out
+    assert "sound: rg=track preamp=0 balance=0 high=1 max=20" in out.splitlines(), out
     saved = (d / "settings.ini").read_text().splitlines()
-    for line in ("volume.max=20", "audio.high_gain=1", "audio.dac_filter=3", "audio.replaygain=track"):
+    for line in ("volume.max=20", "audio.high_gain=1", "audio.replaygain=track"):
         assert line in saved, f"not saved: {line}\n{saved}"
     assert re.search(r"^volume=20$", (d / "state").read_text(), re.M), (d / "state").read_text()
     print("ok: a ReplayGain change is sent to the engine; the prefs and the capped level are saved")
 
 
 def check_startup(rig):
-    out, d = rig.play(["volume", "dacfilter", "volume-raw", "wait 2500"],
-                      settings="volume.max=25\naudio.dac_filter=2\naudio.high_gain=1\n", volume=40)
+    out, d = rig.play(["volume", "volume-raw", "wait 2500"],
+                      settings="volume.max=25\naudio.high_gain=1\n", volume=40)
     assert values(out, "volume") == ["25"], f"start-up: {values(out, 'volume')}\n{out}"
-    assert values(out, "dacfilter") == ["2"], f"start-up: {values(out, 'dacfilter')}\n{out}"
     assert values(out, "volume-raw") == ["94"], f"start-up: high gain at 25 {values(out, 'volume-raw')}\n{out}"
     assert re.search(r"^volume=25$", (d / "state").read_text(), re.M), (d / "state").read_text()
-    print("ok: start-up: a saved level above the cap is the cap (saved), the filter and high gain are applied")
+    print("ok: start-up: a saved level above the cap is the cap (saved), and high gain is applied")
 
 
 def check_flush(rig):

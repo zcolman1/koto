@@ -114,11 +114,10 @@
  *                              off, so a check reads a page right after the tap that opens it; the row and pref stay
  *   volume-raw                 "volume-raw: <n>", the attenuation sent to the DAC (half-dB units)
  *   volume                     "volume: <n>", the step the status bar shows (-1: none)
- *   sound                      "sound: rg=<off|track|album> preamp=<tenths of a dB> balance=<db> filter=<n> high=<0|1> max=<n>",
+ *   sound                      "sound: rg=<off|track|album> preamp=<tenths of a dB> balance=<db> high=<0|1> max=<n>",
  *                              the sound_get action's
  *   sound-set <field> <value>  the sound_set action with that one field changed (fields as `sound` prints them;
  *                              rg takes off, track or album)
- *   dacfilter                  "dacfilter: <n|none>", the Digital Filter value last written (the host records it)
  *   eq                         "eq: on=<0|1> active=<id> count=<n>", the eq_state and eq_list actions' (active -1:
  *                              none; on is what is heard: eq.on with an active setting)
  *   eqimport <path>            the eq_import action: "eq: imported <id>" or "eq: refused <why>"
@@ -538,9 +537,9 @@ static void sound_line(void) {
 	ui_sound_t s;
 	memset(&s, 0, sizeof s);
 	if (a && a->sound_get) a->sound_get(&s);
-	printf("sound: rg=%s preamp=%d balance=%d filter=%d high=%d max=%d\n",
+	printf("sound: rg=%s preamp=%d balance=%d high=%d max=%d\n",
 		   s.replaygain >= 0 && s.replaygain < 3 ? rg_names[s.replaygain] : "?", s.preamp_tdb, s.balance_db,
-		   s.dac_filter, s.high_gain, s.max_volume);
+		   s.high_gain, s.max_volume);
 }
 
 /* "sound-set <field> <value>" (args: after "sound-set "). */
@@ -566,8 +565,6 @@ static void sound_set_command(const char *args) {
 		s.preamp_tdb = v;
 	} else if (strcmp(field, "balance") == 0) {
 		s.balance_db = v;
-	} else if (strcmp(field, "filter") == 0) {
-		s.dac_filter = v;
 	} else if (strcmp(field, "high") == 0) {
 		s.high_gain = v != 0;
 	} else if (strcmp(field, "max") == 0) {
@@ -1748,9 +1745,6 @@ static void step(lv_timer_t *t) {
 			eq_line();
 		} else if (strncmp(l, "eqimport ", 9) == 0) {
 			eqimport_command(l + 9);
-		} else if (strcmp(l, "dacfilter") == 0) {
-			if (dac_filter_last() < 0) printf("dacfilter: none\n");
-			else printf("dacfilter: %d\n", dac_filter_last());
 		} else if (strncmp(l, "bt-fake ", 8) == 0) {
 			if (!btstack_fake_script(l + 8)) fprintf(stderr, "verify: cannot read \"%s\" (bt-fake)\n", l);
 		} else if (strncmp(l, "bt ", 3) == 0) {

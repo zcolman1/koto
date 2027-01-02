@@ -77,11 +77,4 @@ bool volume_set(int percent);
  * True, writing nothing, before any volume_set. */
 bool volume_reapply(void);
 
-/* Writes value (the CS43131's Digital Filter, 0-4) to the "Digital Filter"
- * control on "hw:0" (volume_alsa.c). False, logged, when the card or the
- * control is missing or the write fails. The host records it and writes
- * nothing. dac_filter_last: the last value written (recorded), -1 for none. */
-bool dac_filter_set(int value);
-int dac_filter_last(void);
-
 #endif

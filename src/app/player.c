@@ -1682,15 +1682,14 @@ static void crossfade_sync(void) {
 }
 
 /* The Sound page's change: sound.c holds and saves it and sends the DSP; the
- * output's part is here: the filter and the curve on the jack (Bluetooth and
- * the DAC modes have them back when the jack does), the cap everywhere. */
+ * output's part is here: the curve on the jack (Bluetooth and the DAC modes
+ * have it back when the jack does), the cap everywhere. */
 static void act_sound_set(const ui_sound_t *in) {
 	ui_sound_t was, now;
 	sound_get(&was);
 	sound_set(in);
 	sound_get(&now);
 	bool jack = !app.on_bt && jack_free();
-	if (now.dac_filter != was.dac_filter && jack) sound_output_jack();
 	if (now.high_gain != was.high_gain) {
 		apply_high_gain();
 		if (jack && !volume_reapply()) printf("koto: cannot set the hardware volume\n");
@@ -3799,7 +3798,6 @@ void player_output(bool bt, const char *addr, uint32_t sink_rate) {
 	printf("player: output to %s\n", bt ? "Bluetooth" : "the DAC");
 	fflush(stdout);
 	ambient_volume_changed(); /* the music's volume is now the other output's */
-	if (!bt && jack_free()) sound_output_jack();
 	engine_cmd_t c = {.type = CMD_REOPEN};
 	if (!engine_cmd(app.engine, &c)) fprintf(stderr, "koto: cannot move the output: the engine is busy\n");
 	show_now_playing(); /* bit-perfect does not apply on Bluetooth */
@@ -4039,7 +4037,6 @@ bool player_start_engine(loop_t *loop) {
 	crossfade_sync(); /* the setting; a restored book or Spotify queue takes it back to 0 */
 	send_dsd_settings();
 	apply_high_gain(); /* the DAC modes start off: the jack's */
-	sound_output_jack();
 	if (!volume_set(app.volume)) printf("koto: cannot set the hardware volume\n");
 	return true;
 }

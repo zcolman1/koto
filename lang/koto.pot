@@ -1605,9 +1605,6 @@ msgstr ""
 msgid "Devices"
 msgstr ""
 
-msgid "Digital filter"
-msgstr ""
-
 msgid "Dim"
 msgstr ""
 
@@ -1748,12 +1745,6 @@ msgstr ""
 
 #. TR: Similar artists.
 msgid "Fans also like"
-msgstr ""
-
-msgid "Fast filter Low latency"
-msgstr ""
-
-msgid "Fast filter Phase compensated"
 msgstr ""
 
 msgid "Favourite"
@@ -2313,12 +2304,6 @@ msgstr ""
 msgid "Low shelf"
 msgstr ""
 
-msgid "Low-pass Filter Low latency"
-msgstr ""
-
-msgid "Low-pass Filter Phase compensated"
-msgstr ""
-
 msgid "Lyrics"
 msgstr ""
 
@@ -2466,9 +2451,6 @@ msgid "My devices"
 msgstr ""
 
 msgid "My presets"
-msgstr ""
-
-msgid "NOS"
 msgstr ""
 
 msgid "Name"
@@ -4632,10 +4614,6 @@ msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "customize, look, background, clock, wallpaper, widgets"
-msgstr ""
-
-#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
-msgid "dac, roll-off, nos"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.

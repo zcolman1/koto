@@ -9,7 +9,6 @@
 #include "src/app/dacpump.h"
 #include "src/app/eqstore.h"
 #include "src/core/prefs.h"
-#include "src/device/volume.h"
 #include "src/engine/dsp.h"
 
 static engine_t *sound_engine;
@@ -54,7 +53,6 @@ void sound_get(ui_sound_t *out) {
 		out->replaygain = parse_replaygain(prefs_get("audio.replaygain", "off"));
 		out->preamp_tdb = parse_int("audio.preamp_tdb", -120, 120, 5 * parse_int("audio.preamp_hdb", -24, 24, 0));
 		out->balance_db = parse_int("audio.balance_db", -20, 20, 0);
-		out->dac_filter = parse_int("audio.dac_filter", 0, 4, 0);
 		out->high_gain = strcmp(prefs_get("audio.high_gain", "0"), "1") == 0;
 		out->max_volume = parse_int("volume.max", 1, 100, 100);
 		out->crossfade_s = parse_int("audio.crossfade", 0, 12, 0);
@@ -96,7 +94,6 @@ static void write_pending(void) {
 	put_int("audio.preamp_tdb", pending.preamp_tdb, "0");
 	put("audio.preamp_hdb", "", ""); /* before tenths: read once, then gone */
 	put_int("audio.balance_db", pending.balance_db, "0");
-	put_int("audio.dac_filter", pending.dac_filter, "0");
 	put("audio.high_gain", pending.high_gain ? "1" : "0", "0");
 	put_int("volume.max", pending.max_volume, "100");
 	put_int("audio.crossfade", pending.crossfade_s, "0");
@@ -140,7 +137,6 @@ void sound_set(const ui_sound_t *in) {
 		.replaygain = in_range(in->replaygain, RG_OFF, RG_ALBUM, RG_OFF),
 		.preamp_tdb = in_range(in->preamp_tdb, -120, 120, 0),
 		.balance_db = in_range(in->balance_db, -20, 20, 0),
-		.dac_filter = in_range(in->dac_filter, 0, 4, 0),
 		.high_gain = in->high_gain,
 		.max_volume = in_range(in->max_volume, 1, 100, 100),
 		.crossfade_s = in_range(in->crossfade_s, 0, 12, 0),
@@ -150,7 +146,7 @@ void sound_set(const ui_sound_t *in) {
 	now.dsp_override = was.dsp_override;
 	bool processing = was.replaygain != now.replaygain || was.preamp_tdb != now.preamp_tdb ||
 					  was.balance_db != now.balance_db;
-	if (!processing && was.dac_filter == now.dac_filter && was.high_gain == now.high_gain &&
+	if (!processing && was.high_gain == now.high_gain &&
 		was.max_volume == now.max_volume && was.crossfade_s == now.crossfade_s &&
 		was.require_output == now.require_output)
 		return; /* nothing to write */
@@ -266,10 +262,4 @@ bool sound_eq_delete(int id) {
 		sound_eq_changed();
 	}
 	return true;
-}
-
-void sound_output_jack(void) {
-	ui_sound_t s;
-	sound_get(&s);
-	if (!dac_filter_set(s.dac_filter)) printf("sound: the digital filter was not written\n");
 }

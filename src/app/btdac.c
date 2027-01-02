@@ -25,7 +25,6 @@
 #include "src/app/btdacvol.h"
 #include "src/app/duties.h"
 #include "src/app/player.h"
-#include "src/app/sound.h"
 #include "src/app/usbdac.h"
 #include "src/core/lang.h"
 #include "src/core/prefs.h"
@@ -442,7 +441,6 @@ static void end_mode(const char *error) {
 		if (!player_apply_dac_volume(player_volume())) printf("btdac: cannot set the hardware volume\n");
 		ui_status_volume(player_user_level());
 	}
-	sound_output_jack(); /* the filter the mode may have left (one DAC mode at a time: the jack's again) */
 	printf("btdac: off%s%s\n", error ? ": " : "", error ? error : "");
 	fflush(stdout);
 	report();

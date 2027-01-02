@@ -85,7 +85,6 @@ typedef struct {
 	int replaygain;   /* 0 off, 1 by track, 2 by album (rg_mode_t's values) */
 	int preamp_tdb;   /* -120..120, tenths of a dB */
 	int balance_db;   /* -20..20, negative left */
-	int dac_filter;   /* 0..4, the DAC's value */
 	bool high_gain;
 	int max_volume;   /* 1..100 */
 	int crossfade_s;  /* 0 off, 1..12 */
