@@ -44,9 +44,11 @@ void cpanel_usb_changed(void);
  * Setting it builds the tiles and the panel's height again at once. */
 int cpanel_rows(void);
 void cpanel_set_rows(int rows);
-/* cpanel.tiles_order, cpanel.full, cpanel.slider, cpanel.volume or cpanel.widgets changed (the Control Panel page):
+/* cpanel.tiles_order, cpanel.full, cpanel.slider, cpanel.volume or cpanel.widgets changed (the Control Panel pages):
  * read again, and the sliders, tiles and widgets are built again at once. */
 void cpanel_tiles_changed(void);
+/* How many of wanted widgets the panel has room for as it is laid out now: the first of them, in their order. */
+int cpanel_widgets_fit(int wanted);
 /* A tile's name and glyph by cpt_id_t (the tiles page's rows); "" for an unknown id. */
 const char *cpanel_tile_name(int id);
 const char *cpanel_tile_glyph(int id);

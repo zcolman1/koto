@@ -30,20 +30,24 @@
 #define VALUE_GAP 10
 #define SWITCH_W 64
 #define GLYPH_W 28 /* icons_r28, the panel's tile size: the tile glyphs are in no smaller icon font */
-#define NAME_X (KIT_MARGIN + GLYPH_W + 14)
+#define BADGE_W 24 /* icons_f24, the minus or plus at a tile's or a widget's left */
+#define GLYPH_X (KIT_MARGIN + BADGE_W + 18)
+#define NAME_X (GLYPH_X + GLYPH_W + 14)
 #define HANDLE_W 56 /* the drag handle's touch target, flush with the card's right edge */
 
-/* The layout's rows, which the settings search finds as well (setfind.h); the tiles and widgets are the Control Panel
- * row's words there. */
-enum { R_FULL, R_ROWS, R_SLIDER, R_BG, R_VOLUME, R_COUNT };
-static const char *const names[R_COUNT] = {TR_MARK("Full screen"), TR_MARK("Rows"), TR_MARK("Slider style"), TR_MARK("Background"), TR_MARK("Volume slider")};
+/* The main page's rows, which the settings search finds as well (setfind.h), as it does the Rows of Tiles; the tiles and
+ * widgets themselves are left out there. */
+enum { R_TILES, R_WIDGETS, R_FULL, R_VOLUME, R_SLIDER, R_BG, R_COUNT };
+static const char *const names[R_COUNT] = {TR_MARK("Tiles"), TR_MARK("Widgets"), TR_MARK("Full screen"), TR_MARK("Volume slider"), TR_MARK("Slider style"), TR_MARK("Background")};
 /* What else the settings search finds a row by. */
 static const char *const words[R_COUNT] = {
+	[R_TILES] = SET_WORDS("toggles, shortcuts, buttons, order"),
+	[R_WIDGETS] = SET_WORDS("cards, order"),
 	[R_FULL] = SET_WORDS("size, drop-down"),
-	[R_ROWS] = SET_WORDS("tiles, number, size"),
 	[R_SLIDER] = SET_WORDS("brightness, line, bar"),
 	[R_BG] = SET_WORDS("blurred cover, colour, color, look"),
 };
+static const screen_id_t leads[R_COUNT] = {[R_TILES] = SCR_CP_TILES, [R_WIDGETS] = SCR_CP_WIDGETS};
 static const char *const slider_names[] = {TR_MARK("Line"), TR_MARK("Bar")};
 static const char *const bg_names[CP_BG_COUNT] = {TR_MARK("Blurred cover"), TR_MARK("Cover colour"), TR_MARK("Plain")}; /* the mini player's */
 static const char *const widget_names[CPW_COUNT] = {TR_MARK("Up next"), TR_MARK("Battery"), TR_MARK("Listening time"), TR_MARK("Recently played"),
@@ -51,6 +55,9 @@ static const char *const widget_names[CPW_COUNT] = {TR_MARK("Up next"), TR_MARK(
 static const char *const widget_glyphs[CPW_COUNT] = {ICON_QUEUE, ICON_BATTERY_HIGH, ICON_CHART_BAR,
 	ICON_CLOCK_COUNTER_CLOCKWISE, ICON_SPARKLE, ICON_FIRE, ICON_BOOKS, ICON_TIMER, ICON_HEADPHONES, ICON_HEART,
 	ICON_MICROPHONE, ICON_HARD_DRIVES}; /* in r28 */
+
+/* TR: under a Control Panel widget that is on but does not show: the tiles and sliders leave no space for it */
+#define NO_ROOM TR_MARK("No room in this layout")
 
 /* The Rows value and choices: "2 rows", "2 rows \u00b7 8 tiles" (rows, then what they hold). */
 static void rows_text(int rows, bool with_tiles, char *out, size_t cap) {
@@ -64,10 +71,15 @@ static void rows_text(int rows, bool with_tiles, char *out, size_t cap) {
 	snprintf(out, cap, trn("%s \u00b7 %d tile", "%s \u00b7 %d tiles", (long)cpt_cap_rows(rows)), r, cpt_cap_rows(rows));
 }
 
+typedef enum { P_MAIN, P_TILES, P_WIDGETS, P_COUNT } page_t;
+static const screen_id_t screens[P_COUNT] = {SCR_CPTILES, SCR_CP_TILES, SCR_CP_WIDGETS};
+
 static struct {
-	nav_screen_t scr;
-	lv_obj_t *col;  /* the scrolling column */
-	lv_obj_t *dyn;  /* under the title: the cards, built again at every change */
+	struct {
+		nav_screen_t scr;
+		lv_obj_t *col; /* the scrolling column */
+		lv_obj_t *dyn; /* under the title: the cards, built again at every change */
+	} page[P_COUNT];
 	cpt_order_t order; /* the enabled tiles in panel order */
 	cpw_order_t widgets; /* the enabled widgets in their order */
 	int nrows;      /* cpanel.rows, 1-3 */
@@ -75,7 +87,7 @@ static struct {
 	cp_bg_t bg;     /* cpanel.bg */
 	bool pending;   /* a flush is queued */
 	int from;       /* the shown row being dragged, -1 for none */
-	bool drag_w;    /* ... in the widgets' card, not the tiles' */
+	bool drag_w;    /* ... on the Widgets page, not Tiles */
 	int32_t press_y;
 	lv_obj_t *rows[CPT_COUNT]; /* the Shown rows in their order when the drag began */
 } s = {.from = -1};
@@ -115,10 +127,11 @@ static bool is_on(cpt_id_t id) {
 	return false;
 }
 
-static void build(void);
+static void build(page_t p);
 
-/* The page is built again and the preferences written on the next loop turn, as display.appearance is (a prefs_set
- * is a write, fsync and rename), and the panel reads the order afterwards. Several changes in a turn make one. */
+/* The page in view is built again and the preferences written on the next loop turn, as display.appearance is (a prefs_set
+ * is a write, fsync and rename), and the panel reads the order afterwards: the page then asks it how many widgets fit.
+ * Several changes in a turn make one. */
 static void flush(void *ud) {
 	(void)ud;
 	s.pending = false;
@@ -135,7 +148,8 @@ static void flush(void *ud) {
 	put("cpanel.volume", s.volume ? "1" : "0");
 	put("cpanel.bg", cp_bg_name(s.bg));
 	cpanel_tiles_changed();
-	build();
+	for (int p = 0; p < P_COUNT; p++)
+		if (nav_current_id() == screens[p]) build((page_t)p); /* another is built at its show */
 }
 
 static void changed(void) {
@@ -268,13 +282,12 @@ static void on_handle(lv_event_t *e) {
 	lv_point_t p = {0, 0};
 	if (in) lv_indev_get_point(in, &p);
 	if (code == LV_EVENT_PRESSED) {
-		intptr_t ud = (intptr_t)lv_event_get_user_data(e);
-		s.drag_w = ud >= 1000; /* a widget's row: 1000 + its place */
-		s.from = (int)(s.drag_w ? ud - 1000 : ud);
+		s.drag_w = nav_current_id() == SCR_CP_WIDGETS;
+		s.from = (int)(intptr_t)lv_event_get_user_data(e);
 		s.press_y = p.y;
 		lv_obj_t *card = lv_obj_get_parent(row);
 		for (int i = 0; i < drag_n(); i++) s.rows[i] = lv_obj_get_child(card, i);
-		lv_obj_remove_flag(s.col, LV_OBJ_FLAG_SCROLLABLE); /* the column neither scrolls nor clicks meanwhile */
+		lv_obj_remove_flag(s.page[s.drag_w ? P_WIDGETS : P_TILES].col, LV_OBJ_FLAG_SCROLLABLE); /* the column neither scrolls nor clicks meanwhile */
 		lv_obj_move_foreground(row);
 		style_bg(row, ROLE_PRESSED); /* lifted */
 		place(s.from, 0);
@@ -293,7 +306,7 @@ static void on_handle(lv_event_t *e) {
 	for (int i = 0; i < drag_n(); i++) lv_obj_set_style_translate_y(s.rows[i], 0, 0);
 	lv_obj_move_to_index(row, s.from);
 	style_bg(row, ROLE_CARD);
-	lv_obj_add_flag(s.col, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_add_flag(s.page[s.drag_w ? P_WIDGETS : P_TILES].col, LV_OBJ_FLAG_SCROLLABLE);
 	int from = s.from;
 	s.from = -1;
 	if (to != from) {
@@ -306,27 +319,38 @@ static void on_handle(lv_event_t *e) {
 static void on_widget(lv_event_t *e) {
 	cpw_id_t id = (cpw_id_t)(intptr_t)lv_event_get_user_data(e);
 	if (widget_on(id)) cpw_disable(&s.widgets, id);
-	else cpw_enable(&s.widgets, id);
+	else {
+		cpw_enable(&s.widgets, id);
+		if (cpanel_widgets_fit(s.widgets.n) < s.widgets.n) ui_toast(tr(NO_ROOM)); /* its row may be out of view */
+	}
 	changed();
 }
 
-/* A tile's or a widget's row: glyph, name, a switch, and for a shown one (idx >= 0) the drag handle at the right
- * (handle_ud: idx for a tile, 1000 + idx for a widget). */
-static void list_row(lv_obj_t *card, const char *label, const char *glyph, lv_event_cb_t cb, intptr_t id, int idx,
-	intptr_t handle_ud, bool last) {
+/* A tile's or a widget's row: a minus (shown, idx >= 0) or a plus, which the whole row's tap does, its glyph and name,
+ * and for a shown one the drag handle at the right. Not a switch: that would seem to turn on what the tile is for.
+ * note: a line under the name, which is then dim, or NULL. can: false dims the plus (the tap says why). */
+static void list_row(lv_obj_t *card, const char *label, const char *note, const char *glyph, lv_event_cb_t cb, intptr_t id,
+	int idx, bool can, bool last) {
 	bool on = idx >= 0;
 	lv_obj_t *r = kit_setting_row(card, label, last);
 	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void *)id);
 	lv_obj_t *name = lv_obj_get_child(r, 0);
-	int32_t right = on ? HANDLE_W + 8 + SWITCH_W : KIT_MARGIN + SWITCH_W;
+	int32_t w = CARD_W - NAME_X - VALUE_GAP - (on ? HANDLE_W : KIT_MARGIN);
 	lv_obj_set_x(name, NAME_X);
-	lv_obj_set_width(name, CARD_W - NAME_X - right - VALUE_GAP);
-	lv_obj_t *g = kit_icon(r, &icons_r28, glyph, on ? ROLE_TEXT : ROLE_TEXT_DIM);
-	lv_obj_set_pos(g, KIT_MARGIN, (KIT_ROW_TEXT_H - lv_font_get_line_height(&icons_r28)) / 2);
-	lv_obj_t *sw = kit_switch(r);
-	lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
-	lv_obj_set_state(sw, LV_STATE_CHECKED, on);
-	lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -right + SWITCH_W, 0);
+	lv_obj_set_width(name, w);
+	if (note) { /* both lines, centred together */
+		int32_t nh = lv_font_get_line_height(type_body), top = (KIT_ROW_TEXT_H - nh - lv_font_get_line_height(type_secondary)) / 2;
+		style_text(name, NULL, ROLE_TEXT_DIM);
+		lv_obj_set_y(name, top);
+		lv_obj_t *l = kit_label(r, type_secondary, ROLE_TEXT_DIM, w);
+		lv_label_set_text(l, note);
+		lv_obj_set_pos(l, NAME_X, top + nh);
+	}
+	lv_obj_t *badge = kit_icon(r, &icons_f24, on ? ICON_MINUS_CIRCLE : ICON_PLUS_CIRCLE,
+		on ? ROLE_REMOVE_TEXT : can ? ROLE_ACCENT : ROLE_TEXT_FAINT);
+	lv_obj_align(badge, LV_ALIGN_LEFT_MID, KIT_MARGIN, 0);
+	lv_obj_t *g = kit_icon(r, &icons_r28, glyph, on && !note ? ROLE_TEXT : ROLE_TEXT_DIM);
+	lv_obj_set_pos(g, GLYPH_X, (KIT_ROW_TEXT_H - lv_font_get_line_height(&icons_r28)) / 2);
 	if (!on) return;
 	lv_obj_t *h = lv_obj_create(r);
 	lv_obj_remove_style_all(h);
@@ -334,25 +358,29 @@ static void list_row(lv_obj_t *card, const char *label, const char *glyph, lv_ev
 	lv_obj_set_pos(h, CARD_W - HANDLE_W, 0);
 	lv_obj_remove_flag(h, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_add_flag(h, LV_OBJ_FLAG_CLICKABLE | TOUCH_FLAG_DRAGS); /* it keeps the press while the finger moves */
-	lv_obj_t *icon = kit_icon(h, &icons_r28, ICON_LIST, ROLE_TEXT_DIM);
-	lv_obj_center(icon);
-	void *ud = (void *)handle_ud;
-	lv_obj_add_event_cb(h, on_handle, LV_EVENT_PRESSED, ud);
-	lv_obj_add_event_cb(h, on_handle, LV_EVENT_PRESSING, ud);
-	lv_obj_add_event_cb(h, on_handle, LV_EVENT_RELEASED, ud);
-	lv_obj_add_event_cb(h, on_handle, LV_EVENT_PRESS_LOST, ud);
-	lv_obj_add_event_cb(h, on_handle, LV_EVENT_INDEV_RESET, ud); /* lv_indev_reset */
+	lv_obj_center(kit_icon(h, &icons_r28, ICON_LIST, ROLE_TEXT_DIM));
+	static const lv_event_code_t codes[] = {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST,
+		LV_EVENT_INDEV_RESET /* lv_indev_reset */};
+	for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) lv_obj_add_event_cb(h, on_handle, codes[i], (void *)(intptr_t)idx);
+}
+
+/* A tile's name here, where it has room to say which of two it is ("Lock", or "Lock screen"). */
+static const char *tile_name(cpt_id_t id) {
+	if (id == CPT_SLEEP) return tr("Sleep timer");
+	/* TR: the Control Panel tile "Lock", in Settings, beside "Lock screen": it locks the screen now */
+	if (id == CPT_LOCKNOW) return tr("Lock now");
+	return tr(cpanel_tile_name(id));
 }
 
 static void tile_row(lv_obj_t *card, cpt_id_t id, int idx, bool last) {
-	list_row(card, tr(cpanel_tile_name(id)), cpanel_tile_glyph(id), on_tile, id, idx, idx, last);
+	list_row(card, tile_name(id), NULL, cpanel_tile_glyph(id), on_tile, id, idx, s.order.n < cpt_cap_rows(s.nrows), last);
 }
 
-static void widget_row(lv_obj_t *card, cpw_id_t id, int idx, bool last) {
-	list_row(card, tr(widget_names[id]), widget_glyphs[id], on_widget, id, idx, 1000 + idx, last);
+static void widget_row(lv_obj_t *card, cpw_id_t id, int idx, bool fits, bool last) {
+	list_row(card, tr(widget_names[id]), fits ? NULL : tr(NO_ROOM), widget_glyphs[id], on_widget, id, idx, true, last);
 }
 
-/* ---- the page ----------------------------------------------------------------------- */
+/* ---- the pages ---------------------------------------------------------------------- */
 
 static lv_obj_t *spacer(lv_obj_t *col, int32_t h) {
 	lv_obj_t *g = lv_obj_create(col);
@@ -369,6 +397,16 @@ static lv_obj_t *section(lv_obj_t *col, const char *name) {
 	return kit_card_group(col);
 }
 
+/* A section whose label has a count at its right. */
+static lv_obj_t *counted_section(lv_obj_t *col, const char *name, const char *count) {
+	lv_obj_t *card = section(col, name);
+	lv_obj_t *l = kit_label(lv_obj_get_child(col, -2), type_caption, ROLE_TEXT_DIM, 200);
+	lv_label_set_text(l, count);
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+	lv_obj_set_pos(l, 480 - LABEL_X - 200, GROUP_H - lv_font_get_line_height(type_caption) - LABEL_GAP);
+	return card;
+}
+
 /* A row with a switch: the row takes the tap. */
 static void switch_row(lv_obj_t *card, const char *label, bool on, lv_event_cb_t cb, bool last) {
 	lv_obj_t *r = kit_setting_row(card, label, last);
@@ -379,10 +417,10 @@ static void switch_row(lv_obj_t *card, const char *label, bool on, lv_event_cb_t
 	lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 }
 
-/* A row with its value at the right and a caret: the row opens a sheet. */
-static void value_row(lv_obj_t *card, const char *label, const char *value, lv_event_cb_t cb, bool last) {
+/* A row with its value at the right and a caret: the row opens a sheet or a page. */
+static void value_row(lv_obj_t *card, const char *label, const char *value, lv_event_cb_t cb, intptr_t ud, bool last) {
 	lv_obj_t *r = kit_setting_row(card, label, last);
-	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, (void *)ud);
 	lv_obj_t *name = lv_obj_get_child(r, 0);
 	lv_obj_set_width(name, 200);
 	lv_obj_t *v = kit_label(r, type_secondary, ROLE_TEXT_DIM, 160);
@@ -393,71 +431,129 @@ static void value_row(lv_obj_t *card, const char *label, const char *value, lv_e
 	lv_obj_align(caret, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 }
 
-/* The cards again from the state, the scroll kept: the layout, the tiles and the widgets (both modes). */
-static void build(void) {
-	int32_t keep = lv_obj_get_scroll_y(s.col);
-	lv_obj_clean(s.dyn);
-	lv_obj_t *card = kit_card_group(s.dyn);
-	char rows_value[64];
-	rows_text(s.nrows, false, rows_value, sizeof rows_value);
+static void tiles_text(char *out, size_t cap) {
+	/* TR: how many of the Control Panel's tile places are taken: "6 of 8" */
+	snprintf(out, cap, tr("%1$d of %2$d"), s.order.n, cpt_cap_rows(s.nrows));
+}
+
+/* "1 of 2 fit", or "" when they all do. */
+static void fit_text(int fit, char *out, size_t cap) {
+	out[0] = '\0';
+	/* TR: how many of the Control Panel's chosen widgets have room in it: "1 of 2 fit" */
+	if (fit < s.widgets.n) snprintf(out, cap, tr("%1$d of %2$d fit"), fit, s.widgets.n);
+}
+
+static void on_lead(lv_event_t *e) {
+	nav_go(leads[(intptr_t)lv_event_get_user_data(e)], 0);
+}
+
+/* The layout and the way to the two lists. */
+static void build_main(lv_obj_t *dyn) {
+	char text[64];
+	lv_obj_t *card = kit_card_group(dyn);
+	tiles_text(text, sizeof text);
+	value_row(card, tr(names[R_TILES]), text, on_lead, R_TILES, false);
+	fit_text(cpanel_widgets_fit(s.widgets.n), text, sizeof text);
+	if (!s.widgets.n) snprintf(text, sizeof text, "%s", tr("None"));
+	else if (!text[0]) snprintf(text, sizeof text, trn("%d shown", "%d shown", (long)s.widgets.n), s.widgets.n);
+	value_row(card, tr(names[R_WIDGETS]), text, on_lead, R_WIDGETS, true);
+
+	card = section(dyn, tr("Look"));
 	switch_row(card, tr(names[R_FULL]), s.full, on_full, false);
-	value_row(card, tr(names[R_ROWS]), rows_value, on_rows, false);
-	value_row(card, tr(names[R_SLIDER]), tr(slider_names[s.bar]), on_slider, false);
-	value_row(card, tr(names[R_BG]), tr(bg_names[s.bg]), on_bg, !s.full);
-	if (s.full) switch_row(card, tr(names[R_VOLUME]), s.volume, on_volume, true);
+	if (s.full) switch_row(card, tr(names[R_VOLUME]), s.volume, on_volume, false);
+	value_row(card, tr(names[R_SLIDER]), tr(slider_names[s.bar]), on_slider, 0, false);
+	value_row(card, tr(names[R_BG]), tr(bg_names[s.bg]), on_bg, 0, true);
+}
 
-	card = section(s.dyn, tr("Shown"));
+static void build_tiles(lv_obj_t *dyn) {
+	char text[64];
+	lv_obj_t *card = kit_card_group(dyn);
+	rows_text(s.nrows, false, text, sizeof text);
+	value_row(card, tr("Rows"), text, on_rows, 0, true);
+	tiles_text(text, sizeof text);
+	card = counted_section(dyn, tr("Shown"), text);
 	for (int i = 0; i < s.order.n; i++) tile_row(card, s.order.ids[i], i, i == s.order.n - 1);
-	int more = 0;
-	for (int id = 0; id < CPT_COUNT; id++) more += !is_on((cpt_id_t)id);
-	if (more) {
-		card = section(s.dyn, tr("More tiles"));
-		for (int id = 0, k = 0; id < CPT_COUNT; id++)
-			if (!is_on((cpt_id_t)id)) tile_row(card, (cpt_id_t)id, -1, ++k == more);
-	}
-	/* The widgets: below the tiles, in the drop-down as many as fit under 716 px, in full screen down to the bottom row. */
+	int more = CPT_COUNT - s.order.n;
+	card = section(dyn, tr("More tiles")); /* always some: three rows hold 12 */
+	for (int id = 0, k = 0; id < CPT_COUNT; id++)
+		if (!is_on((cpt_id_t)id)) tile_row(card, (cpt_id_t)id, -1, ++k == more);
+}
+
+/* The first of them show, as many as the panel has room for (cpanel_widgets_fit). */
+static void build_widgets(lv_obj_t *dyn) {
+	lv_obj_t *card;
 	if (s.widgets.n) {
-		card = section(s.dyn, tr("Widgets"));
-		for (int i = 0; i < s.widgets.n; i++) widget_row(card, s.widgets.ids[i], i, i == s.widgets.n - 1);
+		char text[64];
+		int fit = cpanel_widgets_fit(s.widgets.n);
+		fit_text(fit, text, sizeof text);
+		card = counted_section(dyn, tr("Shown"), text);
+		for (int i = 0; i < s.widgets.n; i++) widget_row(card, s.widgets.ids[i], i, i < fit, i == s.widgets.n - 1);
 	}
-	int wmore = CPW_COUNT - s.widgets.n;
-	if (wmore) {
-		card = section(s.dyn, tr("More widgets"));
-		for (int id = 0, k = 0; id < CPW_COUNT; id++)
-			if (!widget_on((cpw_id_t)id)) widget_row(card, (cpw_id_t)id, -1, ++k == wmore);
-	}
-	lv_obj_update_layout(s.col);
-	lv_obj_scroll_to_y(s.col, keep, LV_ANIM_OFF);
+	int more = CPW_COUNT - s.widgets.n;
+	if (!more) return;
+	card = section(dyn, tr("More widgets"));
+	for (int id = 0, k = 0; id < CPW_COUNT; id++)
+		if (!widget_on((cpw_id_t)id)) widget_row(card, (cpw_id_t)id, -1, true, ++k == more);
 }
 
-static void show(intptr_t arg, int32_t scroll_y) {
+/* A page's cards again from the state, the scroll kept. */
+static void build(page_t p) {
+	lv_obj_t *col = s.page[p].col, *dyn = s.page[p].dyn;
+	int32_t keep = lv_obj_get_scroll_y(col);
+	lv_obj_clean(dyn);
+	if (p == P_MAIN) build_main(dyn);
+	else if (p == P_TILES) build_tiles(dyn);
+	else build_widgets(dyn);
+	lv_obj_update_layout(col);
+	lv_obj_scroll_to_y(col, keep, LV_ANIM_OFF);
+}
+
+static void show(page_t p, int32_t scroll_y) {
+	if (!s.pending) load(); /* else the prefs are still to be written */
+	build(p);
+	lv_obj_scroll_to_y(s.page[p].col, scroll_y, LV_ANIM_OFF);
+}
+
+static void show_main(intptr_t arg, int32_t scroll_y) {
 	(void)arg;
-	load();
-	build();
-	lv_obj_update_layout(s.col);
-	lv_obj_scroll_to_y(s.col, scroll_y, LV_ANIM_OFF);
+	show(P_MAIN, scroll_y);
 }
 
-static int32_t scroll_y(void) {
-	return lv_obj_get_scroll_y(s.col);
+static void show_tiles(intptr_t arg, int32_t scroll_y) {
+	(void)arg;
+	show(P_TILES, scroll_y);
+}
+
+static void show_widgets(intptr_t arg, int32_t scroll_y) {
+	(void)arg;
+	show(P_WIDGETS, scroll_y);
+}
+
+static int32_t scroll_main(void) {
+	return lv_obj_get_scroll_y(s.page[P_MAIN].col);
+}
+
+static int32_t scroll_tiles(void) {
+	return lv_obj_get_scroll_y(s.page[P_TILES].col);
+}
+
+static int32_t scroll_widgets(void) {
+	return lv_obj_get_scroll_y(s.page[P_WIDGETS].col);
 }
 
 /* A press on a row's drag handle is the drag's: a sideways wobble never starts a swipe back. */
 static bool owns_touch(int32_t x, int32_t y) {
 	lv_point_t p = {x, y};
-	lv_obj_t *o = lv_indev_search_obj(s.scr.root, &p);
+	lv_obj_t *o = lv_indev_search_obj(nav_current()->root, &p);
 	return o && lv_obj_has_flag(o, TOUCH_FLAG_DRAGS);
 }
 
-void cptiles_page_create(void) {
+static void make_page(page_t p, const char *title, void (*show_cb)(intptr_t, int32_t), int32_t (*scroll_cb)(void)) {
 	lv_obj_t *root = nav_make_root();
-	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true, .owns_touch = owns_touch};
+	s.page[p].scr = (nav_screen_t){.root = root, .show = show_cb, .scroll_y = scroll_cb, .grouped = true, .owns_touch = owns_touch};
 	style_bg(root, ROLE_BG_GROUPED);
-	lv_obj_t *header = nav_header(root, tr("Control Panel"), true);
-	setfind_page(&(setfind_page_t){.page = SCR_CPTILES, .title = tr("Control Panel"), .there = there});
-	for (int i = 0; i < R_COUNT; i++) setfind_add(&(setfind_row_t){.page = SCR_CPTILES, .id = i, .name = tr(names[i]), .words = words[i]});
-	lv_obj_t *col = lv_obj_create(root);
-	s.col = col;
+	lv_obj_t *header = nav_header(root, title, true);
+	lv_obj_t *col = s.page[p].col = lv_obj_create(root);
 	lv_obj_remove_style_all(col);
 	lv_obj_set_pos(col, 0, KIT_TOPBAR_H);
 	lv_obj_set_size(col, 480, ROOT_H - KIT_TOPBAR_H);
@@ -468,14 +564,25 @@ void cptiles_page_create(void) {
 	lv_obj_set_scroll_dir(col, LV_DIR_VER);
 	nav_header_set_large_title(header, true);
 	nav_header_track(header, col);
-	kit_large_title(spacer(col, KIT_LARGE_TITLE_H), tr("Control Panel"), 0);
+	kit_large_title(spacer(col, KIT_LARGE_TITLE_H), title, 0);
 
 	/* The cards live in one box, cleaned and filled again at every change. */
-	s.dyn = lv_obj_create(col);
-	lv_obj_remove_style_all(s.dyn);
-	lv_obj_set_size(s.dyn, 480, LV_SIZE_CONTENT);
-	lv_obj_remove_flag(s.dyn, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_set_flex_flow(s.dyn, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(s.dyn, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-	nav_register(SCR_CPTILES, &s.scr);
+	lv_obj_t *dyn = s.page[p].dyn = lv_obj_create(col);
+	lv_obj_remove_style_all(dyn);
+	lv_obj_set_size(dyn, 480, LV_SIZE_CONTENT);
+	lv_obj_remove_flag(dyn, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_set_flex_flow(dyn, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(dyn, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+	nav_register(screens[p], &s.page[p].scr);
+}
+
+void cptiles_page_create(void) {
+	make_page(P_MAIN, tr("Control Panel"), show_main, scroll_main);
+	make_page(P_TILES, tr("Tiles"), show_tiles, scroll_tiles);
+	make_page(P_WIDGETS, tr("Widgets"), show_widgets, scroll_widgets);
+	setfind_page(&(setfind_page_t){.page = SCR_CPTILES, .title = tr("Control Panel"), .there = there});
+	setfind_page(&(setfind_page_t){.page = SCR_CP_TILES, .title = tr("Tiles")});
+	for (int i = 0; i < R_COUNT; i++)
+		setfind_add(&(setfind_row_t){.page = SCR_CPTILES, .id = i, .name = tr(names[i]), .words = words[i], .opens = leads[i]});
+	setfind_add(&(setfind_row_t){.page = SCR_CP_TILES, .name = tr("Rows"), .words = SET_WORDS("tiles, number, size")});
 }

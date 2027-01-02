@@ -1659,6 +1659,19 @@ void cpanel_create(lv_obj_t *parent) {
 
 /* ---- the widgets ---------------------------------------------------------------- */
 
+/* Of wanted widgets, how many have room under the last tile row, and where; *h: the panel's height with them. */
+static int place_widgets(int wanted, int32_t *h, int32_t *y, int32_t *cell) {
+	if (cp.full) *h = H;
+	else cp_drop_fit(cp.rows, cp.bar, wanted, h);
+	int32_t from = TOG_Y0 + below_sliders() + (cp.rows - 1) * TOG_ROW + LABELS_FOOT;
+	return cp_widgets_spread(wanted, from, *h - HAIR_UP, y, cell);
+}
+
+int cpanel_widgets_fit(int wanted) {
+	int32_t h, y[CPW_COUNT], cell;
+	return place_widgets(wanted, &h, y, &cell);
+}
+
 /* cpanel.widgets in order under the last tile row, as many as fit: each a cell from its hairline to the next, its
  * content centred (cp_widgets_spread). Full screen: the screen's height, the cells sharing the room. The drop-down:
  * CP_WIDGET_ROW_H cells, at most CP_DROP_MAX. Sets the height. */
@@ -1667,11 +1680,8 @@ static void build_widgets(void) {
 	lv_obj_clean(cp.widgets);
 	cpw_order_t o;
 	cpw_parse(prefs_get("cpanel.widgets", NULL), &o);
-	if (cp.full) cp.h = H;
-	else cp_drop_fit(cp.rows, cp.bar, o.n, &cp.h);
-	int32_t from = TOG_Y0 + below_sliders() + (cp.rows - 1) * TOG_ROW + LABELS_FOOT, y[CPW_COUNT];
-	int32_t cell;
-	int n = cp_widgets_spread(o.n, from, cp.h - HAIR_UP, y, &cell);
+	int32_t y[CPW_COUNT], cell;
+	int n = place_widgets(o.n, &cp.h, y, &cell);
 	for (int i = 0; i < n; i++) cpwidgets_build(cp.widgets, o.ids[i], CP_WIDGET_X, y[i], cell);
 	if (cp.shown) cpwidgets_visible(true); /* read now, the sleep timer's tick again */
 }

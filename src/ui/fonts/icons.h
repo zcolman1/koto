@@ -57,6 +57,7 @@
 #define ICON_MICROPHONE "\xEE\x8C\xA6" /* U+E326 */
 #define ICON_MICROPHONE_STAGE "\xEE\x9D\x9C" /* U+E75C */
 #define ICON_MINUS "\xEE\x8C\xAA" /* U+E32A */
+#define ICON_MINUS_CIRCLE "\xEE\x8C\xAC" /* U+E32C */
 #define ICON_MOON "\xEE\x8C\xB0" /* U+E330 */
 #define ICON_MOON_STARS "\xEE\x96\x8E" /* U+E58E */
 #define ICON_MUSIC_NOTE "\xEE\x8C\xBC" /* U+E33C */

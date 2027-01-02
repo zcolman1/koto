@@ -28,6 +28,9 @@
   again: up to 10 seconds, as before, up to 30, or not at all.
 - **Display > Now Playing > Show time left**: what is left of the song instead of its length.
 - **Display > Status bar**: hide the battery percentage or the volume.
+- **Controls > Control Panel** is three short pages instead of a long one: how the panel looks, its
+  **Tiles** and its **Widgets**. Tap a tile or widget to add it (+) or take it away (−), and drag to
+  reorder. A widget that has no room in the layout you chose now says so.
 
 ### Spotify and TIDAL
 - Search the whole catalogue: tap the magnifier at the top of the Spotify or TIDAL page, type, and tap

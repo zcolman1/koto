@@ -29,15 +29,15 @@ LEFT_OUT_PAGES = {
     "SCR_EQ_EDIT": "one preset's",
     "SCR_BUTTONS": "what each key does: Button actions",
     "SCR_LISTENING_STATS": "nothing to set",
+    "SCR_CP_WIDGETS": "the panel's widgets: the Widgets row",
 }
 # The rows left out on the other pages.
-TILES = ("Dark mode, Bluetooth, Wi-Fi, Sleep, Equalizer, Night mode, Shuffle, Repeat, Lock, Lock screen, Side keys, "
+TILES = ("Dark mode, Bluetooth, Wi-Fi, Sleep timer, Equalizer, Night mode, Shuffle, Repeat, Lock now, Lock screen, Side keys, "
          "Screen timeout, Sleep when idle, ReplayGain, High gain, USB DAC, Bluetooth DAC, LocalSend, Rescan, Ambient, "
-         "Charge limit, Up next, Battery, Listening time, Recently played, Recently added, Most played, "
-         "Continue listening, Sleep timer, Output, Favourites, New episodes, Storage")
+         "Charge limit")
 LOOKS = "Side buttons, Gradient, Blurred cover, Cover colour, Plain, Duotone, Mesh"
 LEFT_OUT = {
-    "SCR_CPTILES": TILES,  # the tiles and widgets: words of the Control Panel row
+    "SCR_CP_TILES": TILES,  # the Tiles row
     "SCR_PAGESET": f"Compact, Centred, Poster, {LOOKS}, Whole page, Header",  # choices: words of Album pages and Playlists
     "SCR_ACCENT_ON": "Blue (default)",  # a choice
     "SCR_LASTFM": "Last.fm needs the card, Scrobbles to send, Last sent, Not accepted",  # they only tell
@@ -216,7 +216,7 @@ def check_changes(rig):
 
 def check_all_rows(rig):
     """Every row of Settings is found or is in LEFT_OUT. The pages made again at each show have been shown."""
-    made = [x for p in ("cptiles", "npset", "datetime", "eq") for x in (f"go {p}", "wait 400")]
+    made = [x for p in ("cptiles", "cp-tiles", "cp-widgets", "npset", "datetime", "eq") for x in (f"go {p}", "wait 400")]
     names, pages, missing, left = screens(), set(), [], set()
     for prefs in ((), ("cpanel.full=1",)):
         out = rig.run(*made, "setrows", prefs=prefs)[0]
@@ -241,7 +241,7 @@ def check_all_rows(rig):
 def check_there(rig):
     """What the search leaves out as it is not there now is what its page hides or dims, in several states."""
     pages = ("settings display colour controls power library-settings system bluetooth lastfm lists accenton sound lockset "
-             "npset cptiles night pageset eq datetime").split()
+             "npset cptiles cp-tiles night pageset eq datetime").split()
     states = [(), ("ui.np_open=swipe", "cpanel.full=1", "lock.screen=1", "night.schedule=1",
                     "lastfm.session=x", "lastfm.user=ann", "lastfm.stale=1"), ("lock.screen=0", "lock.on=0"),
               ("bt.on=1", "power.standby=0")]

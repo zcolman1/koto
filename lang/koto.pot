@@ -50,6 +50,16 @@ msgstr ""
 msgid "%1$d h %2$d min"
 msgstr ""
 
+#. TR: how many of the Control Panel's tile places are taken: "6 of 8"
+#, c-format
+msgid "%1$d of %2$d"
+msgstr ""
+
+#. TR: how many of the Control Panel's chosen widgets have room in it: "1 of 2 fit"
+#, c-format
+msgid "%1$d of %2$d fit"
+msgstr ""
+
 #. TR: files received out of the files sent: "8 of 10 received".
 #, c-format
 msgid "%1$d of %2$d received"
@@ -173,6 +183,12 @@ msgstr[1] ""
 #, c-format
 msgid "%d s"
 msgstr ""
+
+#, c-format
+msgid "%d shown"
+msgid_plural "%d shown"
+msgstr[0] ""
+msgstr[1] ""
 
 #. TR: a day of the month or a rank with its ordinal ending (2nd); write e.g. "%d." in German.
 #, c-format
@@ -2299,6 +2315,10 @@ msgstr ""
 msgid "Lock"
 msgstr ""
 
+#. TR: the Control Panel tile "Lock", in Settings, beside "Lock screen": it locks the screen now
+msgid "Lock now"
+msgstr ""
+
 msgid "Lock screen"
 msgstr ""
 
@@ -2687,6 +2707,10 @@ msgid "No recent music"
 msgstr ""
 
 msgid "No results"
+msgstr ""
+
+#. TR: under a Control Panel widget that is on but does not show: the tiles and sliders leave no space for it
+msgid "No room in this layout"
 msgstr ""
 
 msgid "No shows found"
@@ -4118,6 +4142,9 @@ msgctxt "weekday"
 msgid "Thursday"
 msgstr ""
 
+msgid "Tiles"
+msgstr ""
+
 msgid "Time"
 msgstr ""
 
@@ -4627,6 +4654,10 @@ msgid "cannot watch the channel"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "cards, order"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "clock, calendar"
 msgstr ""
 
@@ -4942,7 +4973,7 @@ msgid "popup, size, slider, overlay"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
-msgid "quick settings, tiles, widgets, toggles, shortcuts"
+msgid "quick settings"
 msgstr ""
 
 msgid "r1.upt can't be read from the card."
@@ -5051,6 +5082,10 @@ msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "timezone, city, country, utc, summer time"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "toggles, shortcuts, buttons, order"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
