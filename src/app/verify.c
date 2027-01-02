@@ -42,6 +42,8 @@
  *   stall ms                   "stall: <ms>", then the UI thread sleeps that long, as a slow query would have it
  *   tick                       "tick: <ms>", the app's time (below), to tell how long things took
  *   depth                      "depth: <n>", the history's depth (nav_depth, Home included)
+ *   setrows, setthere, setlit  what the settings search has of the rows that exist, of the page on show, and the row it
+ *                              has lit (setfind_dump, setfind_dump_page, setfind_dump_lit)
  *   reveal <text>              the first label of that text (the rest of the line) on the open sheet (when it has
  *                              one), else Now Playing while it is open, else the page on top, scrolled with no
  *                              animation until it lies whole under the top bar and above the mini player's place (a
@@ -312,6 +314,7 @@
 #include "src/ui/scr_filepick.h"
 #include "src/ui/scr_podsearch.h"
 #include "src/ui/scr_sp_lists.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/statusbar.h"
 #include "src/ui/ui.h"
@@ -1636,6 +1639,12 @@ static void step(lv_timer_t *t) {
 			v.dur = (uint32_t)v.ms;
 		} else if (strcmp(l, "tick") == 0) {
 			printf("tick: %u\n", (unsigned)lv_tick_get());
+		} else if (strcmp(l, "setrows") == 0) {
+			setfind_dump();
+		} else if (strcmp(l, "setthere") == 0) {
+			setfind_dump_page();
+		} else if (strcmp(l, "setlit") == 0) {
+			setfind_dump_lit();
 		} else if (strcmp(l, "depth") == 0) {
 			printf("depth: %zu\n", nav_depth());
 		} else if (sscanf(l, "battery %d %d", &v.x0, &v.y0) == 2) {

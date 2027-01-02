@@ -10,6 +10,7 @@
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
 #include "src/ui/scr_btdevice.h"
+#include "src/ui/setfind.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
@@ -172,6 +173,12 @@ static bool mine(const ui_bt_device_t *d) {
 	return d->paired && !d->sender && !(s.st.audio && same(d->addr, s.st.addr));
 }
 
+/* Whether a device can be paired: the stack is up. */
+static bool there(int id) {
+	(void)id;
+	return s.st.on && !s.st.starting;
+}
+
 static void refresh_page(void) {
 	read_bt();
 	if (s.st.on) lv_obj_add_state(s.sw, LV_STATE_CHECKED);
@@ -199,7 +206,7 @@ static void refresh_page(void) {
 	}
 	lv_obj_set_flag(s.conn, LV_OBJ_FLAG_HIDDEN, !shown);
 	/* The stack takes about 5 s to come up: the devices wait for it. */
-	bool up = s.st.on && !s.st.starting, turning = s.st.on && s.st.starting;
+	bool up = there(0), turning = s.st.on && s.st.starting;
 	lv_obj_set_flag(s.turning, LV_OBJ_FLAG_HIDDEN, !turning);
 	lv_obj_set_flag(s.switch_line, LV_OBJ_FLAG_HIDDEN, !shown && !turning); /* a row under the switch */
 
@@ -276,6 +283,7 @@ static int32_t page_scroll_y(void) {
 }
 
 static void make_main(void) {
+	setfind_page(&(setfind_page_t){.page = SCR_BLUETOOTH, .title = tr("Bluetooth"), .there = there, .read = read_bt});
 	s.page = (nav_screen_t){.show = page_show, .scroll_y = page_scroll_y};
 	lv_obj_t *col = s.page_col = make_page(&s.page, tr("Bluetooth"), true);
 
@@ -314,6 +322,8 @@ static void make_main(void) {
 	s.new_card = kit_card_group(col);
 	r = kit_setting_row(s.new_card, tr("Pair new device"), true);
 	lv_obj_add_event_cb(r, on_new, LV_EVENT_CLICKED, NULL);
+	setfind_add(&(setfind_row_t){.page = SCR_BLUETOOTH, .name = tr("Pair new device"), .words = SET_WORDS("headphones, earbuds, speaker, add, connect"), .row = r,
+								 .opens = SCR_BT_PAIR});
 	lv_obj_t *caret = kit_icon(r, &icons_r24, ICON_CARET_RIGHT, ROLE_TEXT_FAINT);
 	lv_obj_align(caret, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
 	nav_register(SCR_BLUETOOTH, &s.page);

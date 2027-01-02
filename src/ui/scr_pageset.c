@@ -13,6 +13,7 @@
 #include "src/ui/pagebg.h"
 #include "src/ui/scr_album.h"
 #include "src/ui/scr_artist.h"
+#include "src/ui/setfind.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 
@@ -123,6 +124,8 @@ void pageset_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = s.header = nav_header(root, tr("Album pages"), true);
+	/* The settings search opens the page with no argument: the album pages'. */
+	setfind_page(&(setfind_page_t){.page = SCR_PAGESET, .title = tr("Album pages")});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);
@@ -152,6 +155,7 @@ void pageset_page_create(void) {
 	s.album_only[3] = lv_obj_get_child(col, -2);
 	s.album_only[4] = card;
 	lv_obj_t *r = kit_setting_row(card, tr("Zoom from cover"), true);
+	setfind_add(&(setfind_row_t){.page = SCR_PAGESET, .name = tr("Zoom from cover"), .words = SET_WORDS("animation, transition, motion"), .row = r});
 	lv_obj_add_event_cb(r, on_zoom, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP);
 	s.zoom_sw = kit_switch(r);

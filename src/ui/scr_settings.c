@@ -26,6 +26,8 @@
 #include "src/ui/pickers.h"
 #include "src/ui/scr_buttons.h"
 #include "src/ui/scr_filepick.h"
+#include "src/ui/scr_setsearch.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/scr_history.h"
@@ -92,6 +94,72 @@ static bool is_switch(row_id_t id) {
 /* TR: the second line under "Sort without articles": the same examples as that row's full text */
 #define ARTICLES_SUB() tr("\u201cThe\u201d, \u201cA\u201d, \u201cAn\u201d")
 
+/* The page a row leads to, where it does nothing else; the page is never Home, which is 0. */
+static const struct {
+	screen_id_t page;
+	intptr_t arg;
+} opens[ROW_COUNT] = {
+	[ROW_WIFI] = {SCR_WIFI}, [ROW_BLUETOOTH] = {SCR_BLUETOOTH}, [ROW_LASTFM] = {SCR_LASTFM},
+	[ROW_SOUND] = {SCR_SOUND}, [ROW_CAT_DISPLAY] = {SCR_SET_DISPLAY}, [ROW_CAT_CONTROLS] = {SCR_SET_CONTROLS},
+	[ROW_CAT_LIBRARY] = {SCR_SET_LIBRARY}, [ROW_CAT_POWER] = {SCR_SET_POWER}, [ROW_CAT_SYSTEM] = {SCR_SET_SYSTEM},
+	[ROW_ACCENT] = {SCR_ACCENT_ON}, [ROW_NIGHT] = {SCR_NIGHT}, [ROW_COLOUR] = {SCR_COLOUR}, [ROW_NP] = {SCR_NPSET},
+	[ROW_PAGES] = {SCR_PAGESET}, [ROW_PLAYLISTS] = {SCR_PAGESET, 1}, [ROW_LOCK] = {SCR_LOCKSET},
+	[ROW_TILES] = {SCR_CPTILES}, [ROW_LISTS] = {SCR_LISTS}, [ROW_BUTTONS] = {SCR_BUTTONS},
+	[ROW_LISTENING] = {SCR_LISTENING_STATS}, [ROW_DATETIME] = {SCR_DATETIME},
+};
+
+/* What else the settings search finds a row by. */
+static const char *const words[ROW_COUNT] = {
+	[ROW_WIFI] = SET_WORDS("wifi, network, internet, wireless, wlan"),
+	[ROW_BLUETOOTH] = SET_WORDS("headphones, earbuds, speaker, wireless, pair, connect, codec"),
+	[ROW_LASTFM] = SET_WORDS("lastfm, scrobble, scrobbling"),
+	[ROW_SOUND] = SET_WORDS("audio, volume"),
+	[ROW_CAT_DISPLAY] = SET_WORDS("screen, look"),
+	[ROW_CAT_CONTROLS] = SET_WORDS("buttons, keys, touch"),
+	[ROW_CAT_LIBRARY] = SET_WORDS("music, files"),
+	[ROW_CAT_POWER] = SET_WORDS("battery, energy, charging"),
+	[ROW_CAT_SYSTEM] = SET_WORDS("device, storage, software"),
+	[ROW_ACCENT] = SET_WORDS("colour, color, theme, hue, highlight"),
+	[ROW_NIGHT] = SET_WORDS("blue light, warm, tint, evening"),
+	[ROW_COLOUR] = SET_WORDS("colour, color, display, white balance"),
+	[ROW_PANEL_CAL] = SET_WORDS("color, display"),
+	[ROW_RED] = SET_WORDS("colour balance, color balance, white balance"),
+	[ROW_GREEN] = SET_WORDS("colour balance, color balance, white balance"),
+	[ROW_BLUE] = SET_WORDS("colour balance, color balance, white balance"),
+	[ROW_NP] = SET_WORDS("player, background, blurred cover, look, mini player, lyrics, profiles"),
+	[ROW_NP_ON_PLAY] = SET_WORDS("player, full screen, when playing"),
+	[ROW_PAGES] = SET_WORDS("layout, background, blurred cover, artist pages, look"),
+	[ROW_PLAYLISTS] = SET_WORDS("background, blurred cover, look"),
+	[ROW_LOCK] = SET_WORDS("clock, locked"),
+	[ROW_TILES] = SET_WORDS("quick settings, tiles, widgets, toggles, shortcuts"),
+	[ROW_LISTS] = SET_WORDS("swipe, scrolling, touch, animation"),
+	[ROW_KEYS_DARK] = SET_WORDS("buttons, screen off, pocket, lock, volume keys"),
+	[ROW_BUTTONS] = SET_WORDS("keys, remap, double press, hold, shortcut, power button"),
+	[ROW_REMOTE] = SET_WORDS("headset, earphones, inline, buttons, wired"),
+	[ROW_BACK] = SET_WORDS("rewind, seek, seconds, audiobooks, podcasts"),
+	[ROW_FORWARD] = SET_WORDS("fast forward, seek, seconds, audiobooks, podcasts"),
+	[ROW_NEXT_FORWARD] = SET_WORDS("button, audiobooks, podcasts, chapter, episode"),
+	[ROW_TIMEOUT] = SET_WORDS("display, turn off, screen off, auto lock"),
+	[ROW_STANDBY] = SET_WORDS("standby, suspend, battery saving"),
+	[ROW_STANDBY_AFTER] = SET_WORDS("standby, suspend, idle, minutes"),
+	[ROW_CHARGE_LIMIT] = SET_WORDS("battery, charging, percent"),
+	[ROW_LIGHTS] = SET_WORDS("led, brightness"),
+	[ROW_MUSIC_DIR] = SET_WORDS("directory, path, sd card"),
+	[ROW_BOOKS_DIR] = SET_WORDS("directory, path, sd card"),
+	[ROW_RESCAN] = SET_WORDS("refresh, update, index, new music, sd card"),
+	[ROW_ARTICLES] = SET_WORDS("the, order, artists, alphabetical"),
+	[ROW_LISTENING] = SET_WORDS("statistics, listening time, history, most played"),
+	[ROW_CLEAR_HISTORY] = SET_WORDS("delete, erase, recently played, listening stats"),
+	[ROW_DATETIME] = SET_WORDS("clock, calendar"),
+	[ROW_USB] = SET_WORDS("mass storage, file transfer, computer, cable, dac, charge only"),
+	[ROW_ADB] = SET_WORDS("usb debugging, developer, computer"),
+	[ROW_OTA] = SET_WORDS("upgrade, new version, firmware, download"),
+	[ROW_OTA_AUTO] = SET_WORDS("updates, new version"),
+	[ROW_UPDATE] = SET_WORDS("upgrade, firmware, install, file"),
+	[ROW_STOCK] = SET_WORDS("original, reboot, hiby"),
+	[ROW_ABOUT] = SET_WORDS("version, build, information"),
+};
+
 static const char *const appearance_names[] = {TR_MARK("Dark"), TR_MARK("Light")};
 static const char *const usb_names[] = {TR_MARK("Ask"), TR_MARK("Mass storage"), TR_MARK("Charge only"), TR_MARK("USB DAC")}; /* indexed by ui_usb_mode_t */
 static const char *const lights_names[] = {"Off" /* tr_item_level */, TR_MARK("Dim"), TR_MARK("Normal")}; /* indexed by ui_lights_t */
@@ -112,6 +180,7 @@ static const char *const skip_prefs[] = {"15", "30", "45", "60"};
 
 static struct {
 	nav_screen_t scr[PG_COUNT];
+	screen_id_t made; /* the page whose rows are being made */
 	lv_obj_t *col[PG_COUNT];
 	lv_obj_t *value[ROW_COUNT]; /* the value label (under the name for stacked rows) */
 	lv_obj_t *caret[ROW_COUNT]; /* the row's caret, NULL where it opens nothing */
@@ -150,6 +219,15 @@ static bool after_usable(void) {
 static void charge_limit_pct_text(int pct, char *buf, size_t n) {
 	if (pct > 0) snprintf(buf, n, "%d %%", pct);
 	else snprintf(buf, n, "%s", trc("level", "Off"));
+}
+
+/* Whether a row can be used now, for the settings search (setfind_page) and the pages. */
+static bool power_there(int id) {
+	return id == ROW_STANDBY ? s.sys.suspend_available : id == ROW_STANDBY_AFTER ? after_usable() : true;
+}
+
+static bool colour_there(int id) {
+	return id == ROW_PANEL_CAL ? s.sys.panel_cal_available : s.sys.panel_cal && s.sys.panel_rgb_available;
 }
 
 static void refresh_power(void) {
@@ -670,7 +748,7 @@ static void refresh_colour(void) {
 	lv_obj_set_state(s.sw[ROW_PANEL_CAL], LV_STATE_CHECKED, s.sys.panel_cal && s.sys.panel_cal_available);
 	lv_obj_set_state(s.sw[ROW_PANEL_CAL], LV_STATE_DISABLED, !s.sys.panel_cal_available);
 	lv_obj_set_flag(lv_obj_get_parent(s.sw[ROW_PANEL_CAL]), LV_OBJ_FLAG_CLICKABLE, s.sys.panel_cal_available);
-	bool enabled = s.sys.panel_cal && s.sys.panel_rgb_available;
+	bool enabled = colour_there(ROW_RED);
 	for (int i = 0; i < 3; i++) {
 		lv_obj_t *label = s.value[ROW_RED + i];
 		char text[16];
@@ -701,58 +779,13 @@ static void save_rgb(void) {
 static void on_row(lv_event_t *e) {
 	row_id_t id = (row_id_t)(intptr_t)lv_event_get_user_data(e);
 	const ui_actions_t *a = ui_actions();
+	if (opens[id].page) {
+		nav_go(opens[id].page, opens[id].arg);
+		return;
+	}
 	switch (id) {
-	case ROW_WIFI:
-		nav_go(SCR_WIFI, 0);
-		break;
-	case ROW_BLUETOOTH:
-		nav_go(SCR_BLUETOOTH, 0);
-		break;
-	case ROW_LASTFM:
-		nav_go(SCR_LASTFM, 0);
-		break;
-	case ROW_SOUND:
-		nav_go(SCR_SOUND, 0);
-		break;
-	case ROW_CAT_DISPLAY:
-		nav_go(SCR_SET_DISPLAY, 0);
-		break;
-	case ROW_CAT_CONTROLS:
-		nav_go(SCR_SET_CONTROLS, 0);
-		break;
-	case ROW_CAT_LIBRARY:
-		nav_go(SCR_SET_LIBRARY, 0);
-		break;
-	case ROW_CAT_POWER:
-		nav_go(SCR_SET_POWER, 0);
-		break;
-	case ROW_CAT_SYSTEM:
-		nav_go(SCR_SET_SYSTEM, 0);
-		break;
-	case ROW_ACCENT:
-		nav_go(SCR_ACCENT_ON, 0);
-		break;
-	case ROW_TILES:
-		nav_go(SCR_CPTILES, 0);
-		break;
-	case ROW_BUTTONS:
-		nav_go(SCR_BUTTONS, 0);
-		break;
 	case ROW_REMOTE:
 		buttons_remote_open();
-		break;
-	case ROW_LOCK:
-		nav_go(SCR_LOCKSET, 0);
-		break;
-	case ROW_NIGHT:
-		nav_go(SCR_NIGHT, 0);
-		break;
-	case ROW_NP:
-		nav_go(SCR_NPSET, 0);
-		break;
-	case ROW_PAGES:
-	case ROW_PLAYLISTS:
-		nav_go(SCR_PAGESET, id == ROW_PLAYLISTS);
 		break;
 	case ROW_TIMEOUT:
 		open_choice(tr("Screen timeout"), timeout_names, TIMEOUT_N, timeout_index(), timeout_chosen);
@@ -769,9 +802,6 @@ static void on_row(lv_event_t *e) {
 	case ROW_NP_ON_PLAY:
 		ui_set_np_on_play(!ui_np_on_play());
 		refresh_display();
-		break;
-	case ROW_COLOUR:
-		nav_go(SCR_COLOUR, 0);
 		break;
 	case ROW_RED:
 	case ROW_GREEN:
@@ -820,9 +850,6 @@ static void on_row(lv_event_t *e) {
 		if (a && a->set_indicator_lights)
 			open_choice_ex(true, tr("Indicator lights"), lights_names, 3, (int)s.sys.lights, lights_chosen);
 		break;
-	case ROW_LISTS:
-		nav_go(SCR_LISTS, 0);
-		break;
 	case ROW_MUSIC_DIR:
 		settings_pick_library_folder(false);
 		break;
@@ -838,14 +865,8 @@ static void on_row(lv_event_t *e) {
 		if (a->set_strip_articles(on)) lv_obj_set_state(s.sw[ROW_ARTICLES], LV_STATE_CHECKED, on);
 		break;
 	}
-	case ROW_LISTENING:
-		history_open_listening();
-		break;
 	case ROW_CLEAR_HISTORY:
 		history_open_clear();
-		break;
-	case ROW_DATETIME:
-		nav_go(SCR_DATETIME, 0);
 		break;
 	case ROW_OTA: {
 		ui_update_t u;
@@ -898,12 +919,19 @@ static int32_t caret_width(void) {
 	return w;
 }
 
+/* The row in the settings search; section as setfind_row_t's. */
+static void findable(row_id_t id, const char *name, const char *section, lv_obj_t *row) {
+	setfind_add(&(setfind_row_t){.page = s.made, .id = id, .name = name, .words = words[id], .section = section, .row = row,
+								 .opens = opens[id].page, .opens_arg = opens[id].arg});
+}
+
 /* A top-level Settings row with a rounded icon chip at the left, name aligned with the hairline,
  * optional live value on the right, and a caret. */
 static void make_icon_row(lv_obj_t *card, row_id_t id, const char *glyph, const char *name, bool has_value, bool last) {
 	int32_t right = KIT_MARGIN + caret_width() + VALUE_GAP;
 	lv_obj_t *r = kit_setting_row(card, name, last);
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+	findable(id, name, NULL, r);
 
 	lv_obj_t *n = lv_obj_get_child(r, 0);
 	lv_obj_set_x(n, ICON_TEXT_X);
@@ -947,6 +975,7 @@ static void make_row(lv_obj_t *group, row_id_t id, const char *name, bool stacke
 	lv_obj_t *r = kit_setting_row(group, name, last); /* a row presses one step, to pressed */
 	if (id == ROW_ADB) lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE); /* its switch alone takes the tap */
 	else lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+	findable(id, name, id == ROW_NP_ON_PLAY ? tr("Open Now Playing") : NULL, r);
 
 	int32_t name_w = CARD_W - KIT_MARGIN - right, value_w = name_w;
 	if (has_value && !stacked) { /* the name as wide as its text, the value the rest */
@@ -1064,12 +1093,15 @@ void settings_screen(bool on) {
 	}
 }
 
-/* Builds a grouped Settings screen with a large title and tracked scrolling column. */
-static lv_obj_t *make_page(page_id_t pg, const char *title, void (*show_fn)(intptr_t, int32_t), int32_t (*scroll_fn)(void)) {
+/* Builds a grouped Settings screen with a large title and tracked scrolling column. Its rows are made next. */
+static lv_obj_t *make_page(page_id_t pg, screen_id_t id, const char *title, void (*show_fn)(intptr_t, int32_t), int32_t (*scroll_fn)(void)) {
 	lv_obj_t *root = nav_make_root();
 	s.scr[pg] = (nav_screen_t){.root = root, .show = show_fn, .scroll_y = scroll_fn, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, title, true);
+	s.made = id;
+	setfind_page(&(setfind_page_t){.page = id, .title = title, .there = pg == PG_POWER ? power_there : pg == PG_COLOUR ? colour_there : NULL,
+								   .read = read_sys});
 
 	lv_obj_t *col = lv_obj_create(root);
 	lv_obj_remove_style_all(col);
@@ -1149,9 +1181,22 @@ static int32_t scroll_system(void) { return lv_obj_get_scroll_y(s.col[PG_SYSTEM]
 
 /* ---- creation --------------------------------------------------------------- */
 
+static void on_search(lv_event_t *e) {
+	(void)e;
+	setsearch_open();
+}
+
+/* Something on the page being made that is a setting but not a row of make_row's: o shows it. */
+static void findable_card(const char *name, const char *more, lv_obj_t *o) {
+	setfind_add(&(setfind_row_t){.page = s.made, .id = ROW_COUNT, .name = name, .words = more, .row = o});
+}
+
 void settings_create(void) {
 	/* Top-level Settings hub */
-	lv_obj_t *col = make_page(PG_MAIN, tr("Settings"), show_main, scroll_main);
+	lv_obj_t *col = make_page(PG_MAIN, SCR_SETTINGS, tr("Settings"), show_main, scroll_main);
+	lv_obj_t *header = lv_obj_get_child(s.scr[PG_MAIN].root, 0);
+	nav_header_set_right(header, KIT_BAR_TARGET);
+	kit_icon_button(header, ICON_MAGNIFYING_GLASS, 480 - KIT_BAR_TARGET, 0, on_search, NULL);
 	spacer(col, TOP_GAP);
 	lv_obj_t *g = kit_card_group(col);
 	make_icon_row(g, ROW_WIFI, ICON_WIFI_HIGH, tr("Wi-Fi"), true, false);
@@ -1170,16 +1215,18 @@ void settings_create(void) {
 	nav_register(SCR_SETTINGS, &s.scr[PG_MAIN]);
 
 	/* Display */
-	col = make_page(PG_DISPLAY, tr("Display"), show_display, scroll_display);
+	col = make_page(PG_DISPLAY, SCR_SET_DISPLAY, tr("Display"), show_display, scroll_display);
 	s.scr[PG_DISPLAY].hide = hide_display;
 	g = group(col, tr("Appearance"));
 	picker_appearance_create(&s.app_picker, g, true);
+	findable_card(tr("Appearance"), SET_WORDS("dark, light, theme, black, white"), lv_obj_get_child(g, 0));
 	make_row(g, ROW_ACCENT, tr("Accent"), false, true, true, false);
 	make_row(g, ROW_NIGHT, tr("Night mode"), false, true, true, false);
 	make_row(g, ROW_COLOUR, tr("Screen calibration"), false, true, true, true);
 	gap(col);
 	g = group(col, tr("Open Now Playing"));
 	picker_np_open_create(&s.np_picker, g, true, NULL, NULL);
+	findable_card(tr("Open Now Playing"), SET_WORDS("mini player, swipe, gesture"), lv_obj_get_child(g, 0));
 	make_row(g, ROW_NP_ON_PLAY, tr("Open automatically"), false, false, false, true);
 	gap(col);
 	g = group(col, tr("Screens"));
@@ -1188,7 +1235,7 @@ void settings_create(void) {
 	make_row(g, ROW_PLAYLISTS, tr("Playlists"), false, true, true, true);
 	nav_register(SCR_SET_DISPLAY, &s.scr[PG_DISPLAY]);
 
-	col = make_page(PG_COLOUR, tr("Screen calibration"), show_colour, scroll_colour);
+	col = make_page(PG_COLOUR, SCR_COLOUR, tr("Screen calibration"), show_colour, scroll_colour);
 	spacer(col, TOP_GAP);
 	make_row(kit_card_group(col), ROW_PANEL_CAL, tr("Colour calibration"), false, false, false, true);
 	gap(col);
@@ -1208,7 +1255,7 @@ void settings_create(void) {
 	nav_register(SCR_COLOUR, &s.scr[PG_COLOUR]);
 
 	/* Controls */
-	col = make_page(PG_CONTROLS, tr("Controls"), show_controls, scroll_controls);
+	col = make_page(PG_CONTROLS, SCR_SET_CONTROLS, tr("Controls"), show_controls, scroll_controls);
 	g = group(col, tr("Interface"));
 	make_row(g, ROW_LOCK, tr("Lock screen"), false, true, true, false);
 	make_row(g, ROW_TILES, tr("Control Panel"), true, true, true, false);
@@ -1227,7 +1274,7 @@ void settings_create(void) {
 	nav_register(SCR_SET_CONTROLS, &s.scr[PG_CONTROLS]);
 
 	/* Power */
-	col = make_page(PG_POWER, tr("Power"), show_power, scroll_power);
+	col = make_page(PG_POWER, SCR_SET_POWER, tr("Power"), show_power, scroll_power);
 	g = group(col, tr("Sleep"));
 	make_row(g, ROW_TIMEOUT, tr("Screen timeout"), false, true, true, false);
 	make_row(g, ROW_STANDBY, tr("Sleep when idle"), false, false, false, false);
@@ -1239,7 +1286,7 @@ void settings_create(void) {
 	nav_register(SCR_SET_POWER, &s.scr[PG_POWER]);
 
 	/* Library */
-	col = make_page(PG_LIBRARY, tr("Library"), show_library, scroll_library);
+	col = make_page(PG_LIBRARY, SCR_SET_LIBRARY, tr("Library"), show_library, scroll_library);
 	g = group(col, tr("Folders"));
 	make_row(g, ROW_MUSIC_DIR, tr("Music folder"), true, true, true, false);
 	make_row(g, ROW_BOOKS_DIR, tr("Audiobooks folder"), true, true, true, true);
@@ -1256,7 +1303,7 @@ void settings_create(void) {
 	nav_register(SCR_SET_LIBRARY, &s.scr[PG_LIBRARY]);
 
 	/* System */
-	col = make_page(PG_SYSTEM, tr("System"), show_system, scroll_system);
+	col = make_page(PG_SYSTEM, SCR_SET_SYSTEM, tr("System"), show_system, scroll_system);
 	g = group(col, tr("Device"));
 	make_row(g, ROW_DATETIME, tr("Date & time"), false, false, true, false);
 	make_row(g, ROW_USB, tr("USB on connect"), false, true, true, false);
@@ -1264,6 +1311,7 @@ void settings_create(void) {
 	gap(col);
 	g = group(col, tr("Storage"));
 	make_storage_card(g);
+	findable_card(tr("Storage"), SET_WORDS("free space, sd card, memory, capacity"), s.store_wrap);
 	gap(col);
 	g = group(col, tr("Software"));
 	make_row(g, ROW_OTA, tr("Updates"), false, true, true, false);

@@ -9,6 +9,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -43,6 +44,24 @@ static void read_state(void) {
 	const ui_actions_t *a = ui_actions();
 	memset(&s.st, 0, sizeof s.st);
 	if (a && a->lastfm_state) a->lastfm_state(&s.st);
+}
+
+/* The rows that do something, for the settings search; the others only tell. */
+enum { F_SIGN_IN, F_SIGN_IN_AGAIN, F_AUTO, F_SEND, F_CLEAR, F_CLEAR_REJECTED, F_SIGN_OUT };
+
+/* Whether such a row is there and can be used, by s.st. */
+static bool there(int id) {
+	const ui_lastfm_t *st = &s.st;
+	if (!st->available) return false;
+	if (!st->signed_in) return id == F_SIGN_IN;
+	switch (id) {
+	case F_SIGN_IN: return false;
+	case F_SIGN_IN_AGAIN: return st->stale;
+	case F_SEND: return st->waiting > 0 && !st->sending && !st->stale;
+	case F_CLEAR: return st->waiting > 0 && !st->sending;
+	case F_CLEAR_REJECTED: return st->rejected > 0;
+	default: return true;
+	}
 }
 
 /* A row of a card: the name as wide as its text; with a value, the rest of the width is its, at the right; with a
@@ -133,11 +152,11 @@ static void refresh(void) {
 	lv_obj_set_flag(s.clear_rejected.obj, LV_OBJ_FLAG_HIDDEN, !rejected);
 	lv_obj_set_flag(s.last.line, LV_OBJ_FLAG_HIDDEN, !rejected); /* the card's last row has no hairline */
 	set_text(s.send.name, st->sending ? tr("Sending\xe2\x80\xa6") : tr("Send now"));
-	bool can_send = st->waiting > 0 && !st->sending && !st->stale;
+	bool can_send = there(F_SEND);
 	style_text(s.send.name, NULL, can_send || st->sending ? ROLE_TEXT : ROLE_TEXT_FAINT);
 	lv_obj_set_flag(s.send.obj, LV_OBJ_FLAG_CLICKABLE, can_send);
 	lv_obj_set_state(s.auto_sw, LV_STATE_CHECKED, st->auto_send);
-	bool can_clear = st->waiting > 0 && !st->sending;
+	bool can_clear = there(F_CLEAR);
 	style_text(s.clear.name, NULL, can_clear ? ROLE_REMOVE_TEXT : ROLE_TEXT_FAINT);
 	lv_obj_set_flag(s.clear.obj, LV_OBJ_FLAG_CLICKABLE, can_clear);
 }
@@ -242,6 +261,7 @@ void lastfm_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = page_show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, "Last.fm", true);
+	setfind_page(&(setfind_page_t){.page = SCR_LASTFM, .title = "Last.fm", .there = there, .read = read_state});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);
@@ -289,6 +309,19 @@ void lastfm_page_create(void) {
 	s.clear_rejected = make_row(s.act_card, tr("Clear not accepted count"), false, false, false, on_clear_rejected);
 	s.sign_out = make_row(s.act_card, tr("Sign out"), true, false, false, on_sign_out);
 	style_text(s.sign_out.name, NULL, ROLE_REMOVE_TEXT);
+	const struct {
+		int id;
+		const row_t *row;
+		const char *name, *words;
+	} found[] = {
+		{F_SIGN_IN, &s.sign_in, tr("Sign in"), SET_WORDS("log in, login, account, connect")},
+		{F_SIGN_IN_AGAIN, &s.account, tr("Sign in again"), SET_WORDS("log in, login, account, connect")}, {F_AUTO, &s.auto_send, tr("Send automatically"), SET_WORDS("scrobble, scrobbling, upload")},
+		{F_SEND, &s.send, tr("Send now"), SET_WORDS("scrobble, upload, submit")}, {F_CLEAR, &s.clear, tr("Clear scrobbles to send"), SET_WORDS("delete, discard")},
+		{F_CLEAR_REJECTED, &s.clear_rejected, tr("Clear not accepted count"), NULL}, {F_SIGN_OUT, &s.sign_out, tr("Sign out"), SET_WORDS("log out, logout, account, disconnect")},
+	};
+	for (size_t i = 0; i < sizeof found / sizeof found[0]; i++)
+		setfind_add(&(setfind_row_t){.page = SCR_LASTFM, .id = found[i].id, .name = found[i].name, .words = found[i].words, .row = found[i].row->obj,
+									 .opens = found[i].id <= F_SIGN_IN_AGAIN ? SCR_LASTFM_SIGNIN : 0});
 	nav_register(SCR_LASTFM, &s.scr);
 }
 

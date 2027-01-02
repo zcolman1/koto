@@ -352,7 +352,7 @@ lv_obj_t *kit_setting_row(lv_obj_t *group, const char *name, bool last) {
 	static const lv_event_code_t codes[] = {LV_EVENT_DRAW_MAIN_BEGIN, LV_EVENT_DRAW_MAIN_END, LV_EVENT_COVER_CHECK};
 	for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) lv_obj_add_event_cb(r, on_row_draw, codes[i], NULL);
 	lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
-	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE | KIT_FLAG_SETTING_ROW);
 	lv_obj_t *n = kit_label(r, type_body, ROLE_TEXT, CARD_GROUP_W - 2 * KIT_MARGIN);
 	lv_obj_set_pos(n, KIT_MARGIN, (KIT_ROW_TEXT_H - lv_font_get_line_height(type_body)) / 2);
 	lv_label_set_text(n, name ? name : "");

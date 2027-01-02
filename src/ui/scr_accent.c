@@ -6,6 +6,7 @@
 #include "src/ui/huewheel.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 #include "src/ui/ui.h"
@@ -126,6 +127,7 @@ static void make_wheel(lv_obj_t *card) {
 
 static void make_switch(lv_obj_t *card, sw_id_t id, bool last) {
 	lv_obj_t *r = kit_setting_row(card, tr(groups[id].name), last);
+	setfind_add(&(setfind_row_t){.page = SCR_ACCENT_ON, .id = id, .name = tr(groups[id].name), .section = tr("Use the accent colour on"), .row = r});
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
 	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP);
 	s.sw[id] = kit_switch(r);
@@ -143,6 +145,7 @@ void accent_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .owns_touch = owns_touch, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Accent"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_ACCENT_ON, .title = tr("Accent")});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

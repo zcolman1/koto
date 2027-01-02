@@ -11,7 +11,7 @@
 #include "src/ui/heromorph.h"
 #include "src/ui/style.h"
 
-typedef enum { SCR_HOME, SCR_LIBRARY, SCR_ALBUMS, SCR_ALBUM, SCR_ARTISTS, SCR_ARTIST, SCR_TRACKS, SCR_GENRES, SCR_BOOKS, SCR_FOLDERS, SCR_FOLDERS2, SCR_PLAYLISTS, SCR_PLAYLIST, SCR_SEARCH, SCR_SETUP, SCR_LOADING, SCR_SETTINGS, SCR_SET_DISPLAY, SCR_SET_CONTROLS, SCR_SET_POWER, SCR_SET_LIBRARY, SCR_SET_SYSTEM, SCR_DATETIME, SCR_BLUETOOTH, SCR_BT_PAIR, SCR_LASTFM, SCR_LASTFM_SIGNIN, SCR_DAC, SCR_DAC_USB, SCR_DAC_BT, SCR_WIFI, SCR_WIFI_JOIN, SCR_STREAMING, SCR_SPOTIFY, SCR_TIDAL, SCR_SP_PLAYLISTS, SCR_SP_ALBUMS, SCR_SP_LIST, SCR_LISTS, SCR_ZONES, SCR_SOUND, SCR_EQ, SCR_EQ_EDIT, SCR_FILEPICK, SCR_FILEPICK2, SCR_ACCENT_ON, SCR_LOCALSEND, SCR_LOCKSET, SCR_NIGHT, SCR_CPTILES, SCR_PLAYLIST_ADD, SCR_PLAYLIST_NAME, SCR_HISTORY_LIST, SCR_FINISHED, SCR_PODCASTS, SCR_SHOW, SCR_POD_SEARCH, SCR_RADIO, SCR_RADIO_SEARCH, SCR_MORE, SCR_AMBIENT, SCR_NPSET, SCR_NPPROF_NAME, SCR_RECAP, SCR_ZONE_CITIES, SCR_DATETIME_SET, SCR_BOOK_AUTHOR, SCR_BOOK_SERIES, SCR_PAGESET, SCR_FILES, SCR_FILES2, SCR_FILE_NAME, SCR_BT_DEVICE, SCR_BT_RENAME, SCR_BT_SENDERS, SCR_LISTENING_STATS, SCR_COLOUR, SCR_SP_LIST2, SCR_BUTTONS, SCR_BUTTON_PICK, SCR_BUTTON_GROUP, SCR_BUTTON_THING, SCR_SP_SEARCH, SCR_COUNT } screen_id_t;
+typedef enum { SCR_HOME, SCR_LIBRARY, SCR_ALBUMS, SCR_ALBUM, SCR_ARTISTS, SCR_ARTIST, SCR_TRACKS, SCR_GENRES, SCR_BOOKS, SCR_FOLDERS, SCR_FOLDERS2, SCR_PLAYLISTS, SCR_PLAYLIST, SCR_SEARCH, SCR_SETUP, SCR_LOADING, SCR_SETTINGS, SCR_SET_DISPLAY, SCR_SET_CONTROLS, SCR_SET_POWER, SCR_SET_LIBRARY, SCR_SET_SYSTEM, SCR_DATETIME, SCR_BLUETOOTH, SCR_BT_PAIR, SCR_LASTFM, SCR_LASTFM_SIGNIN, SCR_DAC, SCR_DAC_USB, SCR_DAC_BT, SCR_WIFI, SCR_WIFI_JOIN, SCR_STREAMING, SCR_SPOTIFY, SCR_TIDAL, SCR_SP_PLAYLISTS, SCR_SP_ALBUMS, SCR_SP_LIST, SCR_LISTS, SCR_ZONES, SCR_SOUND, SCR_EQ, SCR_EQ_EDIT, SCR_FILEPICK, SCR_FILEPICK2, SCR_ACCENT_ON, SCR_LOCALSEND, SCR_LOCKSET, SCR_NIGHT, SCR_CPTILES, SCR_PLAYLIST_ADD, SCR_PLAYLIST_NAME, SCR_HISTORY_LIST, SCR_FINISHED, SCR_PODCASTS, SCR_SHOW, SCR_POD_SEARCH, SCR_RADIO, SCR_RADIO_SEARCH, SCR_MORE, SCR_AMBIENT, SCR_NPSET, SCR_NPPROF_NAME, SCR_RECAP, SCR_ZONE_CITIES, SCR_DATETIME_SET, SCR_BOOK_AUTHOR, SCR_BOOK_SERIES, SCR_PAGESET, SCR_FILES, SCR_FILES2, SCR_FILE_NAME, SCR_BT_DEVICE, SCR_BT_RENAME, SCR_BT_SENDERS, SCR_LISTENING_STATS, SCR_COLOUR, SCR_SP_LIST2, SCR_BUTTONS, SCR_BUTTON_PICK, SCR_BUTTON_GROUP, SCR_BUTTON_THING, SCR_SP_SEARCH, SCR_SET_SEARCH, SCR_COUNT } screen_id_t;
 
 typedef struct {
 	lv_obj_t *root; /* from nav_make_root; hidden until shown */
@@ -55,6 +55,10 @@ lv_obj_t *nav_make_root(void);
 void nav_register(screen_id_t id, const nav_screen_t *scr);
 /* Whether a screen is registered (nav_go ignores one that is not). */
 bool nav_registered(screen_id_t id);
+#ifdef R1_HOST
+/* The screen registered as id, or NULL, for the host's checks. */
+const nav_screen_t *nav_screen(screen_id_t id);
+#endif
 /* Shows Home; call after registering it. */
 void nav_start(void);
 /* Whether a swipe right goes back and a swipe left goes forward (both on at first; nav_init reads
@@ -98,6 +102,8 @@ void nav_go_state(screen_id_t id, intptr_t arg, const char *state);
  * and no kind of page is in the history twice: no run of albums, or Settings, an album, Settings, ..., for Back and
  * Forward to step through. */
 void nav_jump_state(screen_id_t id, intptr_t arg, const char *state);
+/* The page on top was scrolled by who opened it: it is shown there again at the end of its slide, not at the top. */
+void nav_keep_scroll(void);
 void nav_back(void);
 /* nav_back_past for a run of three screens. */
 void nav_back_past3(screen_id_t a, screen_id_t b, screen_id_t c);

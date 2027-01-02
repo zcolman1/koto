@@ -162,6 +162,9 @@ def page_script(page, rig):
     if page == "sheet-settings":
         # The row's text is its English or its pseudo form (once wrapped): tap whichever is found.
         return ["go sound", "wait 500", f"tapon {english}", "wait 300", f"tapon {pseudo(english)}", "wait 600", "dumpall"]
+    if page == "settings-search":  # "p", "o", "e" (none of them in "Last.fm", which a mark would split)
+        return ["go settings-search", "wait 600", "tap 456 513", "wait 200", "dumpall", "tap 444 670", "wait 200", "tap 408 513",
+                "wait 200", "dumpall", "tap 444 670", "wait 200", "tap 120 513", "wait 200", "dumpall"]
     return [f"go {page}", "wait 600", "dumpall"]
 
 

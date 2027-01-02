@@ -10,6 +10,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -29,6 +30,20 @@
 typedef enum { R_EQ, R_REPLAYGAIN, R_PREAMP, R_BALANCE, R_FILTER, R_HIGH_GAIN, R_MAX_VOLUME, R_VOL_POPUP, R_CROSSFADE, R_RESUME, R_REQUIRE_OUTPUT, R_COUNT } row_id_t;
 
 static const char *const names[R_COUNT] = {TR_MARK("Equalizer"), TR_MARK("ReplayGain"), TR_MARK("Preamp"), TR_MARK("Balance"), TR_MARK("Digital filter"), TR_MARK("High gain"), TR_MARK("Max volume"), TR_MARK("Volume pop-up"), TR_MARK("Crossfade"), TR_MARK("Resume on plug in"), TR_MARK("Require output")};
+/* What else the settings search finds a row by. */
+static const char *const words[R_COUNT] = {
+	[R_EQ] = SET_WORDS("eq, bass, treble, tone, presets"),
+	[R_REPLAYGAIN] = SET_WORDS("normalise, normalize, loudness, volume level"),
+	[R_PREAMP] = SET_WORDS("gain, volume, headroom"),
+	[R_BALANCE] = SET_WORDS("left, right, channels"),
+	[R_FILTER] = SET_WORDS("dac, roll-off, nos"),
+	[R_HIGH_GAIN] = SET_WORDS("headphones, power, loud, impedance"),
+	[R_MAX_VOLUME] = SET_WORDS("limit, hearing"),
+	[R_VOL_POPUP] = SET_WORDS("popup, size, slider, overlay"),
+	[R_CROSSFADE] = SET_WORDS("fade, gapless, transition, between tracks"),
+	[R_RESUME] = SET_WORDS("headphones, autoplay, unplug"),
+	[R_REQUIRE_OUTPUT] = SET_WORDS("headphones, bluetooth, pause, no speaker"),
+};
 static const char *const replaygain_names[3] = {"Off" /* tr_item */, TR_MARK("By track"), TR_MARK("By album")};
 /* Indexed by the CS43131's "Digital Filter" value. Provisional until the device probe (stock's
  * play_settings.ini order); the probe's result is a change to this array. */
@@ -357,6 +372,7 @@ static void make_row(lv_obj_t *card, row_id_t id, bool last) {
 	const char *nm = tr(names[id]);
 	lv_obj_t *r = kit_setting_row(card, nm, last);
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+	setfind_add(&(setfind_row_t){.page = SCR_SOUND, .id = id, .name = nm, .words = words[id], .row = r, .opens = id == R_EQ ? SCR_EQ : 0});
 	int32_t name_w = CARD_W - KIT_MARGIN - right, value_w = name_w;
 	if (!sw_row) { /* the name as wide as its text, the value the rest */
 		int32_t nw = lv_text_get_width(nm, (uint32_t)strlen(nm), type_body, 0);
@@ -393,6 +409,7 @@ void sound_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Sound"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_SOUND, .title = tr("Sound")});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

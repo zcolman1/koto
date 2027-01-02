@@ -25,6 +25,8 @@
 #include "src/ui/fmt.h"
 #include "src/ui/groups.h"
 #include "src/ui/hilite.h"
+#include "src/ui/setfind.h"
+#include "src/ui/setmatch.h"
 #include "src/ui/hub.h"
 #include "src/ui/mosaic.h"
 #include "src/ui/navstack.h"
@@ -2368,7 +2370,110 @@ static void test_pagebg_smooth(void) {
 		}
 }
 
+static setmatch_rank_t set_rank(const char *name, const char *words, const char *query) {
+	return setmatch_rank(&(setmatch_t){name, words, NULL}, query);
+}
+
+static void test_setmatch_rank(void) {
+	CHECK(set_rank("Sleep after", NULL, "sle") == SETMATCH_START);
+	CHECK(set_rank("Sleep after", NULL, "SLEEP A") == SETMATCH_START); /* any case, and across a space */
+	CHECK(set_rank("Sleep after", NULL, "af") == SETMATCH_WORD);
+	CHECK(set_rank("Sleep after", NULL, "ft") == SETMATCH_INSIDE);
+	CHECK(set_rank("Sleep after", NULL, "x") == SETMATCH_NONE);
+	CHECK(set_rank("Banana an", NULL, "an") == SETMATCH_WORD); /* the best place, not the first */
+	CHECK(set_rank("Wi-Fi", NULL, "fi") == SETMATCH_WORD && set_rank("24-hour clock", NULL, "24") == SETMATCH_START);
+	CHECK(set_rank("\u201cNew\u201d albums", NULL, "new") == SETMATCH_START); /* past the opening quote */
+	CHECK(set_rank("Sort without \u201cThe\u201d", NULL, "the") == SETMATCH_WORD);
+	/* Spaces at the ends are ignored; nothing matches nothing. */
+	CHECK(set_rank("Sound", NULL, "  sou ") == SETMATCH_START);
+	CHECK(set_rank("Sound", "audio", "") == SETMATCH_NONE && set_rank("Sound", "audio", "   ") == SETMATCH_NONE);
+	CHECK(set_rank(NULL, "audio", "audio") == SETMATCH_NONE && set_rank("", "", "a") == SETMATCH_NONE);
+}
+
+static void test_setmatch_accents(void) {
+	CHECK(set_rank("\u00c9cran de verrouillage", NULL, "ecr") == SETMATCH_START);
+	CHECK(set_rank("\u00c9cran de verrouillage", NULL, "\u00e9CRAN") == SETMATCH_START);
+	CHECK(set_rank("Ekran", NULL, "\u00e9k") == SETMATCH_START); /* either way round */
+	CHECK(set_rank("Lautst\u00e4rke", NULL, "starke") == SETMATCH_INSIDE);
+	CHECK(set_rank("R\u00e9glages", "\u00e9galiseur, son", "egal") == SETMATCH_WORDS);
+	/* Other scripts are matched as they are written. */
+	CHECK(set_rank("\u042d\u043a\u0440\u0430\u043d \u0431\u043b\u043e\u043a\u0438\u0440\u043e\u0432\u043a\u0438", NULL, "\u0431\u043b\u043e") == SETMATCH_WORD);
+	CHECK(set_rank("\u042d\u043a\u0440\u0430\u043d", NULL, "\u043a\u0440") == SETMATCH_INSIDE);
+	CHECK(set_rank("\u753b\u9762\u306e\u660e\u308b\u3055", NULL, "\u753b\u9762") == SETMATCH_START);
+	CHECK(set_rank("\u753b\u9762\u306e\u660e\u308b\u3055", NULL, "\u660e") == SETMATCH_INSIDE);
+	CHECK(set_rank("\u753b\u9762", NULL, "\u97f3") == SETMATCH_NONE);
+}
+
+static void test_setmatch_words(void) {
+	const char *words = "usb debugging, led, colour";
+	CHECK(set_rank("ADB", words, "led") == SETMATCH_WORDS && set_rank("ADB", words, "debug") == SETMATCH_WORDS);
+	CHECK(set_rank("ADB", words, "bug") == SETMATCH_WORDS); /* inside a word: three letters */
+	CHECK(set_rank("ADB", words, "ug") == SETMATCH_NONE);
+	CHECK(set_rank("Colour", words, "colour") == SETMATCH_START); /* the name first */
+	setmatch_t section = {"Style", NULL, "Mini player"};
+	CHECK(setmatch_rank(&section, "mini") == SETMATCH_WORDS);
+	/* Several words: in any order, as well as the worst of them, and all of them. */
+	CHECK(set_rank("Sleep after", NULL, "after sleep") == SETMATCH_WORD);
+	CHECK(set_rank("Sleep after", "standby", "standby sl") == SETMATCH_WORDS);
+	CHECK(set_rank("Sleep after", "standby", "sleep never") == SETMATCH_NONE);
+	CHECK(setmatch_rank(&section, "style player") == SETMATCH_WORDS);
+	/* A short word that is inside the name by chance can still start one of the words. */
+	CHECK(set_rank("Crossfade", "fade, gapless", "crossfade fa") == SETMATCH_WORDS);
+	CHECK(set_rank("Crossfade", "gapless", "crossfade fa") == SETMATCH_NONE);
+	/* Letters are counted, not bytes: two Cyrillic ones are too few, one of Chinese is a word. */
+	CHECK(set_rank("ADB", "\u044d\u043a\u0440\u0430\u043d", "\u043a\u0440") == SETMATCH_NONE);
+	CHECK(set_rank("ADB", "\u044d\u043a\u0440\u0430\u043d", "\u043a\u0440\u0430") == SETMATCH_WORDS);
+	CHECK(set_rank("ADB", "\u753b\u9762", "\u9762") == SETMATCH_WORDS);
+}
+
+static void test_setmatch_find(void) {
+	const setmatch_t items[] = {{"Night mode", "screen", NULL}, {"Lock screen", NULL, NULL}, {"Touchscreen", NULL, NULL},
+		{"Screen timeout", NULL, NULL}, {NULL, "screen", NULL}, {"Sound", NULL, NULL}, {"Screen calibration", NULL, NULL}};
+	uint8_t out[SETMATCH_MAX];
+	size_t n = setmatch_find(items, 7, "screen", out);
+	CHECK(n == 5);
+	CHECK(out[0] == 3 && out[1] == 6); /* as good as each other: in their order */
+	CHECK(out[2] == 1 && out[3] == 2 && out[4] == 0);
+	CHECK(setmatch_find(items, 7, "screen t", out) == 2 && out[0] == 3 && out[1] == 2); /* not the t of "calibration" */
+	CHECK(setmatch_find(items, 7, "", out) == 0 && setmatch_find(items, 7, "zzz", out) == 0 && setmatch_find(items, 0, "s", out) == 0);
+}
+
+static int set_reads;
+static bool set_ready;
+static void set_read(void) {
+	set_reads++;
+	set_ready = true;
+}
+static bool set_there(int id) {
+	return id == 0 && set_ready;
+}
+
+/* What pages share is read once, also when the first of them has no need of it (Settings and Power). */
+static void test_setfind_refresh(void) {
+	uint8_t out[SETMATCH_MAX];
+	char key[SETFIND_KEY_CAP];
+	setfind_page(&(setfind_page_t){.page = SCR_SETTINGS, .title = "Settings", .read = set_read});
+	setfind_page(&(setfind_page_t){.page = SCR_SET_POWER, .title = "Power", .there = set_there, .read = set_read});
+	setfind_page(&(setfind_page_t){.page = SCR_COLOUR, .title = "Colour", .there = set_there, .read = set_read});
+	setfind_add(&(setfind_row_t){.page = SCR_SET_POWER, .id = 0, .name = "Sleep when idle"});
+	setfind_add(&(setfind_row_t){.page = SCR_SET_POWER, .id = 1, .name = "Sleep after"});
+	setfind_add(&(setfind_row_t){.page = SCR_SET_POWER, .id = 0, .name = "Power"}); /* as its page: left out */
+	setfind_refresh();
+	CHECK(set_reads == 1);
+	CHECK(setfind_search("sleep", out) == 1 && strcmp(setfind_name(out[0]), "Sleep when idle") == 0);
+	CHECK(setfind_there(0) && !setfind_there(1) && !setfind_there(2));
+	setfind_key(0, key);
+	CHECK(strlen(key) == SETFIND_KEY_CAP - 1 && setfind_by_key(key) == 0);
+	setfind_key(1, key);
+	CHECK(setfind_by_key(key) == SIZE_MAX); /* not there now */
+}
+
 void run_ui_pure_tests(void) {
+	RUN(test_setfind_refresh);
+	RUN(test_setmatch_rank);
+	RUN(test_setmatch_accents);
+	RUN(test_setmatch_words);
+	RUN(test_setmatch_find);
 	RUN(test_origin_parse);
 	RUN(test_origin_is);
 	RUN(test_np_tint);

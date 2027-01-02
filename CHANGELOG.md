@@ -23,6 +23,8 @@
   after it, and hold or swipe one as anywhere else. Your last searches are kept for each service.
 
 ### Search
+- Settings has a search: tap the magnifier at the top, type a few letters, and tap a setting to go to it.
+  The last ones you opened are listed before you type.
 - With three or more artists, albums and playlists above the songs, a **Tracks** button at the top
   goes straight to the songs.
 - When a result is there because of its artist or album, that is highlighted under the title.

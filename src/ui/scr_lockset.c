@@ -11,6 +11,7 @@
 #include "src/ui/lockscreen.h"
 #include "src/ui/nav.h"
 #include "src/ui/nowplaying.h"
+#include "src/ui/setfind.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
 
@@ -28,6 +29,12 @@ typedef enum { R_ON, R_LOOK, R_PREVIEW, R_COUNT } row_id_t;
 
 static const char *const names[R_COUNT] = {TR_MARK("Lock screen"), TR_MARK("Customise"), TR_MARK("Preview")};
 
+/* What else the settings search finds a row by. */
+static const char *const words[R_COUNT] = {
+	[R_LOOK] = SET_WORDS("customize, look, background, clock, wallpaper, widgets"),
+	[R_PREVIEW] = SET_WORDS("try, show"),
+};
+
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *col; /* the scrolling column */
@@ -36,17 +43,23 @@ static struct {
 	lv_obj_t *hint; /* under Customise's card while there is nothing to show it on */
 } s;
 
+/* Whether a row under the switch can be used now: not while the lock screen is off. */
+static bool there(int id) {
+	lock_prefs_t p;
+	lock_prefs_read(&p);
+	return p.on && (id != R_LOOK || nowplaying_loaded());
+}
+
 static void refresh(void) {
 	lock_prefs_t p;
 	lock_prefs_read(&p);
-	bool loaded = nowplaying_loaded();
 	lv_obj_set_state(s.sw, LV_STATE_CHECKED, p.on);
 	for (int i = R_LOOK; i < R_COUNT; i++) { /* dim, and no press, while the lock screen is off */
-		bool on = p.on && (i != R_LOOK || loaded);
+		bool on = there(i);
 		style_text(s.name[i], NULL, on ? ROLE_TEXT : ROLE_TEXT_FAINT);
 		lv_obj_set_flag(lv_obj_get_parent(s.name[i]), LV_OBJ_FLAG_CLICKABLE, on);
 	}
-	lv_obj_set_flag(s.hint, LV_OBJ_FLAG_HIDDEN, !p.on || loaded);
+	lv_obj_set_flag(s.hint, LV_OBJ_FLAG_HIDDEN, !p.on || nowplaying_loaded());
 }
 
 static void on_row(lv_event_t *e) {
@@ -108,6 +121,7 @@ static lv_obj_t *section(lv_obj_t *col, const char *name) {
 static void make_row(lv_obj_t *card, row_id_t id, bool last) {
 	bool sw_row = id == R_ON;
 	lv_obj_t *r = kit_setting_row(card, tr(names[id]), last);
+	setfind_add(&(setfind_row_t){.page = SCR_LOCKSET, .id = id, .name = tr(names[id]), .words = words[id], .row = r});
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
 	s.name[id] = lv_obj_get_child(r, 0);
 	int32_t right = sw_row ? SWITCH_W : lv_text_get_width(ICON_CARET_RIGHT, (uint32_t)strlen(ICON_CARET_RIGHT), &icons_r24, 0);
@@ -124,6 +138,7 @@ void lockset_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Lock screen"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_LOCKSET, .title = tr("Lock screen"), .there = there});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

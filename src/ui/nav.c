@@ -167,6 +167,12 @@ bool nav_registered(screen_id_t id) {
 	return screen_of(id) != NULL;
 }
 
+#ifdef R1_HOST
+const nav_screen_t *nav_screen(screen_id_t id) {
+	return screen_of(id);
+}
+#endif
+
 static role_t page_role(const nav_screen_t *s) {
 	return s && s->grouped ? ROLE_BG_GROUPED : ROLE_BG;
 }
@@ -244,6 +250,12 @@ static void show_top(int direction) {
 		slide_start(left, s, direction);
 		nav.back_hero = false;
 	}
+}
+
+void nav_keep_scroll(void) {
+	nav_entry_t *top = navstack_top(&nav.stack);
+	const nav_screen_t *s = screen_of(top->screen);
+	if (s && s->scroll_y) top->scroll_y = s->scroll_y();
 }
 
 /* Remembers where the current screen is scrolled to, before it is left, and its title (the

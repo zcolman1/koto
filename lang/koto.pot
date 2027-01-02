@@ -519,6 +519,10 @@ msgstr ""
 msgid "10 min"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "12-hour, am, pm, time format"
+msgstr ""
+
 msgid "15 min"
 msgstr ""
 
@@ -3488,6 +3492,9 @@ msgstr ""
 msgid "Search podcasts"
 msgstr ""
 
+msgid "Search settings"
+msgstr ""
+
 msgid "Search stations"
 msgstr ""
 
@@ -4511,11 +4518,63 @@ msgid_plural "and %zu more"
 msgstr[0] ""
 msgstr[1] ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "animation, morph, motion"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "animation, transition, motion"
+msgstr ""
+
 #. TR: the word under a count of distinct artists on the year recap ("12" over "artists").
 msgid "artist"
 msgid_plural "artists"
 msgstr[0] ""
 msgstr[1] ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "audio, volume"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "automatic, timer, sunset"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "background, blurred cover, look"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "battery, charging, percent"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "battery, energy, charging"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "blue light, warm, tint, evening"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "blurred cover, colour, color, look"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "brightness, line, bar"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "button, audiobooks, podcasts, chapter, episode"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "buttons, keys, touch"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "buttons, screen off, pocket, lock, volume keys"
+msgstr ""
 
 msgid "cannot open"
 msgstr ""
@@ -4529,7 +4588,97 @@ msgstr ""
 msgid "cannot watch the channel"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "clock, calendar"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "clock, hour, minute, day, month, year"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "clock, locked"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "clock, status bar"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "color, display"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "colour balance, color balance, white balance"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "colour temperature, color temperature, strength, intensity, blue light"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "colour, color, display, white balance"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "colour, color, theme, hue, highlight"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid ""
+"customize, look, background, blurred cover, layout, buttons, text, format "
+"badge"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "customize, look, background, clock, wallpaper, widgets"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "dac, roll-off, nos"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "dark, light, theme, black, white"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "delete, discard"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "delete, erase, recently played, listening stats"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "device, storage, software"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "directory, path, sd card"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "display, turn off, screen off, auto lock"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "end, stop, until"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "eq, bass, treble, tone, presets"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "fade, gapless, transition, between tracks"
+msgstr ""
+
 msgid "failed"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "fast forward, seek, seconds, audiobooks, podcasts"
 msgstr ""
 
 msgid "file found"
@@ -4542,9 +4691,57 @@ msgid_plural "files scanned"
 msgstr[0] ""
 msgstr[1] ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "free space, sd card, memory, capacity"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "gain, headroom, clipping, distortion"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "gain, volume, headroom"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "gesture, navigation"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "gesture, queue, add to queue, play next"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "gesture, skip, next, previous"
+msgstr ""
+
 #. TR: the small unit beside the big number of hours on the Recap page's top card: one letter.
 msgctxt "recap unit"
 msgid "h"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, autoplay, unplug"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, bluetooth, pause, no speaker"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, earbuds, speaker, add, connect"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, earbuds, speaker, wireless, pair, connect, codec"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, power, loud, impedance"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headset, earphones, inline, buttons, wired"
 msgstr ""
 
 #. TR: the unit under the big number of hours on a recap card ("28" over "hours").
@@ -4552,6 +4749,10 @@ msgid "hour"
 msgid_plural "hours"
 msgstr[0] ""
 msgstr[1] ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "keys, remap, double press, hold, shortcut, power button"
+msgstr ""
 
 #. TR: %s is a version, "0.10.0"
 #, c-format
@@ -4579,9 +4780,53 @@ msgstr ""
 msgid "koto's own data"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "lastfm, scrobble, scrobbling"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "layout, background, blurred cover, artist pages, look"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "led, brightness"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "left, right, channels"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "letters, alphabet, a-z strip, hide"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "limit, hearing"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "log in, login, account, connect"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "log out, logout, account, disconnect"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "look, theme, preset"
+msgstr ""
+
 #. TR: the small unit beside the big number of minutes on the Recap page's top card: one letter.
 msgctxt "recap unit"
 msgid "m"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "mass storage, file transfer, computer, cable, dac, charge only"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "mini player, swipe, gesture"
 msgstr ""
 
 #. TR: the unit under the big number of minutes on a recap card ("45" over "minutes").
@@ -4590,10 +4835,26 @@ msgid_plural "minutes"
 msgstr[0] ""
 msgstr[1] ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "motion, skip"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "music, files"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "network time, sync, internet, clock"
+msgstr ""
+
 msgid "no channel"
 msgstr ""
 
 msgid "no reply"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "normalise, normalize, loudness, volume level"
 msgstr ""
 
 #. TR: %1$s is the card's total size ("64 GB"), %2$s the track count ("1,204 tracks").
@@ -4606,6 +4867,10 @@ msgstr ""
 msgid "on %1$s · %2$s"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "original, reboot, hiby"
+msgstr ""
+
 msgid "output device gone"
 msgstr ""
 
@@ -4616,6 +4881,22 @@ msgid "output refused 24-bit and 16-bit"
 msgstr ""
 
 msgid "output write failed"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "player, background, blurred cover, look, mini player, lyrics, profiles"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "player, full screen, when playing"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "popup, size, slider, overlay"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "quick settings, tiles, widgets, toggles, shortcuts"
 msgstr ""
 
 msgid "r1.upt can't be read from the card."
@@ -4634,10 +4915,38 @@ msgstr ""
 msgid "read error"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "refresh, update, index, new music, sd card"
+msgstr ""
+
 msgid "refused"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "rewind, seek, seconds, audiobooks, podcasts"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "screen, look"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "scrobble, scrobbling, upload"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "scrobble, upload, submit"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "scrollbar, fast scroll"
+msgstr ""
+
 msgid "seek failed"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "size, drop-down"
 msgstr ""
 
 #. TR: the word under a count of songs ("12" over "songs").
@@ -4652,13 +4961,77 @@ msgstr ""
 msgid "space"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "standby, suspend, battery saving"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "standby, suspend, idle, minutes"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "start, begin"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "statistics, listening time, history, most played"
+msgstr ""
+
 msgid "stopped"
 msgstr ""
 
 msgid "stopped at start"
 msgstr ""
 
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "swipe, scrolling, touch, animation"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "the, order, artists, alphabetical"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "tiles, number, size"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "timezone, city, country, utc, summer time"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "try, show"
+msgstr ""
+
 msgid "unknown"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "updates, new version"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "upgrade, firmware, install, file"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "upgrade, new version, firmware, download"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "usb debugging, developer, computer"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "version, build, information"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "wifi, network, internet, wireless, wlan"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "words, karaoke, text"
 msgstr ""
 
 #. TR: the second line under "Sort without articles": the same examples as that row's full text

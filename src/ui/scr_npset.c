@@ -14,6 +14,7 @@
 #include "src/ui/npcustom.h"
 #include "src/ui/nplogic.h"
 #include "src/ui/npprof.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -34,10 +35,18 @@
 typedef enum { R_LOOK, R_MINI_STYLE, R_MINI_TRANS, R_LYRICS, R_COUNT } row_id_t;
 
 static const char *const names[R_COUNT] = {TR_MARK("Customise"), TR_MARK("Style"), TR_MARK("Transition"), TR_MARK("Lyrics button")};
+/* What else the settings search finds a row by. */
+static const char *const words[R_COUNT] = {
+	[R_LOOK] = SET_WORDS("customize, look, background, blurred cover, layout, buttons, text, format badge"),
+	[R_MINI_STYLE] = SET_WORDS("background, blurred cover, look"),
+	[R_MINI_TRANS] = SET_WORDS("animation, morph, motion"),
+	[R_LYRICS] = SET_WORDS("words, karaoke, text"),
+};
 static const char *const mini_names[MINIBAR_STYLE_COUNT] = {TR_MARK("Match background"), TR_MARK("Blurred cover"), TR_MARK("Cover colour"), TR_MARK("Plain")}; /* indexed by minibar_style_t */
 
 /* The profiles card's rows: each saved profile, then Save. */
 enum { P_SAVE = NP_PROF_MAX };
+#define SAVE_NAME() tr("Save as profile\xe2\x80\xa6")
 
 static struct {
 	nav_screen_t scr;
@@ -59,10 +68,15 @@ static bool lyrics_button(void) {
 static void changed(const np_look_t *l);
 static void make_profiles(void);
 
+/* Whether a row is there, and can be used: the look needs something playing to show it on. */
+static bool there(int id) {
+	return id == R_LOOK ? nowplaying_loaded() : id == R_MINI_STYLE || id == R_MINI_TRANS ? !nav_np_swipe() : true;
+}
+
 static void refresh(void) {
 	np_look_t l;
 	np_look_read(&l);
-	bool loaded = nowplaying_loaded(); /* else dim, and no press */
+	bool loaded = there(R_LOOK); /* else dim, and no press */
 	lv_label_set_text(s.value[R_LOOK], tr(np_bg_label(l.bg)));
 	style_text(s.look_name, NULL, loaded ? ROLE_TEXT : ROLE_TEXT_FAINT);
 	style_text(s.value[R_LOOK], NULL, loaded ? ROLE_TEXT_DIM : ROLE_TEXT_FAINT);
@@ -71,7 +85,7 @@ static void refresh(void) {
 	lv_label_set_text(s.value[R_MINI_STYLE], tr(mini_names[minibar_style_parse(prefs_get("ui.mini", NULL))]));
 	lv_label_set_text(s.value[R_MINI_TRANS], tr(nowplaying_morph_label(nowplaying_morph_parse(prefs_get("ui.mini_morph", NULL)))));
 	lv_obj_set_state(s.lyrics_sw, LV_STATE_CHECKED, lyrics_button());
-	for (size_t i = 0; i < sizeof s.mini / sizeof s.mini[0]; i++) lv_obj_set_flag(s.mini[i], LV_OBJ_FLAG_HIDDEN, nav_np_swipe());
+	for (size_t i = 0; i < sizeof s.mini / sizeof s.mini[0]; i++) lv_obj_set_flag(s.mini[i], LV_OBJ_FLAG_HIDDEN, !there(R_MINI_STYLE));
 	make_profiles();
 }
 
@@ -202,7 +216,7 @@ static void make_profiles(void) {
 		char name[NP_PROF_NAME_MAX + 1];
 		if (np_prof_get(i, &l, name, sizeof name)) prof_row(i, name, np_look_equal(&l, &now), false);
 	}
-	prof_row(P_SAVE, tr("Save as profile\xe2\x80\xa6"), false, true);
+	prof_row(P_SAVE, SAVE_NAME(), false, true);
 }
 
 /* ---- the page -------------------------------------------------------------- */
@@ -257,6 +271,8 @@ static lv_obj_t *add_value(lv_obj_t *r, const char *name) {
 static void make_row(lv_obj_t *card, row_id_t id, bool last) {
 	const char *nm = tr(names[id]);
 	lv_obj_t *r = kit_setting_row(card, nm, last);
+	setfind_add(&(setfind_row_t){.page = SCR_NPSET, .id = id, .name = nm, .words = words[id],
+								 .section = id == R_MINI_STYLE || id == R_MINI_TRANS ? tr("Mini player") : NULL, .row = r});
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
 	if (id == R_LYRICS) {
 		int32_t name_w = CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP;
@@ -283,6 +299,7 @@ void npset_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Now Playing"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_NPSET, .title = tr("Now Playing"), .there = there});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);
@@ -312,6 +329,7 @@ void npset_page_create(void) {
 	make_row(card, R_LYRICS, true);
 	spacer(col, GROUP_GAP);
 	s.profiles = section(col, tr("Profiles"));
+	setfind_add(&(setfind_row_t){.page = SCR_NPSET, .id = R_COUNT, .name = SAVE_NAME(), .words = SET_WORDS("look, theme, preset")});
 	spacer(col, GROUP_GAP);
 	hint(col, tr("Hold the format badge on Now Playing to switch between profiles."));
 	nav_register(SCR_NPSET, &s.scr);

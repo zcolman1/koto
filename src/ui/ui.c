@@ -77,6 +77,7 @@
 #include "src/ui/scr_show.h"
 #include "src/ui/scr_localsend.h"
 #include "src/ui/lssheet.h"
+#include "src/ui/scr_setsearch.h"
 #include "src/ui/scr_settings.h"
 #include "src/ui/scr_eq.h"
 #include "src/ui/scr_filepick.h"
@@ -256,7 +257,7 @@ bool ui_go(const char *page) {
 	} pages[] = {
 		{"library", SCR_LIBRARY, true}, {"albums", SCR_ALBUMS, true}, {"artists", SCR_ARTISTS, true},
 		{"tracks", SCR_TRACKS, true}, {"genres", SCR_GENRES, true}, {"books", SCR_BOOKS, true}, {"playlists", SCR_PLAYLISTS, true},
-		{"folders", SCR_FOLDERS, true}, {"files", SCR_FILES, true}, {"search", SCR_SEARCH, true}, {"podsearch", SCR_POD_SEARCH, false}, {"settings", SCR_SETTINGS, false},
+		{"folders", SCR_FOLDERS, true}, {"files", SCR_FILES, true}, {"search", SCR_SEARCH, true}, {"podsearch", SCR_POD_SEARCH, false}, {"settings", SCR_SETTINGS, false}, {"settings-search", SCR_SET_SEARCH, false},
 		{"display", SCR_SET_DISPLAY, false}, {"colour", SCR_COLOUR, false}, {"controls", SCR_SET_CONTROLS, false}, {"power", SCR_SET_POWER, false}, {"library-settings", SCR_SET_LIBRARY, false}, {"system", SCR_SET_SYSTEM, false},
 		{"bluetooth", SCR_BLUETOOTH, false}, {"lastfm", SCR_LASTFM, false}, {"lastfm-signin", SCR_LASTFM_SIGNIN, false}, {"wifi", SCR_WIFI, false}, {"datetime", SCR_DATETIME, false}, {"lists", SCR_LISTS, false}, {"accenton", SCR_ACCENT_ON, false},
 		{"streaming", SCR_STREAMING, false}, {"podcasts", SCR_PODCASTS, false}, {"radio", SCR_RADIO, false}, {"radio-search", SCR_RADIO_SEARCH, false}, {"spotify", SCR_SPOTIFY, false}, {"tidal", SCR_TIDAL, false}, {"localsend", SCR_LOCALSEND, false}, {"more", SCR_MORE, false}, {"listening-stats", SCR_LISTENING_STATS, false}, {"recap", SCR_RECAP, false}, {"ambient", SCR_AMBIENT, false}, {"sound", SCR_SOUND, false}, {"lockset", SCR_LOCKSET, false}, {"npset", SCR_NPSET, false}, {"npprofname", SCR_NPPROF_NAME, false}, {"cptiles", SCR_CPTILES, false}, {"buttons", SCR_BUTTONS, false}, {"night", SCR_NIGHT, false}, {"pageset", SCR_PAGESET, false}, {"eq", SCR_EQ, false}, {"filepick", SCR_FILEPICK, true}, {"loading", SCR_LOADING, false}, {"setup", SCR_SETUP, false},
@@ -1152,6 +1153,7 @@ void ui_create(library_t *lib, userdata_t *ud, const ui_actions_t *act) {
 	setup_create();
 	loading_create();
 	settings_create();
+	setsearch_create();
 	datetime_page_create();
 	zones_page_create();
 	bluetooth_create();
@@ -1542,6 +1544,7 @@ void ui_bt_changed(void) {
 	cpanel_bt_changed();
 	bluetooth_changed();
 	btdevice_changed();
+	setsearch_changed();
 	dac_bt_changed(); /* its Paired devices */
 	lockscreen_refresh(); /* Compact's Output card */
 }

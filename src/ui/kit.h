@@ -103,7 +103,8 @@ lv_obj_t *kit_card_group(lv_obj_t *parent);
 /* A KIT_ROW_TEXT_H tall, 448 wide row of a card group, pressable (card, then pressed): the name
  * (body, 400 wide at most, cut with "...") at x 24, centred in the row, and a sep_card hairline
  * from x 24 at the bottom unless `last`. The name is the row's first child and the hairline the
- * second; the caller adds the value, the caret or the switch after them. */
+ * second; the caller adds the value, the caret or the switch after them. The row has KIT_FLAG_SETTING_ROW. */
+#define KIT_FLAG_SETTING_ROW LV_OBJ_FLAG_USER_2
 lv_obj_t *kit_setting_row(lv_obj_t *group, const char *name, bool last);
 /* The page's large title: display size, text colour, at x KIT_MARGIN, centred in the 64 px block
  * that starts at y. On Home, Audiobooks and Settings. */

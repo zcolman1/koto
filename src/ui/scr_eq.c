@@ -9,6 +9,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -225,6 +226,8 @@ static lv_obj_t *make_switch(lv_obj_t *card, const char *name, lv_event_cb_t cb,
 	return r;
 }
 
+#define AUTO_NAME() tr("Auto preamp")
+
 /* Everything under the large title is made again from the list. */
 static void rebuild(void) {
 	const ui_actions_t *a = ui_actions();
@@ -247,7 +250,7 @@ static void rebuild(void) {
 	}
 	spacer(s.col, GROUP_GAP);
 	card = kit_card_group(s.col);
-	make_switch(card, tr("Auto preamp"), on_auto_row, &s.auto_sw, &s.headroom);
+	make_switch(card, AUTO_NAME(), on_auto_row, &s.auto_sw, &s.headroom);
 	refresh_marks();
 }
 
@@ -284,4 +287,6 @@ void eq_page_create(void) {
 	kit_large_title(spacer(col, KIT_LARGE_TITLE_H), tr("Equalizer"), 0);
 	rebuild();
 	nav_register(SCR_EQ, &s.scr);
+	setfind_page(&(setfind_page_t){.page = SCR_EQ, .title = tr("Equalizer")});
+	setfind_add(&(setfind_row_t){.page = SCR_EQ, .name = AUTO_NAME(), .words = SET_WORDS("gain, headroom, clipping, distortion")});
 }

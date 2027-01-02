@@ -13,6 +13,7 @@
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -32,6 +33,17 @@
 #define NAME_X (KIT_MARGIN + GLYPH_W + 14)
 #define HANDLE_W 56 /* the drag handle's touch target, flush with the card's right edge */
 
+/* The layout's rows, which the settings search finds as well (setfind.h); the tiles and widgets are the Control Panel
+ * row's words there. */
+enum { R_FULL, R_ROWS, R_SLIDER, R_BG, R_VOLUME, R_COUNT };
+static const char *const names[R_COUNT] = {TR_MARK("Full screen"), TR_MARK("Rows"), TR_MARK("Slider style"), TR_MARK("Background"), TR_MARK("Volume slider")};
+/* What else the settings search finds a row by. */
+static const char *const words[R_COUNT] = {
+	[R_FULL] = SET_WORDS("size, drop-down"),
+	[R_ROWS] = SET_WORDS("tiles, number, size"),
+	[R_SLIDER] = SET_WORDS("brightness, line, bar"),
+	[R_BG] = SET_WORDS("blurred cover, colour, color, look"),
+};
 static const char *const slider_names[] = {TR_MARK("Line"), TR_MARK("Bar")};
 static const char *const bg_names[CP_BG_COUNT] = {TR_MARK("Blurred cover"), TR_MARK("Cover colour"), TR_MARK("Plain")}; /* the mini player's */
 static const char *const widget_names[CPW_COUNT] = {TR_MARK("Up next"), TR_MARK("Battery"), TR_MARK("Listening time"), TR_MARK("Recently played"),
@@ -78,6 +90,11 @@ static void load(void) {
 	s.bar = strcmp(prefs_get("cpanel.slider", "line"), "bar") == 0;
 	s.volume = strcmp(prefs_get("cpanel.volume", "1"), "0") != 0;
 	s.bg = cp_bg_parse(prefs_get("cpanel.bg", NULL));
+}
+
+/* The volume slider is the full screen panel's. */
+static bool there(int id) {
+	return id != R_VOLUME || cpanel_full();
 }
 
 static bool widget_on(cpw_id_t id) {
@@ -383,11 +400,11 @@ static void build(void) {
 	lv_obj_t *card = kit_card_group(s.dyn);
 	char rows_value[64];
 	rows_text(s.nrows, false, rows_value, sizeof rows_value);
-	switch_row(card, tr("Full screen"), s.full, on_full, false);
-	value_row(card, tr("Rows"), rows_value, on_rows, false);
-	value_row(card, tr("Slider style"), tr(slider_names[s.bar]), on_slider, false);
-	value_row(card, tr("Background"), tr(bg_names[s.bg]), on_bg, !s.full);
-	if (s.full) switch_row(card, tr("Volume slider"), s.volume, on_volume, true);
+	switch_row(card, tr(names[R_FULL]), s.full, on_full, false);
+	value_row(card, tr(names[R_ROWS]), rows_value, on_rows, false);
+	value_row(card, tr(names[R_SLIDER]), tr(slider_names[s.bar]), on_slider, false);
+	value_row(card, tr(names[R_BG]), tr(bg_names[s.bg]), on_bg, !s.full);
+	if (s.full) switch_row(card, tr(names[R_VOLUME]), s.volume, on_volume, true);
 
 	card = section(s.dyn, tr("Shown"));
 	for (int i = 0; i < s.order.n; i++) tile_row(card, s.order.ids[i], i, i == s.order.n - 1);
@@ -437,6 +454,8 @@ void cptiles_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true, .owns_touch = owns_touch};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Control Panel"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_CPTILES, .title = tr("Control Panel"), .there = there});
+	for (int i = 0; i < R_COUNT; i++) setfind_add(&(setfind_row_t){.page = SCR_CPTILES, .id = i, .name = tr(names[i]), .words = words[i]});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

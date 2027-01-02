@@ -259,9 +259,11 @@ build/gen/test-lang/lang_all.c: $(PO2C)
 # The template a translator starts from: every tr/trc/trn/TR_MARK literal under src/, with `/* TR: */` notes.
 # check.py regenerates it into build/ with `make pot POT=build/lang/koto.pot`.
 POT := lang/koto.pot
+# The note each SET_WORDS string (src/ui/setfind.h) gets.
+SET_WORDS_NOTE := "TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these."
 pot:
 	@mkdir -p $(dir $(POT))
-	xgettext --from-code=UTF-8 --language=C -k -ktr -ktrc:1c,2 -ktrn:1,2 -kTR_MARK --add-comments=TR: --no-location \
+	xgettext --from-code=UTF-8 --language=C -k -ktr -ktrc:1c,2 -ktrn:1,2 -kTR_MARK -kSET_WORDS:1,'$(SET_WORDS_NOTE)' --add-comments=TR: --no-location \
 		--sort-output --package-name=koto -o $(POT) $$(find src -name '*.c' | sort)
 	sed -i -e 's/charset=CHARSET/charset=UTF-8/' -e '/^"POT-Creation-Date:/d' $(POT)
 

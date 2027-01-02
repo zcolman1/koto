@@ -5,6 +5,7 @@
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
 #include "src/ui/scr_setup.h"
+#include "src/ui/setfind.h"
 #include "src/ui/style.h"
 #include "src/ui/ui.h"
 
@@ -133,8 +134,20 @@ void datetime_page_create(void) {
 		.grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	header = nav_header(root, tr("Date & time"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_DATETIME, .title = tr("Date & time")});
 	nav_header_set_large_title(header, true);
 	nav_register(SCR_DATETIME, &scr);
+	/* The controls are made at each show (build, datetime_create): the settings search finds their rows by name. Set
+	 * manually is not opened itself, as its wheels are the controls'. */
+	static const struct {
+		const char *name, *words;
+	} rows[] = {
+		{TR_MARK("Set automatically"), SET_WORDS("network time, sync, internet, clock")}, {TR_MARK("Set manually"), SET_WORDS("clock, hour, minute, day, month, year")},
+		{TR_MARK("Time zone"), SET_WORDS("timezone, city, country, utc, summer time")}, {TR_MARK("24-hour clock"), SET_WORDS("12-hour, am, pm, time format")},
+		{TR_MARK("Show time"), SET_WORDS("clock, status bar")},
+	};
+	for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		setfind_add(&(setfind_row_t){.page = SCR_DATETIME, .name = tr(rows[i].name), .words = rows[i].words});
 
 	lv_obj_t *set_root = nav_make_root();
 	set_scr = (nav_screen_t){.root = set_root, .show = set_show, .scroll_y = set_scroll_y, .hide = set_hide,

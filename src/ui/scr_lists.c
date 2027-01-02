@@ -10,6 +10,7 @@
 #include "src/ui/fastscroll.h"
 #include "src/ui/kit.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/skipfx.h"
 #include "src/ui/style.h"
@@ -35,6 +36,19 @@ static const char *const names[SW_COUNT] = {TR_MARK("Fade on album covers"), TR_
 /* The switches that are a pref alone, read by their users at each touch (skipfx.h, trackswipe.h). */
 static const char *const pref_of[SW_COUNT] = {[SW_ACTIONS] = TRACKSWIPE_PREF, [SW_TRACK] = SKIPFX_PREF_SWIPE, [SW_ANIM_MINI] = SKIPFX_PREF_ANIM_MINI,
 	[SW_ANIM_NP] = SKIPFX_PREF_ANIM_NP};
+
+/* What else the settings search finds a row by. */
+static const char *const words[SW_COUNT] = {
+	[SW_FADE] = SET_WORDS("letters, alphabet, a-z strip, hide"),
+	[SW_SCROLLBAR] = SET_WORDS("scrollbar, fast scroll"),
+	[SW_BACK] = SET_WORDS("gesture, navigation"),
+	[SW_FORWARD] = SET_WORDS("gesture, navigation"),
+	[SW_SLIDE] = SET_WORDS("animation, transition, motion"),
+	[SW_ACTIONS] = SET_WORDS("gesture, queue, add to queue, play next"),
+	[SW_TRACK] = SET_WORDS("gesture, skip, next, previous"),
+	[SW_ANIM_MINI] = SET_WORDS("motion, skip"),
+	[SW_ANIM_NP] = SET_WORDS("motion, skip"),
+};
 
 static struct {
 	nav_screen_t scr;
@@ -67,12 +81,16 @@ static bool is_on(sw_id_t id) {
 	}
 }
 
+/* Now Playing a swipe left away: that swipe goes forward no more, and there is no mini player. */
+static bool there(int id) {
+	return (id != SW_FORWARD && id != SW_ANIM_MINI) || !nav_np_swipe();
+}
+
 static void refresh(void) {
 	for (int i = 0; i < SW_COUNT; i++)
 		if (s.sw[i]) lv_obj_set_state(s.sw[i], LV_STATE_CHECKED, is_on((sw_id_t)i));
-	/* Now Playing a swipe left away: that swipe goes forward no more, and there is no mini player. */
-	lv_obj_set_flag(lv_obj_get_parent(s.sw[SW_FORWARD]), LV_OBJ_FLAG_HIDDEN, nav_np_swipe());
-	lv_obj_set_flag(lv_obj_get_parent(s.sw[SW_ANIM_MINI]), LV_OBJ_FLAG_HIDDEN, nav_np_swipe());
+	lv_obj_set_flag(lv_obj_get_parent(s.sw[SW_FORWARD]), LV_OBJ_FLAG_HIDDEN, !there(SW_FORWARD));
+	lv_obj_set_flag(lv_obj_get_parent(s.sw[SW_ANIM_MINI]), LV_OBJ_FLAG_HIDDEN, !there(SW_ANIM_MINI));
 	lv_label_set_text(s.sb_value, tr(fastscroll_mode_names[fastscroll_mode()]));
 }
 
@@ -150,8 +168,16 @@ static lv_obj_t *section(lv_obj_t *col, const char *name) {
 	return kit_card_group(col);
 }
 
-static void make_switch(lv_obj_t *card, sw_id_t id, bool last) {
+/* A row's name, in the settings search too. */
+static lv_obj_t *make_row(lv_obj_t *card, sw_id_t id, bool last) {
 	lv_obj_t *r = kit_setting_row(card, tr(names[id]), last);
+	setfind_add(&(setfind_row_t){.page = SCR_LISTS, .id = id, .name = tr(names[id]), .words = words[id],
+								 .section = id >= SW_ANIM_MINI ? tr("Track swipe animation") : NULL, .row = r});
+	return r;
+}
+
+static void make_switch(lv_obj_t *card, sw_id_t id, bool last) {
+	lv_obj_t *r = make_row(card, id, last);
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
 	lv_obj_set_width(lv_obj_get_child(r, 0), CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP);
 	s.sw[id] = kit_switch(r);
@@ -161,7 +187,7 @@ static void make_switch(lv_obj_t *card, sw_id_t id, bool last) {
 
 /* A row naming its choice, with a caret: the tap opens a sheet of the choices. */
 static void make_value(lv_obj_t *card, sw_id_t id, lv_event_cb_t cb, bool last) {
-	lv_obj_t *r = kit_setting_row(card, tr(names[id]), last);
+	lv_obj_t *r = make_row(card, id, last);
 	lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_width(lv_obj_get_child(r, 0), 200);
 	s.sb_value = kit_label(r, type_secondary, ROLE_TEXT_DIM, 160);
@@ -176,6 +202,7 @@ void lists_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Lists and gestures"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_LISTS, .title = tr("Lists and gestures"), .there = there});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);

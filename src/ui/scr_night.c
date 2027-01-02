@@ -10,6 +10,7 @@
 #include "src/ui/kit.h"
 #include "src/ui/locklogic.h"
 #include "src/ui/nav.h"
+#include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
 #include "src/ui/style.h"
 #include "src/ui/theme.h"
@@ -30,6 +31,14 @@
 typedef enum { R_ON, R_WARMTH, R_SCHEDULE, R_FROM, R_TO, R_COUNT } row_id_t;
 
 static const char *const names[R_COUNT] = {TR_MARK("Night mode"), TR_MARK("Warmth"), TR_MARK("Schedule"), TR_MARK("From"), TR_MARK("To")};
+
+/* What else the settings search finds a row by. */
+static const char *const words[R_COUNT] = {
+	[R_WARMTH] = SET_WORDS("colour temperature, color temperature, strength, intensity, blue light"),
+	[R_SCHEDULE] = SET_WORDS("automatic, timer, sunset"),
+	[R_FROM] = SET_WORDS("start, begin"),
+	[R_TO] = SET_WORDS("end, stop, until"),
+};
 
 static struct {
 	nav_screen_t scr;
@@ -53,6 +62,13 @@ static void get(ui_night_t *n) {
 	n->from_min = 21 * 60;
 	n->to_min = 7 * 60;
 	if (a && a->night_get) a->night_get(n);
+}
+
+/* Whether a row can be used now: the schedule needs a clock that is set, and its times the schedule. */
+static bool there(int id) {
+	ui_night_t n;
+	get(&n);
+	return id < R_SCHEDULE || (n.clock_set && (id == R_SCHEDULE || n.schedule));
 }
 
 static bool clock_h24(void) {
@@ -82,12 +98,12 @@ static void refresh(void) {
 	style_text(s.name[R_SCHEDULE], NULL, n.clock_set ? ROLE_TEXT : ROLE_TEXT_FAINT);
 	style_text(s.value[R_SCHEDULE], NULL, ROLE_TEXT_FAINT);
 	lv_obj_set_state(s.sw[R_SCHEDULE], LV_STATE_DISABLED, !n.clock_set);
-	lv_obj_set_flag(lv_obj_get_parent(s.name[R_SCHEDULE]), LV_OBJ_FLAG_CLICKABLE, n.clock_set);
+	lv_obj_set_flag(lv_obj_get_parent(s.name[R_SCHEDULE]), LV_OBJ_FLAG_CLICKABLE, there(R_SCHEDULE));
 	time_text(n.from_min, s.text[R_FROM], sizeof s.text[R_FROM]);
 	time_text(n.to_min, s.text[R_TO], sizeof s.text[R_TO]);
 	lv_label_set_text(s.value[R_FROM], s.text[R_FROM]);
 	lv_label_set_text(s.value[R_TO], s.text[R_TO]);
-	bool times = n.schedule && n.clock_set;
+	bool times = there(R_FROM);
 	for (int i = 0; i < 2; i++) {
 		lv_obj_t *o = i ? s.times : s.times_gap;
 		if (times) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -218,6 +234,8 @@ static lv_obj_t *make_row(lv_obj_t *card, row_id_t id, bool last) {
 	int32_t right = KIT_MARGIN + (sw_row ? SWITCH_W : caret_w) + VALUE_GAP;
 	const char *nm = tr(names[id]);
 	lv_obj_t *r = kit_setting_row(card, nm, last);
+	setfind_add(&(setfind_row_t){.page = SCR_NIGHT, .id = id, .name = nm, .words = words[id],
+								 .section = id > R_SCHEDULE ? tr(names[R_SCHEDULE]) : NULL, .row = r});
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
 	int32_t name_w = CARD_W - KIT_MARGIN - right, value_w = name_w;
 	if (id != R_ON) { /* the name as wide as its text, the value the rest */
@@ -256,6 +274,7 @@ void night_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .hide = hidden, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Night mode"), true);
+	setfind_page(&(setfind_page_t){.page = SCR_NIGHT, .title = tr("Night mode"), .there = there});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);
