@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "src/core/prefs.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
 #include "src/ui/kit.h"
@@ -97,12 +98,17 @@ static void paint(lv_obj_t *o, style_prop_t p, role_t r) {
 	style_apply_ink(o, p, r, 0, ink);
 }
 
+bool statusbar_pref(const char *key) {
+	return strcmp(prefs_get(key, "1"), "0") != 0;
+}
+
 static bool shown(lv_obj_t *o) {
 	return !lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* Left: the time, then [Wi-Fi], [Bluetooth], [ambient], [sleep timer [minutes]] (the glyphs from the left edge with
- * no time). Right, from the right: the shell, the % glyph, the percentage, the volume icon, the volume number. */
+ * no time). Right, from the right: the shell, the % glyph, the percentage (or not: statusbar_pref), the volume icon,
+ * the volume number. */
 static void layout(void) {
 	int x = LEFT_X;
 	if (shown(sb.time)) x += lv_obj_get_width(sb.time) + GAP_TIME_GLYPH;
@@ -119,11 +125,14 @@ static void layout(void) {
 		x -= SHELL_W;
 		lv_obj_set_x(sb.body, x);
 		lv_obj_set_x(sb.fill, x + FILL_INSET);
-		x -= GAP_PCT_SHELL;
-		lv_obj_set_x(sb.pct_icon, x - lv_obj_get_width(sb.pct_icon));
-		x -= lv_obj_get_width(sb.pct_icon) + GAP_NUM_PCT;
-		lv_obj_set_x(sb.pct, x - lv_obj_get_width(sb.pct));
-		x -= lv_obj_get_width(sb.pct) + GAP_VOL_PCT;
+		if (shown(sb.pct)) {
+			x -= GAP_PCT_SHELL;
+			lv_obj_set_x(sb.pct_icon, x - lv_obj_get_width(sb.pct_icon));
+			x -= lv_obj_get_width(sb.pct_icon) + GAP_NUM_PCT;
+			lv_obj_set_x(sb.pct, x - lv_obj_get_width(sb.pct));
+			x -= lv_obj_get_width(sb.pct);
+		}
+		x -= GAP_VOL_PCT;
 	}
 	lv_obj_set_x(sb.vol_icon, x - lv_obj_get_width(sb.vol_icon));
 	x -= lv_obj_get_width(sb.vol_icon) + GAP_VOL_NUM;
@@ -139,9 +148,10 @@ static void paint_fill(void) {
  * charging, red when low. */
 static void apply_battery(void) {
 	bool shell = sb.battery >= 0;
-	lv_obj_t *parts[] = {sb.body, sb.pct, sb.pct_icon};
-	for (size_t i = 0; i < sizeof parts / sizeof *parts; i++)
-		lv_obj_set_flag(parts[i], LV_OBJ_FLAG_HIDDEN, !shell);
+	bool pct = shell && statusbar_pref(STATUSBAR_PREF_PCT);
+	lv_obj_set_flag(sb.body, LV_OBJ_FLAG_HIDDEN, !shell);
+	lv_obj_set_flag(sb.pct, LV_OBJ_FLAG_HIDDEN, !pct);
+	lv_obj_set_flag(sb.pct_icon, LV_OBJ_FLAG_HIDDEN, !pct);
 	bool fill = shell && sb.battery > 0;
 	lv_obj_set_flag(sb.fill, LV_OBJ_FLAG_HIDDEN, !fill);
 	if (shell) {
@@ -387,9 +397,9 @@ style_ink_t statusbar_ink_right(void) {
 
 /* The speaker and its number; in the USB DAC's One volume the speaker stays, without a number. */
 static void apply_volume(void) {
-	bool known = sb.volume_step >= 0;
-	lv_obj_set_flag(sb.vol_icon, LV_OBJ_FLAG_HIDDEN, !known && !sb.volume_host);
-	lv_obj_set_flag(sb.vol_num, LV_OBJ_FLAG_HIDDEN, !known || sb.volume_host);
+	bool known = sb.volume_step >= 0, on = statusbar_pref(STATUSBAR_PREF_VOLUME);
+	lv_obj_set_flag(sb.vol_icon, LV_OBJ_FLAG_HIDDEN, !on || (!known && !sb.volume_host));
+	lv_obj_set_flag(sb.vol_num, LV_OBJ_FLAG_HIDDEN, !on || !known || sb.volume_host);
 	if (known) {
 		char t[16];
 		snprintf(t, sizeof t, "%d", sb.volume_step);
@@ -397,6 +407,12 @@ static void apply_volume(void) {
 	}
 	lv_obj_update_layout(sb.bar);
 	layout();
+}
+
+void statusbar_prefs_changed(void) {
+	if (!sb.bar) return;
+	apply_volume();
+	apply_battery();
 }
 
 void statusbar_set_volume(int step) {

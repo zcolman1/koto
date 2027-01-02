@@ -711,20 +711,26 @@ static uint64_t span_ms(void) {
 	return np.span ? np.span_ms : np.duration_ms;
 }
 
-/* ms: the place in the file. A book's chapter shows its elapsed and "-m:ss" left of it. */
+/* ms: the place in the file. At the right the length ("--:--" not known), or "-m:ss", what is left: of a book's chapter
+ * always, of anything else with np.time_left on. */
 static void show_progress(uint64_t ms) {
 	uint64_t start = span_start(), len = span_ms();
 	uint64_t in = ms > start ? ms - start : 0;
-	if (np.span && in > len) in = len;
+	bool left = np.span || (len && strcmp(prefs_get(NOWPLAYING_LEFT_PREF, "0"), "1") == 0);
+	if (left && in > len) in = len;
 	char t[24];
 	fmt_duration(t, sizeof t, in);
 	set_text(np.elapsed, t);
-	if (np.span) {
+	if (left) {
 		memcpy(t, "\xE2\x88\x92", 3); /* U+2212, the minus sign */
 		fmt_duration(t + 3, sizeof t - 3, len - in + 999); /* whole seconds, up: with the elapsed's, down, the length */
-		set_text(np.total, t);
-		npbook_position(in);
+	} else if (len) {
+		fmt_duration(t, sizeof t, len);
+	} else {
+		snprintf(t, sizeof t, "--:--");
 	}
+	set_text(np.total, t);
+	if (np.span) npbook_position(in);
 	int32_t f = np_seek_fill(in, len, BAR_W);
 	if (f != np.last_fill) {
 		np.last_fill = f;
@@ -1051,6 +1057,10 @@ void nowplaying_lyrics_open(void) {
 
 void nowplaying_lyrics_pref(void) {
 	paint_lyrics();
+}
+
+void nowplaying_left_pref(void) {
+	if (np.ready && np.loaded && !np.seeking) show_progress(np.pos_ms);
 }
 
 /* A tap on a synced line: the seek bar's seek, held to the track's end (an .lrc may run past it), and play. */
@@ -1957,10 +1967,6 @@ static void bind(bool reread_heart) {
 	} else if (reread_heart) {
 		bind_heart(false);
 	}
-	char tot[16];
-	if (np.duration_ms) fmt_duration(tot, sizeof tot, np.duration_ms);
-	else snprintf(tot, sizeof tot, "--:--");
-	if (!np.span) set_text(np.total, tot); /* a chapter's shows what is left of it (show_progress) */
 	if (!np.cover_ok && np.cover_key[0]) { /* a cover that came in while closed */
 		if (coverslide_busy()) np.art_due = true;
 		else load_cover();

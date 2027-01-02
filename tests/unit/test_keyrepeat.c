@@ -1,4 +1,5 @@
 #include "src/app/keyrepeat.h"
+#include "src/core/volstep.h"
 #include "tests/unit/test.h"
 
 static void test_keyrepeat_timing(void) {
@@ -47,7 +48,13 @@ static void test_keyrepeat_remapped(void) {
 	CHECK(keyrepeat_deadline(&r) == UINT64_MAX);
 }
 
+static void test_volstep(void) {
+	CHECK(volstep_parse("1") == 1 && volstep_parse("2") == 2 && volstep_parse("3") == 3 && volstep_parse("5") == 5);
+	CHECK(volstep_parse(NULL) == 1 && volstep_parse("") == 1 && volstep_parse("4") == 1 && volstep_parse("50") == 1 && volstep_parse("-5") == 1);
+}
+
 void run_keyrepeat_tests(void) {
+	RUN(test_volstep);
 	RUN(test_keyrepeat_timing);
 	RUN(test_keyrepeat_late);
 	RUN(test_keyrepeat_other_key);

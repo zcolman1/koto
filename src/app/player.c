@@ -52,6 +52,7 @@
 #include "src/core/loop.h"
 #include "src/core/prefs.h"
 #include "src/core/utf8.h"
+#include "src/core/volstep.h"
 #include "src/device/volume.h"
 #include "src/engine/engine.h"
 #include "src/engine/output.h"
@@ -67,7 +68,6 @@
 #include "src/ui/uiidle.h"
 
 #define START_VOLUME 20
-#define VOLUME_STEP 1 /* one level per press, as the stock player */
 #define POSITION_SAVE_MS 30000 /* spec 5: position written every 30 s while playing */
 #define VOLUME_SAVE_MS 2000 /* quiet time after the last key press before saving */
 /* A close no longer pops (output_alsa.c), but a play soon after stays quicker with
@@ -993,6 +993,11 @@ static void listen_cut(void) {
 
 static void seek_sent(uint64_t ms);
 
+/* How far a book or an episode goes back for its pause (Settings > Controls). */
+static bookmark_rewind_t pause_rewind(void) {
+	return bookmark_rewind_parse(prefs_get(BOOKMARK_REWIND_PREF, NULL));
+}
+
 /* The player itself just sent a show queue to another track (CMD_NEXT, CMD_PREV, CMD_JUMP): the episode left keeps
  * its place, saved now while the place is still its, and is not marked played at the EV_TRACK. */
 static void episode_moving(void) {
@@ -1056,7 +1061,7 @@ static void episode_follow(const engine_event_t *ev) {
 		}
 		app.book_played = ev->state == ENGINE_PLAYING;
 		if (ev->ms == 0 && e.pos_ms > 0 && !e.played) {
-			uint64_t to = bookmark_resume_ms(e.pos_ms, e.paused_at, (int64_t)time(NULL));
+			uint64_t to = bookmark_resume_ms(e.pos_ms, e.paused_at, (int64_t)time(NULL), pause_rewind());
 			engine_cmd_t c = {.type = CMD_SEEK, .ms = to};
 			if (engine_cmd(app.engine, &c)) {
 				seek_sent(to);
@@ -1393,8 +1398,8 @@ static bool repeat_sync(void) {
 	return true;
 }
 
-/* Where a book resumes from pos_ms (spec 5: back 2 s after a pause of a
- * minute or more, 10 s after an hour; after the sleep timer, at least
+/* Where a book resumes from pos_ms (spec 5: back a little for its pause, as
+ * pause_rewind says; after the sleep timer, at least
  * rewind_next_ms); music, or a book never paused, resumes where it is. The
  * pause is used up: a second press before the engine answers does not
  * rewind again. */
@@ -1402,7 +1407,7 @@ static uint64_t resume_point(uint64_t pos_ms) {
 	if (!app.book[0]) return pos_ms;
 	int64_t now = (int64_t)time(NULL);
 	int64_t paused_at = app.paused_at;
-	uint64_t to = bookmark_resume_ms(pos_ms, paused_at, now);
+	uint64_t to = bookmark_resume_ms(pos_ms, paused_at, now, pause_rewind());
 	uint64_t forced = pos_ms > app.rewind_next_ms ? pos_ms - app.rewind_next_ms : 0;
 	if (forced < to) to = forced;
 	app.rewind_next_ms = 0;
@@ -1861,7 +1866,9 @@ static void skip_streamed(bool next, bool always) {
 	sleep_moved();
 }
 
-/* always: Previous goes back a track however far this one has played (a swipe), never restarts it. */
+/* always: Previous goes back a track however far this one has played (a swipe), never restarts it. So does every Previous
+ * with player.prev_restart off (Settings > Controls), for songs: a book's chapters and a show queue's episodes, long
+ * enough to want the start of, are as ever. */
 static void skip(bool next, bool always) {
 	if (episode_of(app.book)) {
 		if (app.state == ENGINE_STOPPED && player_output_blocked(true)) return;
@@ -1881,6 +1888,7 @@ static void skip(bool next, bool always) {
 		book_chapter(next ? 1 : -1);
 		return;
 	}
+	if (!next && strcmp(prefs_get("player.prev_restart", "1"), "0") == 0) always = true;
 	if (radio_path(player_loaded_path())) {
 		if (player_output_blocked(true)) return;
 		skip_station(next);
@@ -1912,7 +1920,8 @@ static bool next_skips(void) {
 	return !app.track_ms || !book_place_now(&file, &ms) || (long)file != app.track_index || ms + EPISODE_END_MS < app.track_ms;
 }
 
-void player_key(key_action_t a) {
+/* held: a volume button's repeat (player_key_held). */
+static void key(key_action_t a, bool held) {
 	/* The USB DAC mode: no local playback; the play key and the skips are the host's media keys,
 	 * before a book's sleep timer can take them (nothing plays here to extend). */
 	if (usbdac_on() && (a == KEY_ACT_PLAYPAUSE || a == KEY_ACT_NEXT || a == KEY_ACT_PREV)) {
@@ -1935,8 +1944,8 @@ void player_key(key_action_t a) {
 	}
 	sleep_key(a); /* in a timer's last minute it extends the timer too (and says so); the key still does its job */
 	switch (a) {
-	case KEY_ACT_VOL_UP: change_volume(VOLUME_STEP); break;
-	case KEY_ACT_VOL_DOWN: change_volume(-VOLUME_STEP); break;
+	case KEY_ACT_VOL_UP: change_volume(held ? 1 : volstep_parse(prefs_get(VOLSTEP_PREF, NULL))); break;
+	case KEY_ACT_VOL_DOWN: change_volume(held ? -1 : -volstep_parse(prefs_get(VOLSTEP_PREF, NULL))); break;
 	case KEY_ACT_PLAYPAUSE: toggle(); break;
 	case KEY_ACT_NEXT:
 		if (next_skips()) player_skip_step(true);
@@ -1948,6 +1957,14 @@ void player_key(key_action_t a) {
 	case KEY_ACT_NONE: break;
 	}
 	report(false);
+}
+
+void player_key(key_action_t a) {
+	key(a, false);
+}
+
+void player_key_held(key_action_t a) {
+	key(a, true);
 }
 
 bool player_shuffle(void) {
@@ -2228,7 +2245,7 @@ static void ui_play_episode(int64_t id) {
 		return;
 	}
 	if (!userdata_show_get(app.ud, e.show, &show)) memset(&show, 0, sizeof show);
-	uint64_t pos = e.played ? 0 : bookmark_resume_ms(e.pos_ms, e.paused_at, (int64_t)time(NULL));
+	uint64_t pos = e.played ? 0 : bookmark_resume_ms(e.pos_ms, e.paused_at, (int64_t)time(NULL), pause_rewind());
 	if (!e.played) pos = sleep_rewound(key, e.pos_ms, pos);
 	bool stranger = !again && strcmp(app.book, key) == 0; /* the key is another file's queue (its id used again) */
 	if (stranger) app.book[0] = '\0';                     /* so this is a new queue: its chapters, its speed */
@@ -2291,7 +2308,7 @@ static void ui_play_book(const char *key) {
 	bool have = app.ud && userdata_book_get(app.ud, key, &saved);
 	size_t index;
 	uint64_t pos;
-	bookmark_start(&saved, have, rels, n, (int64_t)time(NULL), &index, &pos);
+	bookmark_start(&saved, have, rels, n, (int64_t)time(NULL), pause_rewind(), &index, &pos);
 	folder_free(rels, n);
 	/* (pos is 0 unless it is the saved place.) */
 	if (have) pos = sleep_rewound(key, saved.pos_ms, pos);
@@ -2304,7 +2321,7 @@ static void ui_play_book(const char *key) {
 static void book_place(const userdata_book_t *saved, size_t *index, uint64_t *pos_ms) {
 	char **rels = app.n ? book_rels(app.paths, app.n) : NULL;
 	if (!rels) return;
-	bookmark_start(saved, true, rels, app.n, 0 /* no pause: not rewound */, index, pos_ms);
+	bookmark_start(saved, true, rels, app.n, 0 /* no pause: not rewound */, BOOKMARK_REWIND_OFF, index, pos_ms);
 	folder_free(rels, app.n);
 }
 
@@ -3442,6 +3459,7 @@ static const ui_actions_t ui_actions_impl = {
 	.set_standby = system_set_standby,
 	.set_keys_screen_off = system_set_keys_screen_off,
 	.set_button = system_set_button,
+	.set_pause_on_unplug = system_set_pause_on_unplug,
 	.set_resume_on_replug = system_set_resume_on_replug,
 	.set_panel_rgb = system_set_panel_rgb,
 	.set_panel_cal = system_set_panel_cal,

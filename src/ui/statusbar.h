@@ -16,6 +16,12 @@
 void statusbar_create(lv_obj_t *parent);
 void statusbar_set_volume(int step);
 int statusbar_volume(void); /* the step shown, -1 for none (the host checks read it) */
+/* What of the right end shows, each on unless "0" (Settings > Display > Status bar): the percentage beside the battery,
+ * and the speaker with the volume. */
+#define STATUSBAR_PREF_PCT "status.battery_pct"
+#define STATUSBAR_PREF_VOLUME "status.volume"
+bool statusbar_pref(const char *key);
+void statusbar_prefs_changed(void);
 /* The USB DAC's One volume: the host holds the level, so the speaker shows with no number. */
 void statusbar_set_volume_host(bool on);
 bool statusbar_volume_host(void);

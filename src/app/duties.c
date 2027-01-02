@@ -648,7 +648,7 @@ static void on_timer(int fd, short revents, void *ud) {
 		} else {
 			int before = player_user_level();
 			send_at(SB_EV_KEY, 0, false, now); /* a held key is activity */
-			player_key(a);
+			player_key_held(a);
 			/* At an end, stop; a DAC mode's level may be the host's, so it goes on. */
 			if (player_user_level() == before && !usbdac_on() && !btdac_on()) keyrepeat_stop(&d.rep);
 		}
@@ -757,9 +757,15 @@ void duties_battery_now(int *pct, bool *external) {
 	if (external) *external = d.bat.external;
 }
 
+static bool pref_on(const char *key, const char *def) {
+	return strcmp(prefs_get(key, def), "0") != 0;
+}
+
 void duties_jack(int plugged) {
 	d.jack = plugged ? 1 : 0;
 	if (!d.started) return;
+	/* Require output pauses whatever Pause on unplug says: then a replug may resume as well. */
+	d.sb.cfg.pause_on_unplug = pref_on("audio.pause_on_unplug", "1") || sound_require_output();
 	if (!plugged) { /* at once, as the music pauses; not on Bluetooth */
 		ambient_jack_out();
 		recapsound_jack_out();
@@ -767,7 +773,7 @@ void duties_jack(int plugged) {
 	if (!bt_on_device()) {
 		sb_event_t ev = {.type = SB_EV_JACK, .now = mono_ms(), .value = d.jack};
 		unsigned bits = standby_handle(&d.sb, &ev);
-		if (!d.jack && sound_require_output()) bits |= SB_DO_PAUSE;
+		if (!d.jack && sound_require_output()) bits |= SB_DO_PAUSE; /* one not playing yet too */
 		act(bits);
 		arm();
 		return;
@@ -860,10 +866,6 @@ static uint32_t pref_seconds_ms(const char *key, long def) {
 	}
 	if (s > 86400) s = 86400; /* a day: far beyond any use, and no overflow */
 	return (uint32_t)s * 1000u;
-}
-
-static bool pref_on(const char *key, const char *def) {
-	return strcmp(prefs_get(key, def), "0") != 0;
 }
 
 static void read_cfg(standby_cfg_t *c) {

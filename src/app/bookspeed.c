@@ -14,10 +14,14 @@ int bookspeed_parse(const char *pref) {
 	return (int)v;
 }
 
+const int bookspeed_skips[BOOKSPEED_SKIPS] = {5, 10, 15, 30, 45, 60, 90};
+
 int bookspeed_skip_s(const char *pref, bool forward) {
-	static const char *const allowed[] = {"15", "30", "45", "60"};
-	for (int i = 0; pref && i < 4; i++)
-		if (strcmp(pref, allowed[i]) == 0) return 15 * (i + 1);
+	for (int i = 0; pref && i < BOOKSPEED_SKIPS; i++) {
+		char s[8];
+		snprintf(s, sizeof s, "%d", bookspeed_skips[i]);
+		if (strcmp(pref, s) == 0) return bookspeed_skips[i];
+	}
 	return forward ? 30 : 15;
 }
 

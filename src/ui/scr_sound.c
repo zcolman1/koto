@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "src/core/lang.h"
+#include "src/core/prefs.h"
+#include "src/core/volstep.h"
 #include "src/ui/eqcurve.h"
 #include "src/ui/fonts/fonts.h"
 #include "src/ui/fonts/icons.h"
@@ -27,9 +29,9 @@
 #define VALUE_MIN_W 80
 #define SWITCH_W 64
 
-typedef enum { R_EQ, R_REPLAYGAIN, R_PREAMP, R_BALANCE, R_HIGH_GAIN, R_MAX_VOLUME, R_VOL_POPUP, R_CROSSFADE, R_RESUME, R_REQUIRE_OUTPUT, R_COUNT } row_id_t;
+typedef enum { R_EQ, R_REPLAYGAIN, R_PREAMP, R_BALANCE, R_HIGH_GAIN, R_MAX_VOLUME, R_VOL_STEP, R_VOL_POPUP, R_CROSSFADE, R_PAUSE, R_RESUME, R_REQUIRE_OUTPUT, R_COUNT } row_id_t;
 
-static const char *const names[R_COUNT] = {TR_MARK("Equalizer"), TR_MARK("ReplayGain"), TR_MARK("Preamp"), TR_MARK("Balance"), TR_MARK("High gain"), TR_MARK("Max volume"), TR_MARK("Volume pop-up"), TR_MARK("Crossfade"), TR_MARK("Resume on plug in"), TR_MARK("Require output")};
+static const char *const names[R_COUNT] = {TR_MARK("Equalizer"), TR_MARK("ReplayGain"), TR_MARK("Preamp"), TR_MARK("Balance"), TR_MARK("High gain"), TR_MARK("Max volume"), TR_MARK("Volume step"), TR_MARK("Volume pop-up"), TR_MARK("Crossfade"), TR_MARK("Pause on unplug"), TR_MARK("Resume on plug in"), TR_MARK("Require output")};
 /* What else the settings search finds a row by. */
 static const char *const words[R_COUNT] = {
 	[R_EQ] = SET_WORDS("eq, bass, treble, tone, presets"),
@@ -38,8 +40,10 @@ static const char *const words[R_COUNT] = {
 	[R_BALANCE] = SET_WORDS("left, right, channels"),
 	[R_HIGH_GAIN] = SET_WORDS("headphones, power, loud, impedance"),
 	[R_MAX_VOLUME] = SET_WORDS("limit, hearing"),
+	[R_VOL_STEP] = SET_WORDS("buttons, keys, increment, faster"),
 	[R_VOL_POPUP] = SET_WORDS("popup, size, slider, overlay"),
 	[R_CROSSFADE] = SET_WORDS("fade, gapless, transition, between tracks"),
+	[R_PAUSE] = SET_WORDS("headphones, disconnect, stop"),
 	[R_RESUME] = SET_WORDS("headphones, autoplay, unplug"),
 	[R_REQUIRE_OUTPUT] = SET_WORDS("headphones, bluetooth, pause, no speaker"),
 };
@@ -50,7 +54,7 @@ static struct {
 	lv_obj_t *col;
 	lv_obj_t *value[R_COUNT]; /* the value labels (every row but the switches) */
 	lv_obj_t *name[R_COUNT];
-	lv_obj_t *sw[R_COUNT];    /* the switches (High gain, Resume on plug in, Require output) */
+	lv_obj_t *sw[R_COUNT];    /* the switches (High gain, Pause on unplug, Resume on plug in, Require output) */
 	row_id_t open;            /* the row whose sheet is open */
 	char text[R_COUNT][UI_EQ_NAME_MAX + 64]; /* the value texts: an EQ setting's name, or a translation */
 } s;
@@ -127,6 +131,9 @@ static void value_text(row_id_t id, const ui_sound_t *v) {
 	case R_MAX_VOLUME:
 		snprintf(t, cap, "%d", v->max_volume);
 		break;
+	case R_VOL_STEP:
+		snprintf(t, cap, "%d", volstep_parse(prefs_get(VOLSTEP_PREF, NULL)));
+		break;
 	case R_CROSSFADE:
 		crossfade_text(t, cap, v->crossfade_s);
 		break;
@@ -139,6 +146,22 @@ static void value_text(row_id_t id, const ui_sound_t *v) {
 	}
 }
 
+static void get_sys(ui_system_t *out) {
+	const ui_actions_t *a = ui_actions();
+	memset(out, 0, sizeof *out);
+	if (a && a->get_system) a->get_system(out);
+}
+
+/* Whether a row can be used now: with no pause as the headphones come out, there is nothing to resume as they go in. */
+static bool there(int id) {
+	if (id != R_RESUME) return true;
+	ui_sound_t v;
+	ui_system_t sys;
+	get(&v);
+	get_sys(&sys);
+	return sys.pause_on_unplug || v.require_output;
+}
+
 static void refresh(void) {
 	ui_sound_t v;
 	get(&v);
@@ -149,10 +172,14 @@ static void refresh(void) {
 	}
 	lv_obj_set_state(s.sw[R_HIGH_GAIN], LV_STATE_CHECKED, v.high_gain);
 	lv_obj_set_state(s.sw[R_REQUIRE_OUTPUT], LV_STATE_CHECKED, v.require_output);
-	const ui_actions_t *a = ui_actions();
-	ui_system_t sys = {0};
-	if (a && a->get_system) a->get_system(&sys);
+	ui_system_t sys;
+	get_sys(&sys);
+	lv_obj_set_state(s.sw[R_PAUSE], LV_STATE_CHECKED, sys.pause_on_unplug);
 	lv_obj_set_state(s.sw[R_RESUME], LV_STATE_CHECKED, sys.resume_on_replug);
+	bool resume = there(R_RESUME); /* else dim, and no press */
+	lv_obj_set_state(s.sw[R_RESUME], LV_STATE_DISABLED, !resume);
+	style_text(s.name[R_RESUME], NULL, resume ? ROLE_TEXT : ROLE_TEXT_FAINT);
+	lv_obj_set_flag(lv_obj_get_parent(s.sw[R_RESUME]), LV_OBJ_FLAG_CLICKABLE, resume);
 }
 
 /* ---- the choice sheets ----------------------------------------------------- */
@@ -173,6 +200,21 @@ static void open_choice(row_id_t id, const char *title, const char *const *list,
 	for (int i = 0; i < n; i++) rows[i] = (sheet_row_t){.kind = SHEET_ROW_CHECK, .text = tr_item(list[i]), .checked = i == current};
 	s.open = id;
 	sheet_open_rows(title, rows, (size_t)n, on_choice, NULL);
+}
+
+static void on_step(void *ud, int choice) {
+	(void)ud;
+	if (choice < 0 || choice >= VOLSTEP_N) return; /* closed otherwise: as it was */
+	prefs_set(VOLSTEP_PREF, volstep_names[choice]); /* player_key reads it */
+	refresh();
+}
+
+static void open_step(void) {
+	sheet_row_t rows[VOLSTEP_N];
+	int now = volstep_index(prefs_get(VOLSTEP_PREF, NULL));
+	for (int i = 0; i < VOLSTEP_N; i++) rows[i] = (sheet_row_t){.kind = SHEET_ROW_CHIP, .text = volstep_names[i], .checked = i == now};
+	sheet_set_body(tr("How far one press of a volume button goes, out of 100."));
+	sheet_open_rows(tr("Volume step"), rows, VOLSTEP_N, on_step, NULL);
 }
 
 /* ---- the value sheets ------------------------------------------------------ */
@@ -294,12 +336,23 @@ static void on_row(lv_event_t *e) {
 	case R_MAX_VOLUME:
 		open_value(id, tr("Max volume"));
 		break;
+	case R_VOL_STEP:
+		open_step();
+		break;
 	case R_VOL_POPUP:
 		open_value(id, tr("Volume pop-up size"));
 		break;
 	case R_CROSSFADE:
 		open_value(id, tr("Crossfade"));
 		break;
+	case R_PAUSE: {
+		const ui_actions_t *a = ui_actions();
+		if (a && a->set_pause_on_unplug) {
+			a->set_pause_on_unplug(!lv_obj_has_state(s.sw[R_PAUSE], LV_STATE_CHECKED));
+			refresh();
+		}
+		break;
+	}
 	case R_RESUME: {
 		const ui_actions_t *a = ui_actions();
 		if (a && a->set_resume_on_replug) {
@@ -350,7 +403,7 @@ static lv_obj_t *section(lv_obj_t *col, const char *name) {
 static void make_row(lv_obj_t *card, row_id_t id, bool last) {
 	static int32_t caret_w;
 	if (!caret_w) caret_w = lv_text_get_width(ICON_CARET_RIGHT, (uint32_t)strlen(ICON_CARET_RIGHT), &icons_r24, 0);
-	bool sw_row = id == R_HIGH_GAIN || id == R_RESUME || id == R_REQUIRE_OUTPUT;
+	bool sw_row = id == R_HIGH_GAIN || id == R_PAUSE || id == R_RESUME || id == R_REQUIRE_OUTPUT;
 	bool stacked = id == R_REQUIRE_OUTPUT;
 	int32_t right = KIT_MARGIN + (sw_row ? SWITCH_W : caret_w) + VALUE_GAP;
 	const char *nm = tr(names[id]);
@@ -393,7 +446,7 @@ void sound_page_create(void) {
 	s.scr = (nav_screen_t){.root = root, .show = show, .scroll_y = scroll_y, .grouped = true};
 	style_bg(root, ROLE_BG_GROUPED);
 	lv_obj_t *header = nav_header(root, tr("Sound"), true);
-	setfind_page(&(setfind_page_t){.page = SCR_SOUND, .title = tr("Sound")});
+	setfind_page(&(setfind_page_t){.page = SCR_SOUND, .title = tr("Sound"), .there = there});
 	lv_obj_t *col = lv_obj_create(root);
 	s.col = col;
 	lv_obj_remove_style_all(col);
@@ -416,12 +469,14 @@ void sound_page_create(void) {
 	spacer(col, GROUP_GAP);
 	card = section(col, tr("Playback"));
 	make_row(card, R_CROSSFADE, false);
+	make_row(card, R_PAUSE, false);
 	make_row(card, R_RESUME, false);
 	make_row(card, R_REQUIRE_OUTPUT, true);
 	spacer(col, GROUP_GAP);
 	card = section(col, tr("Output"));
 	make_row(card, R_HIGH_GAIN, false);
 	make_row(card, R_MAX_VOLUME, false);
+	make_row(card, R_VOL_STEP, false);
 	make_row(card, R_VOL_POPUP, true);
 	nav_register(SCR_SOUND, &s.scr);
 }

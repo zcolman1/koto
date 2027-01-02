@@ -30,6 +30,8 @@ void player_time_refresh(void); /* the status bar's time text, from the clock an
  * it (usbdac_volume_key) and play/pause, next and previous do nothing; while the Bluetooth DAC is
  * on, the volume goes to it (btdac_volume_key) and the others to the sender (btdac_control). */
 void player_key(key_action_t a);
+/* A volume button's repeat while it is held: a level of 1, whatever a press is set to (volstep.h). */
+void player_key_held(key_action_t a);
 
 /* For the buttons' other actions (keyact.c). */
 /* Moves delta_ms within what plays: a book's across its chapters and files (book_skip), a track's from its start at the

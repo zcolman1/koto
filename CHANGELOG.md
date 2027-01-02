@@ -17,6 +17,18 @@
   let go.
 - A message that says something failed has a red icon, so it stands out from the others.
 
+### More to choose in Settings
+- **Sound > Volume step**: a press of a volume button changes the volume by 1, 2, 3 or 5. Holding
+  the button still moves it by 1 at a time, so it does not get loud too fast.
+- **Sound > Pause on unplug**: switch it off and the music plays on when you unplug your headphones.
+- **Controls > Previous restarts song**: switch it off and Previous always goes to the song before,
+  however far into a song you are.
+- **Controls > Skip back** and **Skip forward** can also be 5, 10 or 90 seconds.
+- **Controls > Rewind after a pause**: how far audiobooks and podcasts go back when you play them
+  again: up to 10 seconds, as before, up to 30, or not at all.
+- **Display > Now Playing > Show time left**: what is left of the song instead of its length.
+- **Display > Status bar**: hide the battery percentage or the volume.
+
 ### Spotify and TIDAL
 - Search the whole catalogue: tap the magnifier at the top of the Spotify or TIDAL page, type, and tap
   **Search**. Artists, albums, playlists and songs come up together. A song plays with the others found

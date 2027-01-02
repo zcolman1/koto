@@ -110,5 +110,9 @@ bool nowplaying_lyrics_allowed(void);
 void nowplaying_lyrics_open(void);
 /* Settings' np.lyrics_button changed: the button shows or hides. */
 void nowplaying_lyrics_pref(void);
+/* "1": the time at the right of the seek bar is what is left, not the length (Settings > Display > Now Playing); read at
+ * each change of the place. nowplaying_left_pref: it changed. */
+#define NOWPLAYING_LEFT_PREF "np.time_left"
+void nowplaying_left_pref(void);
 
 #endif

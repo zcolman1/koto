@@ -11,17 +11,25 @@
  * went backwards. */
 static void test_bookmark_rewind(void) {
 	const uint64_t pos = 100000;
-	CHECK(bookmark_resume_ms(pos, NOW - 59, NOW) == pos);
-	CHECK(bookmark_resume_ms(pos, NOW - 60, NOW) == pos - 2000);
-	CHECK(bookmark_resume_ms(pos, NOW - 3599, NOW) == pos - 2000);
-	CHECK(bookmark_resume_ms(pos, NOW - 3600, NOW) == pos - 10000);
-	CHECK(bookmark_resume_ms(pos, NOW - 86400 * 30, NOW) == pos - 10000);
-	CHECK(bookmark_resume_ms(1000, NOW - 60, NOW) == 0);
-	CHECK(bookmark_resume_ms(5000, NOW - 3600, NOW) == 0);
-	CHECK(bookmark_resume_ms(0, NOW - 3600, NOW) == 0);
-	CHECK(bookmark_resume_ms(pos, 0, NOW) == pos); /* never paused */
-	CHECK(bookmark_resume_ms(pos, NOW + 1, NOW) == pos); /* the clock went backwards */
-	CHECK(bookmark_resume_ms(pos, NOW, NOW) == pos);
+	CHECK(bookmark_resume_ms(pos, NOW - 59, NOW, BOOKMARK_REWIND_SHORT) == pos);
+	CHECK(bookmark_resume_ms(pos, NOW - 60, NOW, BOOKMARK_REWIND_SHORT) == pos - 2000);
+	CHECK(bookmark_resume_ms(pos, NOW - 3599, NOW, BOOKMARK_REWIND_SHORT) == pos - 2000);
+	CHECK(bookmark_resume_ms(pos, NOW - 3600, NOW, BOOKMARK_REWIND_SHORT) == pos - 10000);
+	CHECK(bookmark_resume_ms(pos, NOW - 86400 * 30, NOW, BOOKMARK_REWIND_SHORT) == pos - 10000);
+	CHECK(bookmark_resume_ms(1000, NOW - 60, NOW, BOOKMARK_REWIND_SHORT) == 0);
+	CHECK(bookmark_resume_ms(5000, NOW - 3600, NOW, BOOKMARK_REWIND_SHORT) == 0);
+	CHECK(bookmark_resume_ms(0, NOW - 3600, NOW, BOOKMARK_REWIND_SHORT) == 0);
+	CHECK(bookmark_resume_ms(pos, 0, NOW, BOOKMARK_REWIND_SHORT) == pos); /* never paused */
+	CHECK(bookmark_resume_ms(pos, NOW + 1, NOW, BOOKMARK_REWIND_SHORT) == pos); /* the clock went backwards */
+	CHECK(bookmark_resume_ms(pos, NOW, NOW, BOOKMARK_REWIND_SHORT) == pos);
+
+	CHECK(bookmark_resume_ms(pos, NOW - 86400, NOW, BOOKMARK_REWIND_OFF) == pos);
+	CHECK(bookmark_resume_ms(pos, NOW - 59, NOW, BOOKMARK_REWIND_LONG) == pos);
+	CHECK(bookmark_resume_ms(pos, NOW - 60, NOW, BOOKMARK_REWIND_LONG) == pos - 10000);
+	CHECK(bookmark_resume_ms(pos, NOW - 3600, NOW, BOOKMARK_REWIND_LONG) == pos - 30000);
+	CHECK(bookmark_resume_ms(20000, NOW - 3600, NOW, BOOKMARK_REWIND_LONG) == 0);
+	for (int i = 0; i < BOOKMARK_REWIND_COUNT; i++) CHECK(bookmark_rewind_parse(bookmark_rewind_name((bookmark_rewind_t)i)) == (bookmark_rewind_t)i);
+	CHECK(bookmark_rewind_parse(NULL) == BOOKMARK_REWIND_SHORT && bookmark_rewind_parse("x") == BOOKMARK_REWIND_SHORT);
 }
 
 /* Decision 4: within the last 30 s of the last file. */
@@ -81,46 +89,46 @@ static void test_bookmark_start(void) {
 
 	/* The saved file is at index 2: start there, rewound for a 2-minute pause. */
 	userdata_book_t s = saved_at("Audiobooks/B/03.mp3", 125000, NOW - 120, false);
-	bookmark_start(&s, true, rels, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 2 && pos == 123000);
 	/* Saved while playing (no pause recorded): the exact place. */
 	s = saved_at("Audiobooks/B/02.mp3", 4000, 0, false);
-	bookmark_start(&s, true, rels, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 1 && pos == 4000);
 
 	/* The saved file is gone from the book: its start. */
 	s = saved_at("Audiobooks/B/04.mp3", 125000, NOW - 120, false);
 	index = pos = 99;
-	bookmark_start(&s, true, rels, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 0 && pos == 0);
 	/* A file of the same name elsewhere does not match. */
 	s = saved_at("Other/03.mp3", 125000, 0, false);
 	index = pos = 99;
-	bookmark_start(&s, true, rels, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 0 && pos == 0);
 	/* A NULL entry (a path outside the root) matches nothing. */
 	char *holes[] = {a, NULL, c};
 	s = saved_at("Audiobooks/B/03.mp3", 7000, 0, false);
-	bookmark_start(&s, true, holes, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, holes, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 2 && pos == 7000);
 
 	/* A finished book starts over. */
 	s = saved_at("Audiobooks/B/03.mp3", 590000, NOW - 120, true);
 	index = pos = 99;
-	bookmark_start(&s, true, rels, 3, NOW, &index, &pos);
+	bookmark_start(&s, true, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 0 && pos == 0);
 
 	/* Nothing saved. */
 	index = pos = 99;
-	bookmark_start(NULL, false, rels, 3, NOW, &index, &pos);
+	bookmark_start(NULL, false, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 0 && pos == 0);
 	s = saved_at("Audiobooks/B/03.mp3", 125000, 0, false);
 	index = pos = 99;
-	bookmark_start(&s, false, rels, 3, NOW, &index, &pos); /* have false: s is ignored */
+	bookmark_start(&s, false, rels, 3, NOW, BOOKMARK_REWIND_SHORT, &index, &pos); /* have false: s is ignored */
 	CHECK(index == 0 && pos == 0);
 	/* An empty book. */
 	index = pos = 99;
-	bookmark_start(&s, true, NULL, 0, NOW, &index, &pos);
+	bookmark_start(&s, true, NULL, 0, NOW, BOOKMARK_REWIND_SHORT, &index, &pos);
 	CHECK(index == 0 && pos == 0);
 }
 

@@ -245,7 +245,7 @@ static const char *action_name(kb_action_t a, char buf[ACTION_CAP]) {
 	if (a != KB_FORWARD && a != KB_BACK) return tr_item(action_names[a]);
 	bool on = a == KB_FORWARD;
 	int secs = bookspeed_skip_s(prefs_get(on ? "book.forward_s" : "book.back_s", NULL), on);
-	/* TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds */
+	/* TR: what a button does: skips this far on, or back, in what plays: 5 to 90 seconds */
 	const char *fmt = on ? trn("Forward %d second", "Forward %d seconds", secs) : trn("Back %d second", "Back %d seconds", secs);
 	snprintf(buf, ACTION_CAP, fmt, secs);
 	return buf;

@@ -809,6 +809,7 @@ void system_get(ui_system_t *out) {
 	}
 	out->suspend_available = power_suspend_available();
 	out->keys_screen_off = strcmp(prefs_get("power.keys_screen_off", "1"), "0") != 0;
+	out->pause_on_unplug = strcmp(prefs_get("audio.pause_on_unplug", "1"), "0") != 0;
 	out->resume_on_replug = strcmp(prefs_get("audio.resume_on_replug", "1"), "0") != 0;
 	memcpy(out->panel_rgb, panel_rgb, sizeof panel_rgb);
 	out->panel_rgb_available = panelcal_rgb_supported();
@@ -894,6 +895,11 @@ void system_set_button(int slot, int action, const char *what, const char *name)
 	if (keybind_name_pref(slot, beside)) set_beside(beside, name ? name : "");
 	prefs_set(key, keybind_name((kb_action_t)action));
 	duties_buttons_changed();
+}
+
+void system_set_pause_on_unplug(bool on) {
+	prefs_set("audio.pause_on_unplug", on ? "1" : "0");
+	duties_power_changed();
 }
 
 void system_set_resume_on_replug(bool on) {

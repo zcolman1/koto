@@ -519,6 +519,9 @@ msgstr ""
 msgid "10 min"
 msgstr ""
 
+msgid "10 s"
+msgstr ""
+
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "12-hour, am, pm, time format"
 msgstr ""
@@ -526,7 +529,6 @@ msgstr ""
 msgid "15 min"
 msgstr ""
 
-#. TR: how far a skip back or forward goes
 msgid "15 s"
 msgstr ""
 
@@ -551,10 +553,17 @@ msgstr ""
 msgid "5 min"
 msgstr ""
 
+#. TR: how far a skip back or forward goes
+msgid "5 s"
+msgstr ""
+
 msgid "60 min"
 msgstr ""
 
 msgid "60 s"
+msgstr ""
+
+msgid "90 s"
 msgstr ""
 
 #. TR: %1$s is a size ("46 MB"), %2$s this koto's version ("0.9.0")
@@ -704,6 +713,10 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
+#. TR: the second line under "Previous restarts song": only once it has played this long
+msgid "After the first 3 seconds"
+msgstr ""
+
 msgid "Album"
 msgstr ""
 
@@ -822,6 +835,9 @@ msgstr ""
 msgid "Audiobooks"
 msgstr ""
 
+msgid "Audiobooks & podcasts"
+msgstr ""
+
 msgid "Audiobooks folder"
 msgstr ""
 
@@ -891,6 +907,9 @@ msgid "Battery low"
 msgstr ""
 
 msgid "Battery low: charging"
+msgstr ""
+
+msgid "Battery percentage"
 msgstr ""
 
 msgid "Below"
@@ -1896,7 +1915,7 @@ msgstr ""
 msgid "Format not supported"
 msgstr ""
 
-#. TR: what a button does: skips this far on, or back, in what plays: 15, 30, 45 or 60 seconds
+#. TR: what a button does: skips this far on, or back, in what plays: 5 to 90 seconds
 #, c-format
 msgid "Forward %d second"
 msgid_plural "Forward %d seconds"
@@ -2022,6 +2041,9 @@ msgid "Hold the format badge on Now Playing to switch between profiles."
 msgstr ""
 
 msgid "Home"
+msgstr ""
+
+msgid "How far one press of a volume button goes, out of 100."
 msgstr ""
 
 msgid "If a file exists"
@@ -2967,6 +2989,9 @@ msgstr ""
 msgid "Pause"
 msgstr ""
 
+msgid "Pause on unplug"
+msgstr ""
+
 msgid "Paused"
 msgstr ""
 
@@ -3116,6 +3141,10 @@ msgid "Prevents clipping"
 msgstr ""
 
 msgid "Preview"
+msgstr ""
+
+#. TR: a switch: Previous goes to the start of the song playing; off, it always goes to the song before
+msgid "Previous restarts song"
 msgstr ""
 
 msgid "Previous track"
@@ -3362,6 +3391,10 @@ msgstr ""
 msgid "Retry"
 msgstr ""
 
+#. TR: a setting: how far a book or a podcast goes back when it plays again after a pause
+msgid "Rewind after a pause"
+msgstr ""
+
 msgid "Right"
 msgstr ""
 
@@ -3582,6 +3615,9 @@ msgid "Show hidden files"
 msgstr ""
 
 msgid "Show time"
+msgstr ""
+
+msgid "Show time left"
 msgstr ""
 
 msgid "Show unfinished"
@@ -3831,6 +3867,10 @@ msgstr ""
 msgid "Station"
 msgstr ""
 
+#. TR: the bar at the top of the screen, with the time and the battery
+msgid "Status bar"
+msgstr ""
+
 msgid "Stereo"
 msgstr ""
 
@@ -3969,6 +4009,11 @@ msgstr ""
 #. TR: %1$s is the most entries kept, %2$s the playlist's real count (a number each).
 #, c-format
 msgid "The first %1$s of %2$s"
+msgstr ""
+
+msgid ""
+"The most audiobooks and podcasts go back when you play them again. A pause "
+"under an hour goes back less, and one under a minute not at all."
 msgstr ""
 
 msgid "The name is too long for this folder"
@@ -4325,6 +4370,9 @@ msgstr ""
 msgid "Volume slider"
 msgstr ""
 
+msgid "Volume step"
+msgstr ""
+
 msgid "Volume up"
 msgstr ""
 
@@ -4523,6 +4571,10 @@ msgid "automatic, timer, sunset"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "back, previous track, skip, start again, beginning"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "background, blurred cover, look"
 msgstr ""
 
@@ -4548,6 +4600,10 @@ msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "button, audiobooks, podcasts, chapter, episode"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "buttons, keys, increment, faster"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
@@ -4707,6 +4763,10 @@ msgid "headphones, bluetooth, pause, no speaker"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "headphones, disconnect, stop"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "headphones, earbuds, speaker, add, connect"
 msgstr ""
 
@@ -4776,6 +4836,10 @@ msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "letters, alphabet, a-z strip, hide"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "level, number, speaker icon, hide"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
@@ -4862,6 +4926,10 @@ msgid "output write failed"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "percent, charge, status bar, number, hide"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
 msgid "player, background, blurred cover, look, mini player, lyrics, profiles"
 msgstr ""
 
@@ -4898,6 +4966,14 @@ msgid "refresh, update, index, new music, sd card"
 msgstr ""
 
 msgid "refused"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "remaining, length, duration, total, countdown"
+msgstr ""
+
+#. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.
+msgid "resume, go back, audiobooks, podcasts"
 msgstr ""
 
 #. TR: More words the search of Settings finds a setting by, never shown, separated by commas. Give what people would type for it in your language, as many or as few as you like, not a word for each of these.

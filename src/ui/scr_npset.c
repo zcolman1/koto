@@ -32,15 +32,16 @@
 #define SWITCH_W 64
 #define TICK_D 36 /* the look in use: a ticked row of a sheet (sheet.c), the check in an accent disc */
 
-typedef enum { R_LOOK, R_MINI_STYLE, R_MINI_TRANS, R_LYRICS, R_COUNT } row_id_t;
+typedef enum { R_LOOK, R_MINI_STYLE, R_MINI_TRANS, R_LYRICS, R_LEFT, R_COUNT } row_id_t;
 
-static const char *const names[R_COUNT] = {TR_MARK("Customise"), TR_MARK("Style"), TR_MARK("Transition"), TR_MARK("Lyrics button")};
+static const char *const names[R_COUNT] = {TR_MARK("Customise"), TR_MARK("Style"), TR_MARK("Transition"), TR_MARK("Lyrics button"), TR_MARK("Show time left")};
 /* What else the settings search finds a row by. */
 static const char *const words[R_COUNT] = {
 	[R_LOOK] = SET_WORDS("customize, look, background, blurred cover, layout, buttons, text, format badge"),
 	[R_MINI_STYLE] = SET_WORDS("background, blurred cover, look"),
 	[R_MINI_TRANS] = SET_WORDS("animation, morph, motion"),
 	[R_LYRICS] = SET_WORDS("words, karaoke, text"),
+	[R_LEFT] = SET_WORDS("remaining, length, duration, total, countdown"),
 };
 static const char *const mini_names[MINIBAR_STYLE_COUNT] = {TR_MARK("Match background"), TR_MARK("Blurred cover"), TR_MARK("Cover colour"), TR_MARK("Plain")}; /* indexed by minibar_style_t */
 
@@ -51,9 +52,9 @@ enum { P_SAVE = NP_PROF_MAX };
 static struct {
 	nav_screen_t scr;
 	lv_obj_t *col; /* the scrolling column */
-	lv_obj_t *value[R_COUNT]; /* NULL for the switch */
+	lv_obj_t *value[R_COUNT]; /* NULL for the switches */
 	lv_obj_t *look_name, *look_hint; /* Customise's, and the line under its card while there is nothing to show it on */
-	lv_obj_t *lyrics_sw;
+	lv_obj_t *lyrics_sw, *left_sw;
 	lv_obj_t *mini[3];  /* the Mini player section (its label's band, its card, the gap under it): none without one */
 	lv_obj_t *profiles; /* the card, made again at each refresh */
 	row_id_t open;      /* the row whose choice sheet is open */
@@ -63,6 +64,11 @@ static struct {
 /* np.lyrics_button: on unless "0". Not part of the look, so profiles leave it as it is. */
 static bool lyrics_button(void) {
 	return strcmp(prefs_get("np.lyrics_button", "1"), "0") != 0;
+}
+
+/* Nor is np.time_left: off unless "1". */
+static bool time_left(void) {
+	return strcmp(prefs_get(NOWPLAYING_LEFT_PREF, "0"), "1") == 0;
 }
 
 static void changed(const np_look_t *l);
@@ -85,6 +91,7 @@ static void refresh(void) {
 	lv_label_set_text(s.value[R_MINI_STYLE], tr(mini_names[minibar_style_parse(prefs_get("ui.mini", NULL))]));
 	lv_label_set_text(s.value[R_MINI_TRANS], tr(nowplaying_morph_label(nowplaying_morph_parse(prefs_get("ui.mini_morph", NULL)))));
 	lv_obj_set_state(s.lyrics_sw, LV_STATE_CHECKED, lyrics_button());
+	lv_obj_set_state(s.left_sw, LV_STATE_CHECKED, time_left());
 	for (size_t i = 0; i < sizeof s.mini / sizeof s.mini[0]; i++) lv_obj_set_flag(s.mini[i], LV_OBJ_FLAG_HIDDEN, !there(R_MINI_STYLE));
 	make_profiles();
 }
@@ -141,6 +148,11 @@ static void on_row(lv_event_t *e) {
 		prefs_set("np.lyrics_button", lyrics_button() ? "0" : "1");
 		nowplaying_lyrics_pref();
 		lv_obj_set_state(s.lyrics_sw, LV_STATE_CHECKED, lyrics_button());
+		break;
+	case R_LEFT:
+		prefs_set(NOWPLAYING_LEFT_PREF, time_left() ? "0" : "1");
+		nowplaying_left_pref();
+		lv_obj_set_state(s.left_sw, LV_STATE_CHECKED, time_left());
 		break;
 	case R_MINI_STYLE:
 		open_choice(id, mini_names, MINIBAR_STYLE_COUNT, (int)minibar_style_parse(prefs_get("ui.mini", NULL)));
@@ -274,12 +286,13 @@ static void make_row(lv_obj_t *card, row_id_t id, bool last) {
 	setfind_add(&(setfind_row_t){.page = SCR_NPSET, .id = id, .name = nm, .words = words[id],
 								 .section = id == R_MINI_STYLE || id == R_MINI_TRANS ? tr("Mini player") : NULL, .row = r});
 	lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
-	if (id == R_LYRICS) {
+	if (id == R_LYRICS || id == R_LEFT) {
 		int32_t name_w = CARD_W - 2 * KIT_MARGIN - SWITCH_W - VALUE_GAP;
 		lv_obj_set_width(lv_obj_get_child(r, 0), name_w);
-		s.lyrics_sw = kit_switch(r);
-		lv_obj_remove_flag(s.lyrics_sw, LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
-		lv_obj_align(s.lyrics_sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+		lv_obj_t *sw = kit_switch(r);
+		lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE); /* the row takes the tap */
+		lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -KIT_MARGIN, 0);
+		*(id == R_LYRICS ? &s.lyrics_sw : &s.left_sw) = sw;
 		return;
 	}
 	s.value[id] = add_value(r, nm);
@@ -325,8 +338,9 @@ void npset_page_create(void) {
 	make_row(card, R_MINI_STYLE, false);
 	make_row(card, R_MINI_TRANS, true);
 	s.mini[2] = spacer(col, GROUP_GAP);
-	card = section(col, tr("Buttons"));
-	make_row(card, R_LYRICS, true);
+	card = section(col, tr("Controls"));
+	make_row(card, R_LYRICS, false);
+	make_row(card, R_LEFT, true);
 	spacer(col, GROUP_GAP);
 	s.profiles = section(col, tr("Profiles"));
 	setfind_add(&(setfind_row_t){.page = SCR_NPSET, .id = R_COUNT, .name = SAVE_NAME(), .words = SET_WORDS("look, theme, preset")});

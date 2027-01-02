@@ -37,6 +37,7 @@ typedef struct {
 	int standby_after_s;      /* power.standby_after: 60 by default */
 	bool suspend_available;   /* the device can suspend (power_suspend_available) */
 	bool keys_screen_off;     /* power.keys_screen_off: on by default */
+	bool pause_on_unplug;     /* audio.pause_on_unplug: pause when the headphones come out, on by default */
 	bool resume_on_replug;    /* audio.resume_on_replug: play again when the headphones go back in, on by default */
 	int panel_rgb[3];
 	bool panel_rgb_available;
@@ -479,6 +480,7 @@ typedef struct {
 	/* a keybind.h slot and kb_action_t: saves the slot's pref and applies it. what, name: the thing the action is on
 	 * (keybind_what_pref), NULL for none. */
 	void (*set_button)(int slot, int action, const char *what, const char *name);
+	void (*set_pause_on_unplug)(bool on);    /* saves audio.pause_on_unplug and applies it */
 	void (*set_resume_on_replug)(bool on);   /* saves audio.resume_on_replug and applies it */
 	void (*set_panel_rgb)(const int rgb[3], bool save);
 	void (*set_panel_cal)(bool on);          /* saves display.panel_cal and applies it now */

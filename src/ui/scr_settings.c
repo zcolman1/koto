@@ -4,6 +4,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "src/app/bookmark.h"
 #include "src/app/bookspeed.h"
 #include "src/app/lsrules.h"
 #include "src/core/lang.h"
@@ -29,6 +30,7 @@
 #include "src/ui/scr_setsearch.h"
 #include "src/ui/setfind.h"
 #include "src/ui/sheet.h"
+#include "src/ui/statusbar.h"
 #include "src/ui/style.h"
 #include "src/ui/scr_history.h"
 #include "src/ui/theme.h"
@@ -66,9 +68,10 @@ typedef enum {
 	ROW_CAT_POWER, ROW_CAT_SYSTEM,
 	/* Display */
 	ROW_ACCENT, ROW_NIGHT, ROW_COLOUR, ROW_PANEL_CAL, ROW_RED, ROW_GREEN, ROW_BLUE,
-	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES, ROW_PLAYLISTS,
+	ROW_NP, ROW_NP_ON_PLAY, ROW_PAGES, ROW_PLAYLISTS, ROW_BAR_PCT, ROW_BAR_VOLUME,
 	/* Controls */
-	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK, ROW_BUTTONS, ROW_REMOTE, ROW_BACK, ROW_FORWARD, ROW_NEXT_FORWARD,
+	ROW_LOCK, ROW_TILES, ROW_LISTS, ROW_KEYS_DARK, ROW_BUTTONS, ROW_REMOTE, ROW_PREV_RESTART, ROW_BACK, ROW_FORWARD, ROW_NEXT_FORWARD,
+	ROW_REWIND,
 	/* Power */
 	ROW_TIMEOUT, ROW_STANDBY, ROW_STANDBY_AFTER, ROW_CHARGE_LIMIT, ROW_LIGHTS,
 	/* Library */
@@ -80,7 +83,8 @@ typedef enum {
 
 /* The rows with a switch in place of a value and a caret. */
 static bool is_switch(row_id_t id) {
-	return id == ROW_ADB || id == ROW_OTA_AUTO || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_NEXT_FORWARD || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY;
+	return id == ROW_ADB || id == ROW_OTA_AUTO || id == ROW_STANDBY || id == ROW_KEYS_DARK || id == ROW_NEXT_FORWARD || id == ROW_ARTICLES || id == ROW_PANEL_CAL || id == ROW_NP_ON_PLAY ||
+		id == ROW_BAR_PCT || id == ROW_BAR_VOLUME || id == ROW_PREV_RESTART;
 }
 
 /* The articles row's name if it fits beside the switch, else the stacked name and its second line. */
@@ -89,6 +93,8 @@ static bool is_switch(row_id_t id) {
 #define ARTICLES_FULL() tr("Sort without \u201cThe\u201d, \u201cA\u201d, \u201cAn\u201d")
 #define ARTICLES_NAME() tr("Sort without articles")
 #define KEYS_SUB() tr("When the screen is off") /* the side-keys row is always stacked: its name is wider than the room */
+/* TR: the second line under "Previous restarts song": only once it has played this long */
+#define PREV_SUB() tr("After the first 3 seconds")
 /* TR: the second line under "Next skips forward" */
 #define NEXT_SUB() tr("In audiobooks and podcasts")
 /* TR: the second line under "Sort without articles": the same examples as that row's full text */
@@ -130,15 +136,19 @@ static const char *const words[ROW_COUNT] = {
 	[ROW_NP_ON_PLAY] = SET_WORDS("player, full screen, when playing"),
 	[ROW_PAGES] = SET_WORDS("layout, background, blurred cover, artist pages, look"),
 	[ROW_PLAYLISTS] = SET_WORDS("background, blurred cover, look"),
+	[ROW_BAR_PCT] = SET_WORDS("percent, charge, status bar, number, hide"),
+	[ROW_BAR_VOLUME] = SET_WORDS("level, number, speaker icon, hide"),
 	[ROW_LOCK] = SET_WORDS("clock, locked"),
 	[ROW_TILES] = SET_WORDS("quick settings, tiles, widgets, toggles, shortcuts"),
 	[ROW_LISTS] = SET_WORDS("swipe, scrolling, touch, animation"),
 	[ROW_KEYS_DARK] = SET_WORDS("buttons, screen off, pocket, lock, volume keys"),
 	[ROW_BUTTONS] = SET_WORDS("keys, remap, double press, hold, shortcut, power button"),
 	[ROW_REMOTE] = SET_WORDS("headset, earphones, inline, buttons, wired"),
+	[ROW_PREV_RESTART] = SET_WORDS("back, previous track, skip, start again, beginning"),
 	[ROW_BACK] = SET_WORDS("rewind, seek, seconds, audiobooks, podcasts"),
 	[ROW_FORWARD] = SET_WORDS("fast forward, seek, seconds, audiobooks, podcasts"),
 	[ROW_NEXT_FORWARD] = SET_WORDS("button, audiobooks, podcasts, chapter, episode"),
+	[ROW_REWIND] = SET_WORDS("resume, go back, audiobooks, podcasts"),
 	[ROW_TIMEOUT] = SET_WORDS("display, turn off, screen off, auto lock"),
 	[ROW_STANDBY] = SET_WORDS("standby, suspend, battery saving"),
 	[ROW_STANDBY_AFTER] = SET_WORDS("standby, suspend, idle, minutes"),
@@ -174,9 +184,9 @@ static const char *const after_names[] = {TR_MARK("15 s"), TR_MARK("30 s"), TR_M
 static const int after_secs[] = {15, 30, 60, 120, 300, 600};
 #define AFTER_N 6
 /* TR: how far a skip back or forward goes */
-static const char *const skip_names[] = {TR_MARK("15 s"), TR_MARK("30 s"), TR_MARK("45 s"), TR_MARK("60 s")};
-static const char *const skip_prefs[] = {"15", "30", "45", "60"};
-#define SKIP_N 4
+static const char *const skip_names[BOOKSPEED_SKIPS] = {TR_MARK("5 s"), TR_MARK("10 s"), TR_MARK("15 s"), TR_MARK("30 s"), TR_MARK("45 s"), TR_MARK("60 s"), TR_MARK("90 s")}; /* bookspeed_skips */
+/* The most it goes back: less after a shorter pause (bookmark.h). */
+static const char *const rewind_names[BOOKMARK_REWIND_COUNT] = {"Off" /* tr_item */, TR_MARK("10 s"), TR_MARK("30 s")}; /* by bookmark_rewind_t */
 
 static struct {
 	nav_screen_t scr[PG_COUNT];
@@ -357,10 +367,14 @@ static void refresh_display(void) {
 	lv_obj_set_state(s.sw[ROW_NP_ON_PLAY], LV_STATE_CHECKED, ui_np_on_play());
 	lv_label_set_text(s.value[ROW_PLAYLISTS], tr(np_bg_label(pagebg_playlist_bg())));
 	lv_label_set_text(s.value[ROW_PAGES], tr(np_bg_label(pagebg_bg())));
+	lv_obj_set_state(s.sw[ROW_BAR_PCT], LV_STATE_CHECKED, statusbar_pref(STATUSBAR_PREF_PCT));
+	lv_obj_set_state(s.sw[ROW_BAR_VOLUME], LV_STATE_CHECKED, statusbar_pref(STATUSBAR_PREF_VOLUME));
 }
 
 static int skip_index(bool forward) {
-	return bookspeed_skip_s(prefs_get(forward ? "book.forward_s" : "book.back_s", NULL), forward) / 15 - 1;
+	int secs = bookspeed_skip_s(prefs_get(forward ? "book.forward_s" : "book.back_s", NULL), forward), i = 0;
+	while (i < BOOKSPEED_SKIPS - 1 && bookspeed_skips[i] != secs) i++;
+	return i;
 }
 
 static void refresh_controls(void) {
@@ -373,6 +387,8 @@ static void refresh_controls(void) {
 	lv_label_set_text(s.value[ROW_BACK], tr(skip_names[skip_index(false)]));
 	lv_label_set_text(s.value[ROW_FORWARD], tr(skip_names[skip_index(true)]));
 	lv_obj_set_state(s.sw[ROW_NEXT_FORWARD], LV_STATE_CHECKED, strcmp(prefs_get("book.next_forward", "0"), "1") == 0);
+	lv_obj_set_state(s.sw[ROW_PREV_RESTART], LV_STATE_CHECKED, strcmp(prefs_get("player.prev_restart", "1"), "0") != 0);
+	lv_label_set_text(s.value[ROW_REWIND], tr_item(rewind_names[bookmark_rewind_parse(prefs_get(BOOKMARK_REWIND_PREF, NULL))]));
 }
 
 static void refresh_storage(void) {
@@ -595,9 +611,18 @@ static void timeout_chosen(void *ud, int choice) {
 }
 
 static void skip_chosen(void *ud, int choice) { /* ud: the preference */
-	if (choice < 0 || choice >= SKIP_N) return;
-	prefs_set(ud, skip_prefs[choice]);
+	if (choice < 0 || choice >= BOOKSPEED_SKIPS) return;
+	char secs[8];
+	snprintf(secs, sizeof secs, "%d", bookspeed_skips[choice]);
+	prefs_set(ud, secs);
 	npbook_skips_changed();
+	refresh_controls();
+}
+
+static void rewind_chosen(void *ud, int choice) {
+	(void)ud;
+	if (choice < 0 || choice >= BOOKMARK_REWIND_COUNT) return;
+	prefs_set(BOOKMARK_REWIND_PREF, bookmark_rewind_name((bookmark_rewind_t)choice)); /* read at each resume */
 	refresh_controls();
 }
 
@@ -716,10 +741,10 @@ static void open_choice(const char *title, const char *const *names, int n, int 
 }
 
 static void open_skip(const char *title, bool forward) {
-	sheet_row_t rows[SKIP_N];
-	for (int i = 0; i < SKIP_N; i++)
+	sheet_row_t rows[BOOKSPEED_SKIPS];
+	for (int i = 0; i < BOOKSPEED_SKIPS; i++)
 		rows[i] = (sheet_row_t){.kind = SHEET_ROW_CHECK, .text = tr(skip_names[i]), .checked = i == skip_index(forward)};
-	sheet_open_rows(title, rows, SKIP_N, skip_chosen, forward ? "book.forward_s" : "book.back_s");
+	sheet_open_rows(title, rows, BOOKSPEED_SKIPS, skip_chosen, forward ? "book.forward_s" : "book.back_s");
 }
 
 static int timeout_index(void) {
@@ -803,6 +828,14 @@ static void on_row(lv_event_t *e) {
 		ui_set_np_on_play(!ui_np_on_play());
 		refresh_display();
 		break;
+	case ROW_BAR_PCT:
+	case ROW_BAR_VOLUME: {
+		const char *pref = id == ROW_BAR_PCT ? STATUSBAR_PREF_PCT : STATUSBAR_PREF_VOLUME;
+		prefs_set(pref, statusbar_pref(pref) ? "0" : "1");
+		statusbar_prefs_changed();
+		refresh_display();
+		break;
+	}
 	case ROW_RED:
 	case ROW_GREEN:
 	case ROW_BLUE:
@@ -835,6 +868,14 @@ static void on_row(lv_event_t *e) {
 	case ROW_NEXT_FORWARD: /* player_key reads it */
 		prefs_set("book.next_forward", lv_obj_has_state(s.sw[ROW_NEXT_FORWARD], LV_STATE_CHECKED) ? "0" : "1");
 		refresh_controls();
+		break;
+	case ROW_PREV_RESTART: /* the player reads it at each Previous */
+		prefs_set("player.prev_restart", lv_obj_has_state(s.sw[ROW_PREV_RESTART], LV_STATE_CHECKED) ? "0" : "1");
+		refresh_controls();
+		break;
+	case ROW_REWIND:
+		sheet_set_body(tr("The most audiobooks and podcasts go back when you play them again. A pause under an hour goes back less, and one under a minute not at all."));
+		open_choice(tr("Rewind after a pause"), rewind_names, BOOKMARK_REWIND_COUNT, (int)bookmark_rewind_parse(prefs_get(BOOKMARK_REWIND_PREF, NULL)), rewind_chosen);
 		break;
 	case ROW_USB:
 		open_choice(tr("USB on connect"), usb_names, 4, (int)s.sys.usb, usb_chosen);
@@ -975,7 +1016,7 @@ static void make_row(lv_obj_t *group, row_id_t id, const char *name, bool stacke
 	lv_obj_t *r = kit_setting_row(group, name, last); /* a row presses one step, to pressed */
 	if (id == ROW_ADB) lv_obj_remove_flag(r, LV_OBJ_FLAG_CLICKABLE); /* its switch alone takes the tap */
 	else lv_obj_add_event_cb(r, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)id);
-	findable(id, name, id == ROW_NP_ON_PLAY ? tr("Open Now Playing") : NULL, r);
+	findable(id, name, id == ROW_NP_ON_PLAY ? tr("Open Now Playing") : id == ROW_BAR_PCT || id == ROW_BAR_VOLUME ? tr("Status bar") : NULL, r);
 
 	int32_t name_w = CARD_W - KIT_MARGIN - right, value_w = name_w;
 	if (has_value && !stacked) { /* the name as wide as its text, the value the rest */
@@ -1009,7 +1050,7 @@ static void make_row(lv_obj_t *group, row_id_t id, const char *name, bool stacke
 		s.sw[id] = sw;
 		if (stacked) { /* a long name: its second line under it */
 			lv_obj_t *v = kit_label(r, type_secondary, ROLE_TEXT_DIM, name_w);
-			lv_label_set_text(v, id == ROW_KEYS_DARK ? KEYS_SUB() : id == ROW_NEXT_FORWARD ? NEXT_SUB() : ARTICLES_SUB());
+			lv_label_set_text(v, id == ROW_KEYS_DARK ? KEYS_SUB() : id == ROW_PREV_RESTART ? PREV_SUB() : id == ROW_NEXT_FORWARD ? NEXT_SUB() : ARTICLES_SUB());
 			lv_obj_set_pos(v, KIT_MARGIN, top + nh);
 		}
 	} else {
@@ -1233,6 +1274,11 @@ void settings_create(void) {
 	make_row(g, ROW_NP, tr("Now Playing"), false, true, true, false);
 	make_row(g, ROW_PAGES, tr("Album pages"), false, true, true, false);
 	make_row(g, ROW_PLAYLISTS, tr("Playlists"), false, true, true, true);
+	gap(col);
+	/* TR: the bar at the top of the screen, with the time and the battery */
+	g = group(col, tr("Status bar"));
+	make_row(g, ROW_BAR_PCT, tr("Battery percentage"), false, false, false, false);
+	make_row(g, ROW_BAR_VOLUME, tr("Volume"), false, false, false, true);
 	nav_register(SCR_SET_DISPLAY, &s.scr[PG_DISPLAY]);
 
 	col = make_page(PG_COLOUR, SCR_COLOUR, tr("Screen calibration"), show_colour, scroll_colour);
@@ -1265,12 +1311,18 @@ void settings_create(void) {
 	make_row(g, ROW_KEYS_DARK, tr("Side keys"), true, false, false, false);
 	make_row(g, ROW_BUTTONS, tr("Button actions"), false, true, true, false);
 	make_row(g, ROW_REMOTE, tr("Headphone remote"), false, true, true, false);
+	/* TR: a switch: Previous goes to the start of the song playing; off, it always goes to the song before */
+	make_row(g, ROW_PREV_RESTART, tr("Previous restarts song"), true, false, false, true);
+	gap(col);
+	g = group(col, tr("Audiobooks & podcasts"));
 	/* TR: a setting: how far the back button of a book or a podcast skips, "15 s" */
 	make_row(g, ROW_BACK, tr("Skip back"), false, true, true, false);
 	/* TR: a setting: how far the forward button of a book or a podcast skips, "30 s" */
 	make_row(g, ROW_FORWARD, tr("Skip forward"), false, true, true, false);
 	/* TR: a switch: the Next button skips ahead (as far as "Skip forward" says) in a book or a podcast, not to the next chapter or episode */
-	make_row(g, ROW_NEXT_FORWARD, tr("Next skips forward"), true, false, false, true);
+	make_row(g, ROW_NEXT_FORWARD, tr("Next skips forward"), true, false, false, false);
+	/* TR: a setting: how far a book or a podcast goes back when it plays again after a pause */
+	make_row(g, ROW_REWIND, tr("Rewind after a pause"), false, true, true, true);
 	nav_register(SCR_SET_CONTROLS, &s.scr[PG_CONTROLS]);
 
 	/* Power */
